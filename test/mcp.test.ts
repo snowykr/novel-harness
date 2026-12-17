@@ -123,6 +123,22 @@ describe('MCP 서버(plugin/bin/nh mcp, stdio)', () => {
     expect(conf.decision.approval).toMatchObject({ via: 'hook-turn', observation: 'observed', requestedApprovalMode: 'prompt' });
     expect(conf.decision.approval.evidence.userEvidence[0]!.turnRef).toBe('turn-confirm');
   });
+
+  it('nh_extract_plan은 추출한 화를 빼고 계획하고, nh_roster·nh_source_get(toParagraph)이 동작한다', async () => {
+    const res = (await client.callTool({ name: 'nh_extract_plan', arguments: {} })) as ToolText;
+    expect(res.isError).toBeFalsy();
+    expect(res.content[0]!.text).toMatch(/^문서 \d+개/);
+    const plan = jsonOf(res) as { waves: { kind: string; ranges: { doc: string }[] }[][]; summary: { waves: number } };
+    expect(plan.waves[0]!.every((u) => u.kind === 'roster')).toBe(true);
+    const docs = plan.waves.flat().flatMap((u) => u.ranges.map((r) => r.doc));
+    expect(docs).not.toContain('원고/3화.md');
+    expect(docs).toContain('원고/4화.md');
+    const roster = jsonOf(await client.callTool({ name: 'nh_roster', arguments: {} })) as { entities: unknown[] };
+    expect(roster.entities).toEqual([]);
+    const got = (await client.callTool({ name: 'nh_source_get', arguments: { doc: '원고/3화.md', fromParagraph: 2, toParagraph: 3 } })) as ToolText;
+    expect(JSON.parse(got.content[1]!.text)).toMatchObject({ fromParagraph: 2, toParagraph: 3, nextParagraph: null });
+    expect(got.content[0]!.text).toContain('맡은 구간 끝');
+  });
 });
 
 describe('nh hook', () => {

@@ -10,6 +10,7 @@ import { register as registerObservations } from './observations.js';
 import { register as registerQuestions } from './questions.js';
 import { register as registerRender } from './render.js';
 import { register as registerCheck } from './check.js';
+import { register as registerExtract } from './extract.js';
 
 /**
  * MCP 도구 등록 목록. 레인은 자기 파일(`./checks.ts`, `./render.ts`, `./questions.ts` …)에
@@ -21,6 +22,7 @@ export const TOOL_REGISTRARS: ToolRegistrar[] = [
   registerInit,
   registerSources,
   registerObserve,
+  registerExtract,
   registerConfirm,
   registerHistory,
   registerHooks,

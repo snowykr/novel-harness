@@ -72,6 +72,8 @@ export interface IngestAccepted {
   /** 같은 축·키의 기존 관찰에 합쳤으면 true. */
   merged: boolean;
   requestedId?: string;
+  /** 이름·별칭이 기존 등장 요소와 같아 그쪽에 합쳤을 때 그 기준 이름. 다음부터는 이 이름을 그대로 쓴다. */
+  canonicalName?: string;
 }
 
 export interface IngestRejected {
@@ -82,9 +84,63 @@ export interface IngestRejected {
   quoteFailures?: { doc: string; quote: string; reason: string; closest?: string; closestParagraph?: number }[];
 }
 
+export interface IngestWarning {
+  index: number;
+  message: string;
+}
+
 export interface IngestResult {
   accepted: IngestAccepted[];
   rejected: IngestRejected[];
+  /** 받았지만 확인이 필요한 것(예: 별칭이 기존 등장 요소 둘과 겹침). */
+  warnings: IngestWarning[];
+}
+
+type EntityObs = Extract<Observation, { axis: 'entity' }>;
+type EventObs = Extract<Observation, { axis: 'event' }>;
+
+/**
+ * 같은 종류의 기존 등장 요소 중 들어온 것과 같은 대상으로 볼 것들.
+ * 들어온 이름이 기존 이름·별칭과 같거나, 들어온 별칭이 기존 이름과 같으면 같은 대상이다.
+ * 별칭끼리만 같은 것(‘단장’이 두 인물의 별칭)은 직함일 수 있어 같은 대상으로 보지 않는다.
+ */
+function aliasMatches(store: ObservationStore, incoming: EntityObs): number[] {
+  const inName = k(incoming.name);
+  const inAliases = new Set(incoming.aliases.map(k).filter(Boolean));
+  const out: number[] = [];
+  store.observations.forEach((o, idx) => {
+    if (o.axis !== 'entity' || o.entityType !== incoming.entityType) return;
+    const name = k(o.name);
+    if (name === inName || inAliases.has(name) || o.aliases.some((a) => k(a) === inName)) out.push(idx);
+  });
+  return out;
+}
+
+/** 기준 이름은 빼고 순서를 지키며 별칭을 합친다. */
+function unionAliases(canonical: string, ...lists: string[][]): string[] {
+  const seen = new Set([k(canonical)]);
+  const out: string[] = [];
+  for (const list of lists) for (const a of list) {
+    const key = k(a);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push(a.trim());
+  }
+  return out;
+}
+
+function sameEvent(a: EventObs, b: EventObs): boolean {
+  return k(a.label) === k(b.label) && (a.chapter === undefined || b.chapter === undefined || a.chapter === b.chapter);
+}
+
+/** 사건 id가 이미 다른 사건에 쓰였을 때 에이전트에게 돌려줄 사유. */
+export function eventIdClashReason(id: string, existing: Observation): string {
+  if (existing.axis !== 'event') {
+    return `id ‘${id}’는 이미 다른 관찰(${existing.axis})이 쓰고 있어요. 맡은 구간의 사건 id 접두어(eventIdPrefix)를 붙인 새 id로 다시 내 주세요.`;
+  }
+  const where = existing.chapter !== undefined ? `, ${existing.chapter}화` : '';
+  return `사건 id ‘${id}’는 이미 다른 사건(‘${existing.label}’${where})이 쓰고 있어요. ` +
+    `맡은 구간의 사건 id 접두어(eventIdPrefix, 예: c03-${id})를 붙인 새 id로 다시 내고, 이 사건을 가리키는 순서·사실·지식도 같은 새 id로 고쳐 주세요.`;
 }
 
 type Resolver = (ev: EvidenceInput) => Promise<Locator>;
@@ -156,7 +212,7 @@ function mergeEvidence(a: Locator[], b: Locator[]): Locator[] {
  * 대조하지 못한 인용이 하나라도 있으면 그 관찰은 통째로 거부한다(source.quote-verify).
  */
 export async function ingestObservations(ws: Workspace, inputs: unknown[], extractedBy: string): Promise<IngestResult> {
-  const result: IngestResult = { accepted: [], rejected: [] };
+  const result: IngestResult = { accepted: [], rejected: [], warnings: [] };
   const reg: SourceRegistry = await loadRegistry(ws);
   const sourceCache = new Map<string, LoadedSource | Error>();
   const resolve: Resolver = async (ev) => {
@@ -238,12 +294,42 @@ export async function ingestObservations(ws: Workspace, inputs: unknown[], extra
       byKey.set(`${o.axis}|${dedupKey(o)}`, idx);
       byId.set(o.id, idx);
     });
+    const accept = (p: (typeof prepared)[number], id: string, merged: boolean, extra: Partial<IngestAccepted> = {}) =>
+      result.accepted.push({ index: p.index, id, axis: p.obs.axis, merged, ...(p.requestedId ? { requestedId: p.requestedId } : {}), ...extra });
+    const insert = (p: (typeof prepared)[number], key: string) => {
+      store.observations.push(p.obs);
+      const at = store.observations.length - 1;
+      if (!byKey.has(key)) byKey.set(key, at);
+      byId.set(p.obs.id, at);
+      accept(p, p.obs.id, false);
+    };
     for (const p of prepared) {
       const key = `${p.obs.axis}|${dedupKey(p.obs)}`;
+      if (p.obs.axis === 'event' && p.requestedId) {
+        // id를 붙인 사건은 id가 정체다. 같은 id면 같은 사건(라벨·화가 같을 때만), 다른 id면 라벨이 같아도 다른 사건.
+        // 라벨로 합쳐 버리면 같은 묶음의 순서·사실이 가리키는 id가 사라진다.
+        const at = byId.get(p.requestedId);
+        if (at === undefined) {
+          insert(p, key);
+          continue;
+        }
+        const existing = store.observations[at]!;
+        if (existing.axis !== 'event' || !sameEvent(existing, p.obs)) {
+          result.rejected.push({ index: p.index, axis: p.obs.axis, reasons: [eventIdClashReason(p.requestedId, existing)] });
+          continue;
+        }
+        store.observations[at] = { ...p.obs, id: existing.id, evidence: mergeEvidence(existing.evidence, p.obs.evidence) } as Observation;
+        accept(p, existing.id, true);
+        continue;
+      }
       const existingIdx = byKey.get(key);
       if (existingIdx !== undefined) {
         const existing = store.observations[existingIdx]!;
         const merged = { ...p.obs, id: existing.id, evidence: mergeEvidence(existing.evidence, p.obs.evidence) } as Observation;
+        if (merged.axis === 'entity' && existing.axis === 'entity') {
+          merged.name = existing.name;
+          merged.aliases = unionAliases(existing.name, existing.aliases, merged.aliases);
+        }
         if (merged.axis === 'honorific' && existing.axis === 'honorific' && p.obs.axis === 'honorific') {
           // 설정의 허용 호칭과 원고 사용처가 한 관찰로 합쳐질 때 ‘언제부터’는 가장 이른 화를 남긴다(나중 화가 허용 범위를 줄이지 않게).
           const since = [existing.since, p.obs.since].filter((x) => x !== undefined).sort((a, b) => a.chapter - b.chapter)[0];
@@ -251,22 +337,60 @@ export async function ingestObservations(ws: Workspace, inputs: unknown[], extra
           else delete merged.since;
         }
         store.observations[existingIdx] = merged;
-        result.accepted.push({ index: p.index, id: existing.id, axis: p.obs.axis, merged: true, ...(p.requestedId ? { requestedId: p.requestedId } : {}) });
+        accept(p, existing.id, true);
         continue;
       }
-      const clash = byId.get(p.obs.id);
-      if (clash !== undefined) {
-        result.rejected.push({ index: p.index, axis: p.obs.axis, reasons: [`id가 다른 관찰과 겹쳐요: ${p.obs.id}`] });
+      if (p.obs.axis === 'entity') {
+        // 별칭 정리: ‘세아’가 기존 ‘이세아’(별칭 세아)와 같으면 그쪽에 합친다. 둘 이상과 겹치면 짐작하지 않고 따로 받아 알린다.
+        const matches = aliasMatches(store, p.obs);
+        if (matches.length === 1) {
+          const at = matches[0]!;
+          const existing = store.observations[at] as EntityObs;
+          const attributes = existing.attributes || p.obs.attributes ? { ...p.obs.attributes, ...existing.attributes } : undefined;
+          const summary = existing.summary ?? p.obs.summary;
+          store.observations[at] = {
+            ...existing,
+            aliases: unionAliases(existing.name, existing.aliases, [p.obs.name], p.obs.aliases),
+            evidence: mergeEvidence(existing.evidence, p.obs.evidence),
+            ...(summary !== undefined ? { summary } : {}),
+            ...(attributes ? { attributes } : {}),
+          };
+          accept(p, existing.id, true, { canonicalName: existing.name });
+          continue;
+        }
+        if (matches.length > 1) {
+          const names = matches.map((i) => `‘${(store.observations[i] as EntityObs).name}’`).join(', ');
+          result.warnings.push({
+            index: p.index,
+            message: `‘${p.obs.name}’의 이름·별칭이 기존 ${names}과 모두 겹쳐요. 어느 쪽인지 정하지 않고 따로 받았어요. 같은 대상이면 기준 이름(nh_roster)으로 다시 내 주세요.`,
+          });
+        }
+      }
+      if (byId.has(p.obs.id)) {
+        result.rejected.push({ index: p.index, axis: p.obs.axis, reasons: [`id ‘${p.obs.id}’는 이미 다른 관찰이 쓰고 있어요. id를 빼거나 다른 id로 다시 내 주세요.`] });
         continue;
       }
-      store.observations.push(p.obs);
-      byKey.set(key, store.observations.length - 1);
-      byId.set(p.obs.id, store.observations.length - 1);
-      result.accepted.push({ index: p.index, id: p.obs.id, axis: p.obs.axis, merged: false, ...(p.requestedId ? { requestedId: p.requestedId } : {}) });
+      insert(p, key);
     }
     store.updatedAt = new Date().toISOString();
     await writeJson(ws.abs(NH_PATHS.observations), store);
   });
   result.rejected.sort((a, b) => a.index - b.index);
   return result;
+}
+
+export interface RosterEntry {
+  name: string;
+  entityType: EntityObs['entityType'];
+  aliases: string[];
+}
+
+/** 기준 이름 목록(nh_roster): 저장된 등장 요소 전부(상태 무관), 종류·이름 순. */
+export async function loadRoster(ws: Workspace, entityType?: EntityObs['entityType']): Promise<RosterEntry[]> {
+  const store = await loadObservations(ws);
+  const order = Object.keys(ENTITY_PREFIX);
+  return store.observations
+    .filter((o): o is EntityObs => o.axis === 'entity' && (!entityType || o.entityType === entityType))
+    .map((o) => ({ name: o.name, entityType: o.entityType, aliases: [...o.aliases] }))
+    .sort((a, b) => order.indexOf(a.entityType) - order.indexOf(b.entityType) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 }

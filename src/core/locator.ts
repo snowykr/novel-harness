@@ -224,16 +224,17 @@ export interface ParagraphChunk {
   nextParagraph: number | null;
 }
 
-/** 추출용으로 문단 번호를 붙여 본문을 조각낸다. 최소 한 문단은 항상 담는다. */
-export function chunkParagraphs(text: string, fromParagraph: number, maxChars: number): ParagraphChunk {
+/** 추출용으로 문단 번호를 붙여 본문을 조각낸다. 최소 한 문단은 항상 담는다. toParagraph를 주면 그 문단에서 멈춘다. */
+export function chunkParagraphs(text: string, fromParagraph: number, maxChars: number, toParagraph?: number): ParagraphChunk {
   const paragraphs = splitParagraphs(text);
   const total = paragraphs.length;
+  const end = toParagraph !== undefined ? Math.min(total, toParagraph) : total;
   const start = Math.max(1, fromParagraph);
   const lines: string[] = [];
   let size = 0;
   let last = start - 1;
   let prevScene = start > 1 ? paragraphs[start - 2]?.scene : undefined;
-  for (let i = start - 1; i < total; i++) {
+  for (let i = start - 1; i < end; i++) {
     const p = paragraphs[i]!;
     const sceneLine = prevScene !== undefined && p.scene !== prevScene ? `--- 장면 ${p.scene} ---` : null;
     const line = `[${p.no}] ${p.text}`;
@@ -250,7 +251,7 @@ export function chunkParagraphs(text: string, fromParagraph: number, maxChars: n
     fromParagraph: start,
     toParagraph: last,
     totalParagraphs: total,
-    nextParagraph: last < total ? last + 1 : null,
+    nextParagraph: last < end ? last + 1 : null,
   };
 }
 

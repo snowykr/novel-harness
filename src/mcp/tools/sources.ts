@@ -76,20 +76,21 @@ export function register(server: McpServer, ctx: ToolContext): void {
         workspace: workspaceArg,
         doc: z.string().min(1).describe('문서 id(예: 원고/1화.md 또는 gdocs:<fileId>) / Doc id'),
         fromParagraph: z.number().int().positive().optional().describe('시작 문단(기본 1) / Start paragraph'),
+        toParagraph: z.number().int().positive().optional().describe('끝 문단(포함, 맡은 구간의 끝) / Last paragraph (inclusive), e.g. the unit range end'),
         maxChars: z.number().int().min(500).max(50_000).optional().describe('최대 글자 수(기본 6000) / Max chars'),
       },
       annotations: { readOnlyHint: true },
     },
-    guarded(async ({ workspace, doc, fromParagraph, maxChars }) => {
+    guarded(async ({ workspace, doc, fromParagraph, toParagraph, maxChars }) => {
       const ws = await ctx.resolveWorkspace(workspace);
       const src = await readSource(ws, doc);
       const expected = src.meta.gdocs ? src.meta.gdocs.revisionId : src.meta.normSha;
       if (src.version !== expected) {
         throw new NhError('doc-changed', `${src.meta.id}이(가) 읽은 뒤 바뀌었어요. 먼저 문서 읽기(nh_scan)를 다시 해 주세요.`);
       }
-      const chunk = chunkParagraphs(src.text, fromParagraph ?? 1, maxChars ?? 6000);
+      const chunk = chunkParagraphs(src.text, fromParagraph ?? 1, maxChars ?? 6000, toParagraph);
       const head = `${src.meta.id} · ${chunk.fromParagraph}~${chunk.toParagraph}/${chunk.totalParagraphs}문단` +
-        (chunk.nextParagraph ? ` · 다음: fromParagraph=${chunk.nextParagraph}` : ' · 끝');
+        (chunk.nextParagraph ? ` · 다음: fromParagraph=${chunk.nextParagraph}` : toParagraph !== undefined && chunk.toParagraph < chunk.totalParagraphs ? ' · 맡은 구간 끝' : ' · 끝');
       return {
         content: [
           { type: 'text', text: `${head}\n\n${chunk.text}` },

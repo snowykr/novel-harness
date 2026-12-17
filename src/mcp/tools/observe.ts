@@ -6,7 +6,8 @@ import { guarded, okResult, workspaceArg, type ToolContext } from '../context.js
 
 const SHAPE_HELP = [
   '공통: {axis, id?, evidence:[{doc, quote, paragraph?}], note?}. quote는 nh_source_get 본문에서 글자 그대로(앞의 [n]은 빼고 paragraph=n으로).',
-  'id는 영문자로 시작하는 ASCII(예 hajunDeath, EV-3-harbor). 한글 금지. 보통은 생략(자동 부여)하고, 다른 관찰이 가리킬 사건(event)에만 직접 붙인다.',
+  'id는 영문자로 시작하는 ASCII. 한글 금지. 보통은 생략(자동 부여)하고, 다른 관찰이 가리킬 사건(event)에만 직접 붙인다. 사건 id는 nh_extract_plan이 준 맡은 묶음의 eventIdPrefix를 앞에 붙인다(예 c03-hajunDeath, s1-founding). 다른 사건이 이미 쓰는 id는 거부되니 접두어를 붙여 새 id로 낸다. id가 다르면 라벨이 같아도 다른 사건이다.',
+  '등장 요소 이름은 nh_roster의 기준 이름을 글자 그대로 쓴다. 이름이나 별칭이 기존 등장 요소의 이름·별칭과 같으면 그쪽에 합쳐지고(accepted[].canonicalName), 둘 이상과 겹치면 따로 받고 warnings로 알린다.',
   '사건 참조(validFrom·validTo·learnedAt·orderConstraint의 a/b)는 같은 묶음이나 이전에 제출한 event의 id만 쓴다. 사건 이름(한글)을 넣지 않는다. 인물·장소 참조(a, b, subject, from, to, participants)는 이름 그대로 쓴다.',
   'entity {entityType: character|faction|place|rule|item|term, name, aliases[], summary?, attributes?}',
   'fact {subject, predicate, value, kind: 사실|믿음|소문|추론, validFrom?, validTo?(사건 id), confidence?}',
@@ -58,7 +59,8 @@ export function register(server: McpServer, ctx: ToolContext): void {
       const summary =
         `관찰 ${observations.length}건 중 ${res.accepted.length}건을 미확정으로 저장했어요` +
         (merged ? `(기존과 합침 ${merged}건)` : '') +
-        (res.rejected.length ? `. ${res.rejected.length}건은 인용이나 형식이 맞지 않아 뺐어요.` : '.');
+        (res.rejected.length ? `. ${res.rejected.length}건은 인용이나 형식이 맞지 않아 뺐어요.` : '.') +
+        (res.warnings.length ? ` 확인할 것 ${res.warnings.length}건이 있어요.` : '');
       return okResult(summary, { ...res, counts: idx.counts });
     }),
   );

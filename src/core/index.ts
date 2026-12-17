@@ -8,6 +8,7 @@ export * from './locator.js';
 export * from './workspace.js';
 export * from './sources.js';
 export * from './observe.js';
+export * from './extract-plan.js';
 export * from './ledger.js';
 export * from './index-build.js';
 export * from './external.js';
