@@ -189,7 +189,7 @@ async function appendDecisionLocked(ws: Workspace, input: RecordDecisionInput): 
     if (stale.length > 0) {
       throw new NhError(
         'basis-stale',
-        `근거 문서가 바뀌어 확정을 멈췄어요: ${stale.join(', ')}. 문서를 다시 읽고(nh_scan) 다시 검수해 주세요.`,
+        `근거 문서가 바뀌어 확정을 멈췄어요: ${stale.join(', ')}. ${ws.config.mode === 'gdocs' ? '바뀐 Google 문서를 다시 읽어 넘기고(nh_source_put)' : '문서를 다시 읽고(nh_scan)'} 다시 검수해 주세요.`,
         { stale },
       );
     }

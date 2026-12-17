@@ -64,7 +64,7 @@ description: 원고·설정집·줄거리가 Google 문서에 있을 때 공식 
 2. 대상 문서를 다시 읽어 revisionId를 확인해요. 계획의 revisionId와 다르면 대상 문단이 바뀌었는지 보고, 바뀌었으면 미리보기부터 다시 해요.
 3. (작가가 원하면) 보관 폴더에 사본을 만들어요.
 4. `batch_update_document`에 `write_control: { requiredRevisionId: <확인한 revisionId> }`를 넣어 **최소한으로** 편집해요(삽입 위치 인덱스는 UTF-16 기준, 같은 배치 안에서 앞 편집이 뒤 인덱스를 바꿔요). 가능하면 `createNamedRange`로 `nh-…` 이름 범위를 같이 만들어요(안 되면 생략).
-5. 다시 읽어 줄이 들어갔는지 확인한 뒤 `nh_reflect_ack`(questionId, revisionId=편집 후 revisionId) — 승인 창이 떠요.
+5. 편집한 문서를 `get_document`로 다시 읽어 `nh_source_put`으로 넘긴 뒤 `nh_reflect_ack`(questionId, revisionId=편집 후 revisionId)를 불러요. ack는 앞서 받은 승인대로 줄이 들어갔는지 확인만 하는 단계라 새 승인 근거가 아니에요. 결과가 `cache-unavailable`이면 다시 읽어 넘기고 한 번 더, `not-found`면 줄이 안 들어간 것이니 작가에게 알리고 6번으로 가요.
 6. 실패(revision 불일치·권한 없음)하면 `nh_reflect_ack`(failed=true)로 남기고, 작가가 동의하면(창이면 제목 "Google 문서에 줄을 넣지 못했어요(<이유>). 같은 내용을 그 자리에 댓글로 남길까요?", 선택지 ["댓글로 남겨 주세요", "반영 대기로 둘게요"]) 같은 내용을 댓글로 남겨요. 아니면 'Docs에 반영 대기'로 두고 다음에 다시 제안해요.
 
 ## 출력 형식

@@ -135,11 +135,15 @@ export interface ScanReport {
   total: number;
 }
 
-/** 로컬 작가 폴더를 읽어 원문 등록 정보를 갱신한다. gdocs로 받은 문서는 그대로 둔다. */
+/** 로컬 작가 폴더를 읽어 원문 등록 정보를 갱신한다. gdocs로 받은 문서는 그대로 둔다. 작품 락을 직접 잡으니 락 안에서 부르지 않는다. */
 export async function scanSources(ws: Workspace): Promise<ScanReport> {
   if (ws.config.mode === 'gdocs') {
     throw new NhError('scan-gdocs', 'Google 문서 모드에서는 폴더를 읽지 않아요. 문서를 nh_source_put으로 넘겨 주세요.');
   }
+  return withLock(ws.abs(NH_PATHS.lock), () => scanSourcesUnlocked(ws));
+}
+
+async function scanSourcesUnlocked(ws: Workspace): Promise<ScanReport> {
   const prev = await loadRegistry(ws);
   const prevById = new Map(prev.docs.map((d) => [d.id, d]));
   const files: string[] = [];

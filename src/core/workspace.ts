@@ -122,7 +122,7 @@ export interface InitResult {
 }
 
 /** 파생물(index/: 원문 등록·현재 색인·지적·커버리지·실행 영수증)·캐시·락·스냅샷(Git 끔 모드 전용)은 Git에 넣지 않는다. */
-const NH_GITIGNORE = 'cache/\nindex/\nlock\ns/\nunsaved.json\n.*.nh-tmp-*\n';
+const NH_GITIGNORE = 'cache/\nindex/\nlock\nlock.reclaim\ns/\nunsaved.json\n.*.nh-tmp-*\n';
 
 export function historyKindFor(mode: WorkspaceMode, requested?: HistoryKind): HistoryKind {
   if (mode === 'local-git') return 'git';
