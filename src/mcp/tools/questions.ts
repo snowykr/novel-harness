@@ -130,15 +130,15 @@ export function register(server: McpServer, ctx: ToolContext): void {
       title: '작가 답 기록 / Record author answers',
       description:
         '작가 답을 확정 기록(decisions.jsonl)한다. 반드시 먼저 "이렇게 기록할게요: … 맞나요?"로 해석을 되읽어 주고 작가가 맞다고 한 뒤에만 부른다. ' +
-        'userQuote는 작가 답 메시지 원문 그대로, confirmText는 보여 준 확인 문장. "1번 예, 2번은 9화에 회수, 3번 나중에" 같은 답은 entries 여러 개로 넣는다. ' +
+        'userQuote는 작가 답 메시지 원문 그대로(질문 창 답이면 고른 선택지·직접 쓴 답 글자 그대로), confirmText는 보여 준 확인 문장. "1번 예, 2번은 9화에 회수, 3번 나중에" 같은 답은 entries 여러 개로 넣는다. ' +
         '\'진행 기준\' 표 질문은 항목 하나로: "추천대로 좋아"는 useRecommendation=true, "방치 알림만 8화로, 나머지 추천대로"는 settings=[{key:"staleGap",value:8}] + useRecommendation=true, 바꿀 줄만 말하면 settings만(나머지는 표에 남음). 기준값마다 setting 결정 1건. ' +
         '선택지와 안 맞는 항목은 기록하지 않고 되물을 문장을 돌려준다. 작가 증거는 userQuote·confirmQuote를 작가 입력 턴 기록과 대조한 결과(hook-turn)다. 승인 창(approval_mode=prompt)은 요청만 할 뿐 떴는지 알 수 없다. 문서 반영은 nh_reflect_preview → nh_reflect. ' +
         '/ Record confirmed author answers (one decision each). Call only after reading the interpretation back and getting a yes. Requires host approval prompt.',
       inputSchema: {
         workspace: workspaceArg,
-        userQuote: z.string().min(1).describe('작가 답 메시지 원문 그대로 / Verbatim author message'),
+        userQuote: z.string().min(1).describe('작가 답 메시지 원문 그대로(질문 창 답이면 그 답 글자 그대로) / Verbatim author message or question-window answer'),
         confirmText: z.string().min(1).describe("보여 준 해석 확인 문장('이렇게 기록할게요: … 맞나요?') / Read-back shown to the author"),
-        confirmQuote: z.string().optional().describe("작가의 확인 답 원문(예: '맞아') / Author's confirmation reply"),
+        confirmQuote: z.string().optional().describe("작가의 확인 답 원문(예: '맞아', 질문 창이면 고른 선택지 '맞아요, 기록해 주세요') / Author's confirmation reply"),
         entries: z
           .array(z.object({ questionId: questionRef, interpretation: InterpretationSchema }))
           .min(1)
@@ -316,7 +316,7 @@ export function register(server: McpServer, ctx: ToolContext): void {
             recordOnly: z.boolean().optional().describe('기록만(문서 미반영)'),
           }))
           .min(1),
-        userQuote: z.string().min(1).optional().describe('작가가 반영을 승인한 메시지 원문 그대로(예: "1번 반영해") — 작가 입력 턴 기록과 대조해 승인 증거로 남김 / Verbatim author approval message'),
+        userQuote: z.string().min(1).optional().describe('작가가 반영을 승인한 메시지 원문 그대로(예: "1번 반영해", 질문 창이면 그 답 글자 그대로) — 작가 입력 턴 기록과 대조해 승인 증거로 남김 / Verbatim author approval message'),
       },
       annotations: { destructiveHint: false, idempotentHint: false },
     },

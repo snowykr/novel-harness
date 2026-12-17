@@ -229,6 +229,26 @@ describe('답 기록과 문서 반영', () => {
     expect((rd.approval.evidence as { userEvidence: { turnRef: string }[] }).userEvidence[0]!.turnRef).toBe('turn-c');
   });
 
+  it('질문 창 답: 고른 선택지가 userQuote·confirmQuote이면 hook-turn 승인으로 기록된다', async () => {
+    await setup();
+    const [q] = (await raiseQuestions(ws, [await payoffDraft()])).raised;
+    const reply = (question: string, answer: string, call: string) =>
+      `<send_user_message_question_reply>\n${JSON.stringify([{ questionItemId: JSON.stringify(['request_user_input_async', call, 0]), question, answer }])}\n</send_user_message_question_reply>`;
+    await recordTurn(ws, { prompt: reply("'은빛 열쇠'는 언제쥐 풀 생각인가요?", '9~10화 무렵', 'call_a'), turnId: 'turn-a' });
+    await recordTurn(ws, { prompt: reply("이렇게 기록할게요: '은빛 열쇠' → 회수 계획 9~10화 무렵. 맞나요?", '맞아요, 기록해 주세요', 'call_b'), turnId: 'turn-b' });
+    const out = await answerQuestions(ws, {
+      userQuote: '9~10화 무렵',
+      confirmText: CONFIRM,
+      confirmQuote: '맞아요, 기록해 주세요',
+      entries: [{ questionId: q!.id, interpretation: { action: 'answer', choice: 1, text: '회수 계획 9~10화 무렵', plan: 'window', window: { from: 9, to: 10 } } }],
+    });
+    expect(out[0]!.status).toBe('recorded');
+    const d = (await readDecisions(ws)).at(-1)!;
+    expect(d.approval).toMatchObject({ via: 'hook-turn', observation: 'observed' });
+    const ev = (d.approval.evidence as { userEvidence: { turnRef: string; quote: string }[] }).userEvidence;
+    expect(ev.map((e) => [e.turnRef, e.quote])).toEqual([['turn-a', '9~10화 무렵'], ['turn-b', '맞아요, 기록해 주세요']]);
+  });
+
   it('승인 정직성: 대조되지 않는 발화는 증거가 아니라 요청만 한 승인으로 남는다', async () => {
     await setup();
     const [q] = (await raiseQuestions(ws, [await payoffDraft()])).raised;

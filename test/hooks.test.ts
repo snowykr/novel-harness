@@ -9,7 +9,7 @@ import { scanSources } from '../src/core/sources.js';
 import { dispatchHook, normalizeHookEvent, runHook } from '../src/hooks/index.js';
 import { detectProtectedWrite, patchTargets, shellWriteTargets, splitShell } from '../src/hooks/guard.js';
 import { isReadOnlyTrigger } from '../src/hooks/handlers.js';
-import { PENDING_MAX, PENDING_TTL_MS, bufferPendingTurn, flushPendingTurns, pendingTurnsFile, readTurns } from '../src/hooks/turns.js';
+import { PENDING_MAX, PENDING_TTL_MS, bufferPendingTurn, flushPendingTurns, parseQuestionReplies, pendingTurnsFile, readTurns, turnEvidence } from '../src/hooks/turns.js';
 import { DIST, LAUNCHER, copyFixture, makeTmp, rmTmp } from './helpers.js';
 
 const dirs: string[] = [];
@@ -24,6 +24,68 @@ async function plainWorkspace(): Promise<Workspace> {
   await scanSources(ws);
   return ws;
 }
+
+/** Codex 앱 질문 창 답이 들어오는 모양(2026-12-17 실측)으로 답 블록을 만든다. */
+function replyBlock(items: { question: string; answer: string }[]): string {
+  const arr = items.map((it, i) => ({ questionItemId: JSON.stringify(['request_user_input_async', 'call_c09bfe9f', i]), ...it }));
+  return `<send_user_message_question_reply>\n${JSON.stringify(arr)}\n</send_user_message_question_reply>`;
+}
+
+describe('질문 창 답(send_user_message_question_reply)', () => {
+  it('실측 답 블록을 풀어 answers로 저장하고 text는 그대로 둔다. 고른 선택지가 작가 발화로 대조된다', async () => {
+    const ws = await plainWorkspace();
+    const prompt = '<send_user_message_question_reply>\n[{"questionItemId":"[\\"request_user_input_async\\",\\"call_c09bfe9f99ae4c60a7278eb060bb4900\\",0]","question":"복선 문서만 되돌릴까요?","answer":"복선 문서만 되돌리기"}]\n</send_user_message_question_reply>';
+    await dispatchHook('UserPromptSubmit', { cwd: ws.root, prompt, turn_id: 'turn-q1', session_id: 's-1' });
+    const [t] = await readTurns(ws);
+    expect(t!.text).toBe(prompt);
+    expect(t!.answers).toEqual([{ question: '복선 문서만 되돌릴까요?', answer: '복선 문서만 되돌리기' }]);
+    const ev = await turnEvidence(ws, ['복선 문서만 되돌리기']);
+    expect(ev).toMatchObject([{ channel: 'hook-turn', turnRef: 'turn-q1', quote: '복선 문서만 되돌리기', sha256: t!.sha256 }]);
+    // 창의 질문 문장은 모델이 쓴 것이라 작가 발화가 아니다.
+    expect(await turnEvidence(ws, ['복선 문서만 되돌릴까요?'])).toEqual([]);
+  });
+
+  it('직접 쓴 답의 따옴표·줄바꿈은 원문에서 JSON 이스케이프돼도 풀린 답으로 대조된다', async () => {
+    const ws = await plainWorkspace();
+    const answer = '"아가씨"는 그대로요.\n5화부터만 세아야로 바꿔 주세요';
+    const prompt = replyBlock([{ question: '도윤이 세아를 부르는 말이 5화에서 바뀝니다. 의도인가요?', answer }]);
+    expect(prompt).not.toContain(answer); // 원문에는 이스케이프된 모양으로만 있다
+    await dispatchHook('UserPromptSubmit', { cwd: ws.root, prompt, turn_id: 'turn-free' });
+    const ev = await turnEvidence(ws, [answer, '"아가씨"는 그대로요.']);
+    expect(ev.map((e) => [e.turnRef, e.quote])).toEqual([['turn-free', answer], ['turn-free', '"아가씨"는 그대로요.']]);
+  });
+
+  it('한 답에 여러 문항·여러 블록이 있으면 모두 풀고, 빈 답(건너뜀)은 답이 아니다. 블록 밖 글도 대조된다', async () => {
+    const ws = await plainWorkspace();
+    const prompt = `참고로 한 마디
+${replyBlock([
+      { question: '복선 회수는 언제쥐요?', answer: '9~10화 무렵' },
+      { question: '호칭 변화는 의도인가요?', answer: '의도예요' },
+      { question: '진행 기준은요?', answer: '  ' },
+    ])}
+${replyBlock([{ question: '이렇게 기록할까요?', answer: '맞아요, 기록해 주세요' }])}`;
+    expect(parseQuestionReplies(prompt.normalize('NFC')).answers.map((a) => a.answer)).toEqual(['9~10화 무렵', '의도예요', '맞아요, 기록해 주세요']);
+    await dispatchHook('UserPromptSubmit', { cwd: ws.root, prompt, turn_id: 'turn-multi' });
+    const [t] = await readTurns(ws);
+    expect(t!.answers).toHaveLength(3);
+    const ev = await turnEvidence(ws, ['의도예요', '맞아요, 기록해 주세요', '참고로 한 마디', '진행 기준은요?']);
+    expect(ev.map((e) => e.quote)).toEqual(['의도예요', '맞아요, 기록해 주세요', '참고로 한 마디']);
+  });
+
+  it('풀리지 않는 블록은 원문만 남기고 예외를 내지 않는다', async () => {
+    const ws = await plainWorkspace();
+    const prompt = '<send_user_message_question_reply>\n[{"question":"어느 쪽이요?","answer":"앞쪽이요"\n</send_user_message_question_reply>';
+    expect(parseQuestionReplies(prompt)).toEqual({ answers: [], rest: prompt });
+    expect(parseQuestionReplies('<send_user_message_question_reply>{"answer":"x"}</send_user_message_question_reply>').answers).toEqual([]);
+    const r = await dispatchHook('UserPromptSubmit', { cwd: ws.root, prompt, turn_id: 'turn-bad' });
+    expect(r.error).toBeUndefined();
+    const [t] = await readTurns(ws);
+    expect(t!.text).toBe(prompt);
+    expect(t).not.toHaveProperty('answers');
+    // 남은 원문에는 그대로 대조된다.
+    expect((await turnEvidence(ws, ['앞쪽이요'])).map((e) => e.turnRef)).toEqual(['turn-bad']);
+  });
+});
 
 describe('훅 디스패처', () => {
   it('Codex 이벤트 이름을 kebab-case로 바꾼다', () => {

@@ -23,6 +23,47 @@ export interface TurnRecord {
   /** NFC 정규화한 입력 원문. */
   text: string;
   host: string;
+  /**
+   * 질문 창 답(Codex 앱 `request_user_input_async`의 `<send_user_message_question_reply>` 블록)을 풀어 낸 것.
+   * 빈 답(건너뜀)은 뺀다. 블록이 없거나 하나도 풀리지 않으면 없다.
+   */
+  answers?: QuestionReplyAnswer[];
+}
+
+export interface QuestionReplyAnswer {
+  /** 창에 보인 질문(모델이 쓴 문장, 작가 발화 아님). */
+  question: string;
+  /** 작가가 고른 선택지 또는 직접 쓴 답(NFC·앞뒤 공백 제거). */
+  answer: string;
+}
+
+const REPLY_BLOCK = /<send_user_message_question_reply>([\s\S]*?)<\/send_user_message_question_reply>/g;
+
+/**
+ * 질문 창 답 블록을 푼다. `rest`는 풀린 블록을 뺀 나머지 원문이다(블록 안 질문 문장은 모델이 쓴 것이라 작가 발화 대조에서 뺀다).
+ * 풀리지 않는 블록은 `rest`에 그대로 남고 예외를 내지 않는다(훅은 fail-open).
+ */
+export function parseQuestionReplies(text: string): { answers: QuestionReplyAnswer[]; rest: string } {
+  const answers: QuestionReplyAnswer[] = [];
+  const rest = text.replace(REPLY_BLOCK, (block, body: string) => {
+    let items: unknown;
+    try {
+      items = JSON.parse(body.trim());
+    } catch {
+      return block;
+    }
+    if (!Array.isArray(items)) return block;
+    for (const it of items) {
+      if (!it || typeof it !== 'object') continue;
+      const { question, answer } = it as { question?: unknown; answer?: unknown };
+      if (typeof answer !== 'string') continue;
+      const a = answer.normalize('NFC').trim();
+      if (!a) continue;
+      answers.push({ question: typeof question === 'string' ? question.normalize('NFC').trim() : '', answer: a });
+    }
+    return '';
+  });
+  return { answers, rest };
 }
 
 export interface TurnInput {
@@ -36,6 +77,7 @@ export interface TurnInput {
 function makeRecord(input: TurnInput): TurnRecord {
   const text = input.prompt.normalize('NFC');
   const digest = sha256(text);
+  const { answers } = parseQuestionReplies(text);
   return {
     turnRef: input.turnId && input.turnId.trim() ? input.turnId : `t-${digest.slice(0, 8)}`,
     sessionId: input.sessionId ?? '',
@@ -43,6 +85,7 @@ function makeRecord(input: TurnInput): TurnRecord {
     sha256: digest,
     text,
     host: input.host ?? 'codex',
+    ...(answers.length ? { answers } : {}),
   };
 }
 
@@ -59,7 +102,13 @@ function parseTurns(raw: string): TurnRecord[] {
     try {
       const v = JSON.parse(line) as Partial<TurnRecord>;
       if (typeof v.text === 'string' && typeof v.sha256 === 'string' && typeof v.at === 'string' && typeof v.turnRef === 'string') {
-        out.push({ turnRef: v.turnRef, sessionId: v.sessionId ?? '', at: v.at, sha256: v.sha256, text: v.text, host: v.host ?? '' });
+        const answers = Array.isArray(v.answers)
+          ? v.answers.filter((a): a is QuestionReplyAnswer => !!a && typeof a.answer === 'string' && typeof a.question === 'string')
+          : [];
+        out.push({
+          turnRef: v.turnRef, sessionId: v.sessionId ?? '', at: v.at, sha256: v.sha256, text: v.text, host: v.host ?? '',
+          ...(answers.length ? { answers } : {}),
+        });
       }
     } catch {
       // 중단된 쓰기로 깨진 줄은 무시한다.
@@ -80,17 +129,23 @@ export async function readTurns(ws: Workspace): Promise<TurnRecord[]> {
   return parseTurns(raw);
 }
 
+/** 작가 발화로 대조할 글: 풀린 질문 창 답 블록을 뺀 원문 + 풀린 답들. */
+function authorWords(t: TurnRecord): string[] {
+  return [parseQuestionReplies(t.text).rest, ...(t.answers ?? []).map((a) => a.answer)];
+}
+
 /**
  * 작가 발화 증거: 인용마다 그 글자가 그대로 들어 있는 가장 최근 턴(since 이후)을 찾는다.
+ * 질문 창 답이 든 턴은 블록 밖 원문과 풀린 `answer`(고른 선택지·직접 쓴 답)에 대조한다. 블록 안 질문 문장은 작가 발화가 아니다.
  * 못 찾은 인용은 빠진다. 턴 기록이 없으면 빈 배열.
  */
 export async function turnEvidence(ws: Workspace, quotes: string[], since?: string): Promise<UserEvidence[]> {
-  const turns = await readTurns(ws);
+  const turns = (await readTurns(ws)).map((t) => ({ t, words: authorWords(t) }));
   const out: UserEvidence[] = [];
   for (const quote of quotes) {
     const q = quote.normalize('NFC').trim();
     if (!q) continue;
-    const hit = [...turns].reverse().find((t) => t.text.includes(q) && (!since || t.at >= since));
+    const hit = [...turns].reverse().find(({ t, words }) => (!since || t.at >= since) && words.some((w) => w.includes(q)))?.t;
     if (hit) out.push({ channel: 'hook-turn', turnRef: hit.turnRef, at: hit.at, quote: q, sha256: hit.sha256 });
   }
   return out;

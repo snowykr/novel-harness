@@ -22,7 +22,7 @@ export function register(server: McpServer, ctx: ToolContext): void {
         op: z.enum(['confirm', 'reject']).optional().describe('confirm(기본) | reject'),
         expectedDocVersions: z.record(z.string(), z.string()).optional().describe('미리 보여 준 문서 판본 / Doc versions shown to the author'),
         note: z.string().optional(),
-        userQuote: z.string().min(1).optional().describe('작가가 확정·기각을 말한 메시지 원문 그대로(예: "1, 2번 확정해줘") / Verbatim author message approving this'),
+        userQuote: z.string().min(1).optional().describe('작가가 확정·기각을 말한 메시지 원문 그대로(예: "1, 2번 확정해줘", 질문 창이면 그 답 글자 그대로) / Verbatim author message approving this'),
       },
       annotations: { destructiveHint: false, idempotentHint: false },
     },
