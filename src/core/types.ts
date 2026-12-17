@@ -729,10 +729,15 @@ export const ViewModelSchema = z.object({
       recheck: z.number().int(),
       entities: z.number().int(),
     }).optional(),
-    /** 마지막 검수 실행 상태(.nh/index/coverage.json). 없으면 '검수 전'. */
+    /**
+     * 마지막 검수 실행 상태(.nh/index/findings.json·coverage.json). 없으면 '검수 전'.
+     * '오래됨' = 두 파일의 runId·indexHash가 서로 또는 지금 색인과 다르거나 파일이 깨짐(결과를 보여 주지 않는다).
+     */
     review: z.object({
-      state: z.enum(['완전', '완료(누락 있음)', '미완']),
+      state: z.enum(['완전', '완료(누락 있음)', '미완', '오래됨']),
+      scope: z.object({ mode: z.string(), target: z.string().optional(), label: z.string().optional() }),
       runId: z.string().optional(),
+      indexHash: z.string().optional(),
       ts: z.string().optional(),
     }).optional(),
   }),
@@ -804,6 +809,8 @@ export const ViewModelSchema = z.object({
     characters: z.array(z.string()).default([]),
     reveals: z.array(z.string()).default([]),
     wordCount: z.number().int().nonnegative().optional(),
+    /** 이 화의 등록된 원고 문서 id(지금 읽을 수 있는 것만, 작가용만). 비어 있으면 원고가 아직 없는 계획 화. */
+    docs: z.array(z.string()).optional(),
   })),
   promises: z.array(z.object({
     id: z.string(),

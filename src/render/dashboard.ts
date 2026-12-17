@@ -8,7 +8,9 @@ import type { ViewModel } from '../core/types.js';
 import template from './dashboard.template.html';
 import {
   heatmap,
+  isUnresolvedQuestion,
   marksOf,
+  reviewStateLine,
   promiseRows,
   relativeTimeline,
   reviewSummary,
@@ -49,6 +51,10 @@ export type DashboardTab = (typeof DASHBOARD_TABS)[number]['id'];
 
 const SEV_CLASS: Record<string, string> = { 오류: 'err', 주의: 'warn', 참고: 'info', 의심: 'sus' };
 
+function bannerClass(s: ReturnType<typeof reviewSummary>): string {
+  return s.allPass ? 'ok' : s.state === '완전' ? '' : 'partial';
+}
+
 function chip(status: VMStatus | undefined): string {
   const s = status ?? 'candidate';
   return `<span class="chip st-${s}">${esc(STATUS_LABEL[s])}</span>`;
@@ -86,21 +92,21 @@ function overview(vm: ViewModel): string {
     ? `<div class="banner reader">${esc(`${reader}화까지 공개된 내용만 담은 독자용 보기예요.`)}</div>`
     : !s.reviewed
       ? '<div class="banner pending">아직 검수 전이에요. "검수해 줘"라고 말하면 시작해요.</div>'
-      : `<div class="banner ${s.allPass ? 'ok' : s.state === '완전' ? '' : 'partial'}">${esc(`검수 상태: ${s.state}${s.skipped ? ` · 검사하지 않은 칸 ${s.skipped}개` : ''}${s.allPass ? ' · 전부 통과' : ''}`)}</div>`;
+      : `<div class="banner ${bannerClass(s)}">${esc(s.stale ? reviewStateLine(s) : `검수 ${reviewStateLine(s)}`)}</div>`;
   const top = vm.issues
     .slice()
     .sort((a, b) => ['오류', '주의', '의심', '참고'].indexOf(a.severity) - ['오류', '주의', '의심', '참고'].indexOf(b.severity))
     .slice(0, 6)
     .map((i) => `<li><span class="sev ${SEV_CLASS[i.severity]}">${esc(i.severity)}</span><a class="rowlink" href="#report" data-goto-issue="${esc(i.id)}">${esc(i.title)}</a>${i.chapter ? `<span class="hint">${i.chapter}화</span>` : ''}</li>`)
     .join('');
-  const openQ = vm.questions.filter((q) => q.status === 'open').slice(0, 5)
+  const openQ = vm.questions.filter(isUnresolvedQuestion).slice(0, 5)
     .map((q) => `<li><span class="qno">질문</span><a class="rowlink" href="#report" data-goto-question="${esc(q.id)}">${esc(q.question)}</a></li>`)
     .join('');
   const arcs = vm.arcs.map((a) => `<div class="arcrow"><div class="t">${esc(a.title)}</div><span class="chip">${a.chapters.length ? `${a.chapters[0]}~${a.chapters[a.chapters.length - 1]}화` : '화 미정'}</span>${a.goal ? `<div class="g">${esc(a.goal)}</div>` : ''}</div>`).join('');
   return `${banner}
 <div class="grid stats">${stats.map(([k, v]) => `<div class="card stat"><div class="k">${esc(k)}</div><div class="v">${esc(v)}</div></div>`).join('')}</div>
 ${reader ? '' : `<div class="grid two">
-  <div class="card"><h2 class="sec-title">먼저 볼 것</h2>${top ? `<ul class="list">${top}</ul>` : `<p class="hint">${s.reviewed ? '지적이 없어요.' : '검수 전이에요.'}</p>`}</div>
+  <div class="card"><h2 class="sec-title">먼저 볼 것</h2>${top ? `<ul class="list">${top}</ul>` : `<p class="hint">${s.stale ? '검수 결과가 오래돼 보여 주지 않아요.' : s.reviewed ? '지적이 없어요.' : '검수 전이에요.'}</p>`}</div>
   <div class="card"><h2 class="sec-title">남은 질문</h2>${openQ ? `<ul class="list">${openQ}</ul>` : '<p class="hint">남은 질문이 없어요.</p>'}</div>
 </div>`}
 <h2 class="sec-title">아크</h2><div class="card">${arcs || '<p class="hint">아크가 아직 없어요.</p>'}</div>
@@ -203,8 +209,8 @@ function worldTab(vm: ViewModel): string {
 <div class="grid wgrid">${lists || '<p class="hint">아직 확인된 설정이 없어요.</p>'}</div>`;
 }
 
-const HEAT_SYMBOL: Record<HeatState, string> = { pass: '✓', err: '!', warn: '!', info: '!', question: '?', skipped: '/', na: '' };
-const HEAT_LABEL: Record<HeatState, string> = { pass: '통과', err: '지적(오류)', warn: '지적(주의)', info: '지적(참고)', question: '질문', skipped: '검사하지 않음', na: '해당 없음' };
+const HEAT_SYMBOL: Record<HeatState, string> = { pass: '✓', err: '!', suspect: '?!', warn: '!', info: '!', question: '?', skipped: '/', na: '' };
+const HEAT_LABEL: Record<HeatState, string> = { pass: '통과', err: '지적(오류)', suspect: '지적(의심)', warn: '지적(주의)', info: '지적(참고)', question: '질문', skipped: '검사하지 않음', na: '해당 없음' };
 
 function heatTable(vm: ViewModel, hm: Heatmap, hidden: boolean): string {
   if (!hm.rows.length || !hm.columns.length) return `<div class="hm-table${hidden ? ' off' : ''}" data-hm-table="${hm.mode}"><p class="hint">이 보기로 나눌 칸이 없어요.</p></div>`;
@@ -227,7 +233,7 @@ function reportTab(vm: ViewModel): string {
   const s = reviewSummary(vm);
   const head = !s.reviewed
     ? '<div class="banner pending">아직 검수 전이에요. "검수해 줘"라고 말하면 시작해요. 검수 결과가 생기면 지적·질문·검사 범위가 여기에 나와요.</div>'
-    : `<div class="banner ${s.allPass ? 'ok' : s.state === '완전' ? '' : 'partial'}">${esc(`상태: ${s.state}${s.skipped ? ` · 검사하지 않은 칸 ${s.skipped}개` : ''} · ${summaryCountsLine(s)}${s.allPass ? ' · 전부 통과' : ''}`)}</div>`;
+    : `<div class="banner ${bannerClass(s)}">${esc(s.stale ? reviewStateLine(s) : `${reviewStateLine(s)} · ${summaryCountsLine(s)}`)}</div>`;
   const sevs = ['오류', '주의', '참고', '의심'].filter((x) => vm.issues.some((i) => i.severity === x));
   const filters = vm.issues.length ? `<div class="filters" id="filters"><button class="on" data-sev="all">전체 ${vm.issues.length}</button>${sevs.map((x) => `<button data-sev="${esc(x)}">${esc(x)} ${vm.issues.filter((i) => i.severity === x).length}</button>`).join('')}</div>` : '';
   const issueCards = ['오류', '주의', '의심', '참고'].flatMap((sev) => vm.issues.filter((i) => i.severity === sev)).map((i) => {
@@ -238,7 +244,7 @@ ${rest.length ? `<dt>근거</dt><dd>${rest.map(quote).join('')}</dd>` : ''}
 <dt>왜 문제인가요</dt><dd>${esc(i.why)}</dd>
 ${i.fixOptions.length ? `<dt>고를 수 있는 방법</dt><dd><ol>${i.fixOptions.map((o) => `<li>${esc(o)}</li>`).join('')}</ol></dd>` : ''}</dl></article>`;
   }).join('');
-  const qs = vm.questions.filter((q) => q.status === 'open' || q.status === 'deferred');
+  const qs = vm.questions.filter(isUnresolvedQuestion);
   const bundleOf = (qid: string) => vm.bundles.find((b) => b.questionIds.includes(qid));
   const qCards = qs.map((q, k) => {
     const r = q.recommendation;
@@ -255,15 +261,15 @@ ${b ? `<div class="hint">함께 묻는 질문 묶음: ${esc(b.reason)}</div>` : 
   const heat = vm.coverage.length
     ? `<div class="filters" id="hm-modes">${modes.map((m, i) => `<button data-hm="${m}"${i === 0 ? ' class="on"' : ''}>${{ chapter: '화별', entity: '엔티티별', doc: '문서별' }[m]}</button>`).join('')}</div>
 <div class="card scroll">${modes.map((m, i) => heatTable(vm, heatmap(vm, m), i !== 0)).join('')}</div>
-<div class="legend"><span><i class="hc h-pass">✓</i>통과</span><span><i class="hc h-err">!</i>오류</span><span><i class="hc h-warn">!</i>주의</span><span><i class="hc h-info">!</i>참고</span><span><i class="hc h-question">?</i>질문</span><span><i class="hc h-skipped">/</i>검사하지 않음</span><span><i class="hc h-na"></i>해당 없음</span></div>
+<div class="legend"><span><i class="hc h-pass">✓</i>통과</span><span><i class="hc h-err">!</i>오류</span><span><i class="hc h-suspect">?!</i>의심(미확정 사실에 기대는 지적)</span><span><i class="hc h-warn">!</i>주의</span><span><i class="hc h-info">!</i>참고</span><span><i class="hc h-question">?</i>질문</span><span><i class="hc h-skipped">/</i>검사하지 않음</span><span><i class="hc h-na"></i>해당 없음</span></div>
 <div id="hm-detail" class="card" aria-live="polite"><p class="hint">칸을 누르면 단위·검사·상태·사유가 나와요.</p></div>`
     : '<p class="hint">검사 범위 기록이 아직 없어요.</p>';
   return `${head}
-${filters}<div id="report">${issueCards || (s.reviewed ? '<p class="hint">지적이 없어요.</p>' : '')}</div>
+${filters}<div id="report">${issueCards || (s.stale ? '<p class="hint">검수 결과가 오래돼 보여 주지 않아요.</p>' : s.reviewed ? '<p class="hint">지적이 없어요.</p>' : '')}</div>
 <h2 class="sec-title" id="questions-h">질문함 <span class="hint">답하지 않아도 돼요. 답하면 설정집·줄거리 문서에 적어 두고, 원고는 고치지 않아요.</span></h2>
 <div id="questions">${qCards || '<p class="hint">남은 질문이 없어요.</p>'}</div>
 <h2 class="sec-title">검사하지 않음 <span class="hint">사유별로 묶었어요. 통과로 세지 않아요.</span></h2>
-<div class="card">${skipped ? `<ul class="list skipped">${skipped}</ul>` : `<p class="hint">${s.reviewed ? '검사하지 않은 칸이 없어요.' : '검수 전이에요.'}</p>`}${s.notApplicable ? `<p class="hint">해당 없음 ${s.notApplicable}칸은 숨겼어요.</p>` : ''}</div>
+<div class="card">${skipped ? `<ul class="list skipped">${skipped}</ul>` : `<p class="hint">${s.stale ? '검수 결과가 오래돼 보여 주지 않아요.' : s.reviewed ? '검사하지 않은 칸이 없어요.' : '검수 전이에요.'}</p>`}${s.notApplicable ? `<p class="hint">해당 없음 ${s.notApplicable}칸은 숨겼어요.</p>` : ''}</div>
 <h2 class="sec-title">검사 범위 지도 <span class="hint">행은 검사, 열은 화·엔티티·문서예요. 한 칸에 여러 단위가 모이면 가장 나쁜 상태로 칠해요.</span></h2>
 ${heat}`;
 }
@@ -294,7 +300,9 @@ export function renderDashboard(vm: ViewModel): string {
     ? `<span class="badge reader">${esc(`${vm.project.revealedThrough}화까지 · 독자용`)}</span>`
     : !s.reviewed
       ? '<span class="badge pending">검수 전</span>'
-      : summaryCounts(s).map(([k, n]) => `<a class="badge ${k === '질문' ? 'q' : SEV_CLASS[k]}" href="#report">${k}<b>${n}</b></a>`).join('');
+      : s.stale
+        ? '<a class="badge pending" href="#report">검수 다시 필요</a>'
+        : summaryCounts(s).map(([k, n]) => `<a class="badge ${k === '질문' ? 'q' : SEV_CLASS[k]}" href="#report">${k}<b>${n}</b></a>`).join('');
   const fill: Record<string, string> = {
     TITLE: esc(reader ? `${vm.project.title} · ${vm.project.revealedThrough}화까지` : `${vm.project.title} · 한눈에`),
     HEADING: esc(vm.project.title),

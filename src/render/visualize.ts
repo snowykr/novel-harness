@@ -5,11 +5,13 @@
  * - 최종 응답에 `visualize{"path":"/abs/...html"}` 한 줄
  * 스크립트 없이 정적 인라인 SVG + 표(그림을 못 읽는 경우 대체)로 만든다.
  */
+import { withJosa } from '../core/josa.js';
 import type { ViewModel } from '../core/types.js';
 import {
   egoNetwork,
+  focusChapters,
+  focusTimeline,
   promiseRows,
-  relativeTimeline,
   settingsGraph,
   storyFlow,
   worldTree,
@@ -79,12 +81,15 @@ function tableHtml(caption: string, head: string[], rows: (string | number)[][])
 
 export interface FragmentOptions {
   focus?: string;
-  upto?: number;
   wide?: boolean;
 }
 
-/** 조각 HTML을 만든다. 같은 입력이면 같은 출력(루트 id는 보기·indexHash에서 만든다). */
+/**
+ * 조각 HTML을 만든다. 같은 입력이면 같은 출력(루트 id는 보기·indexHash에서 만든다).
+ * n화 시점 그림은 공개 투영(cutToReveal)한 뷰 모델을 주면 된다(vm.project.revealedThrough).
+ */
 export function renderVisualizeFragment(vm: ViewModel, view: VisualizeView, opts: FragmentOptions = {}): string {
+  const upto = vm.project.revealedThrough;
   const width = opts.wide ? 1024 : 736;
   const root = `nh-viz-${view}-${(vm.project.indexHash ?? 'x').replace(/[^a-z0-9]/gi, '').slice(0, 8) || 'x'}`;
   const nameOf = (id: string) => vm.entities.find((e) => e.id === id)?.name ?? id;
@@ -96,20 +101,13 @@ export function renderVisualizeFragment(vm: ViewModel, view: VisualizeView, opts
     case 'graph': {
       let ids: Set<string> | undefined;
       if (opts.focus) {
-        const ego = egoNetwork(vm, opts.focus, { maxNodes: 24, maxEdges: 40, ...(opts.upto ? { upto: opts.upto } : {}) });
+        const ego = egoNetwork(vm, opts.focus, { maxNodes: 24, maxEdges: 40 });
         ids = new Set(ego.nodes.map((n) => n.id));
         if (ego.center) title = `${vm.project.title} · ${ego.center.name} 중심 연결`;
       }
       const g = settingsGraph(vm, { width, height: Math.round(width * 0.66), ...(ids ? { ids } : {}) });
-      if (opts.upto) {
-        const upto = opts.upto;
-        g.edges = g.edges.filter((e) => typeof e.validFrom !== 'number' || e.validFrom <= upto);
-        g.nodes = g.nodes.filter((n) => !n.firstChapter || n.firstChapter <= upto);
-        const keep = new Set(g.nodes.map((n) => n.id));
-        g.edges = g.edges.filter((e) => keep.has(e.from) && keep.has(e.to));
-        title += ` · ${upto}화 시점`;
-      }
-      svg = svgGraph(g, vm, opts.upto ?? Math.max(0, ...vm.chapters.map((c) => c.no)));
+      if (upto) title += ` · ${upto}화까지`;
+      svg = svgGraph(g, vm, upto ?? Math.max(0, ...vm.chapters.map((c) => c.no)));
       legend = (['character', 'faction', 'place', 'item', 'rule'] as const)
         .map((t, i) => `<span><i class="sw" style="background:var(--viz-series-${i + 1})"></i>${esc(ENTITY_TYPE_LABEL[t])}</span>`)
         .join('') + '<span>점선 = 미확정</span>';
@@ -117,7 +115,9 @@ export function renderVisualizeFragment(vm: ViewModel, view: VisualizeView, opts
       break;
     }
     case 'timeline': {
-      const tl = relativeTimeline(vm);
+      const { tl, center } = focusTimeline(vm, opts.focus);
+      if (center) title += ` · ${withJosa(center.name, '이/가')} 나오는 사건`;
+      if (upto) title += ` · ${upto}화까지`;
       // 단계가 많으면 줄여 그리지 않고 읽을 수 있는 칸 수씩 끊어 위아래로 쌓는다.
       const pages = timelinePages(tl, width);
       svg = pages.map((cols) => svgTimeline(tl, vm, { width, ...(pages.length > 1 ? { cols } : {}) })).join('\n');
@@ -130,8 +130,11 @@ export function renderVisualizeFragment(vm: ViewModel, view: VisualizeView, opts
       break;
     }
     case 'flow': {
-      const f = storyFlow(vm);
-      svg = svgFlow(f.chapters, vm, { width });
+      const focused = focusChapters(vm, opts.focus);
+      if (focused.center) title += ` · ${withJosa(focused.center.name, '이/가')} 나오는 화`;
+      if (upto) title += ` · ${upto}화까지`;
+      const f = storyFlow(focused.vm);
+      svg = svgFlow(f.chapters, focused.vm, { width });
       legend = '<span>선 = 긴장도(1~5)</span><span>막대 = 분량</span><span>⚠ = 훅 없음</span>';
       table = tableHtml('화별 흐름', ['화', '제목', '긴장도', '분량(자)'], f.chapters.map((c) => [`${c.no}화`, c.title ?? '', c.tension ?? '', c.wordCount ?? '']));
       break;

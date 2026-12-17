@@ -3,11 +3,12 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { guarded, okResult, workspaceArg, type ToolContext } from '../context.js';
 import {
   RENDER_PATHS,
-  buildViewModel,
   exportReader,
   fence,
   fileLink,
   flowMermaid,
+  focusChapters,
+  focusTimeline,
   graphMermaid,
   promiseGanttMermaid,
   renderAll,
@@ -16,6 +17,7 @@ import {
   worldMermaid,
   writeVisualize,
   VISUALIZE_VIEWS,
+  viewModelAt,
   type MermaidResult,
 } from '../../render/index.js';
 
@@ -55,31 +57,38 @@ export function register(server: McpServer, ctx: ToolContext): void {
       title: '채팅용 그림 / Chat view (Mermaid)',
       description:
         '채팅에 넣을 작은 그림(Mermaid)과 그림이 안 보일 때 쓸 표를 돌려준다. kind: graph(중심 인물 1단계, 12노드·15연결 이내), timeline(작중 상대 순서 flowchart LR), flow(아크·화 흐름 + 긴장도), promises(복선 gantt, 가로축=화 번호), world(세계 설정 mindmap). ' +
-        'focus는 중심 인물·설정 이름, upto는 n화 시점. 파일을 쓰지 않는 읽기 전용. ' +
-        '/ Returns small Mermaid diagrams plus markdown table fallback. Read-only.',
+        'focus는 중심 인물·설정 이름(graph: 그 중심 1단계, timeline: 그가 나오는 사건, flow: 그가 나오는 화). ' +
+        'upto는 n화까지 독자에게 드러난 것만(모든 kind, 독자용 내보내기와 같은 공개 범위: 그 화까지 원고에 나온 이름·관계·사건, 계획·검수 자료 제외). 파일을 쓰지 않는 읽기 전용. ' +
+        '/ Returns small Mermaid diagrams plus markdown table fallback. upto applies the reader projection to every kind; focus applies to graph, timeline and flow. Read-only.',
       inputSchema: {
         workspace: workspaceArg,
         kind: z.enum(VIEW_KINDS).describe('graph | timeline | flow | promises | world'),
-        focus: z.string().min(1).optional().describe('중심 엔티티 이름 또는 id(graph) / Focus entity'),
-        upto: z.number().int().positive().optional().describe('n화 시점(graph) / As of chapter n'),
+        focus: z.string().min(1).optional().describe('중심 엔티티 이름 또는 별칭(graph·timeline·flow) / Focus entity'),
+        upto: z.number().int().positive().optional().describe('n화까지 공개된 것만(모든 kind) / Only what is revealed through chapter n'),
       },
       annotations: { readOnlyHint: true },
     },
     guarded(async ({ workspace, kind, focus, upto }) => {
       const ws = await ctx.resolveWorkspace(workspace);
-      const { vm } = await buildViewModel(ws);
-      const full = `[전체판](${fileLink(ws.abs(RENDER_PATHS.dashboard), kind === 'promises' ? 'promises' : kind)})`;
+      const vm = await viewModelAt(ws, upto);
+      // n화까지 보기에는 작품 전체판(뒤 화 포함) 링크를 달지 않는다.
+      const full = upto ? undefined : `[전체판](${fileLink(ws.abs(RENDER_PATHS.dashboard), kind)})`;
+      const link = full ? { dashboardLink: full } : {};
       const results: MermaidResult[] = [];
       switch (kind) {
         case 'graph':
-          results.push(graphMermaid(vm, { ...(focus ? { focus } : {}), ...(upto ? { upto } : {}), dashboardLink: full }));
+          results.push(graphMermaid(vm, { ...(focus ? { focus } : {}), ...link }));
           break;
-        case 'timeline':
-          results.push(timelineMermaid(vm, { maxNodes: 12, dashboardLink: full }));
+        case 'timeline': {
+          const { tl } = focusTimeline(vm, focus);
+          results.push(timelineMermaid(vm, { maxNodes: 12, tl, ...link }));
           break;
-        case 'flow':
-          results.push(flowMermaid(vm), tensionMermaid(vm));
+        }
+        case 'flow': {
+          const f = focusChapters(vm, focus).vm;
+          results.push(flowMermaid(f), tensionMermaid(f));
           break;
+        }
         case 'promises':
           results.push(promiseGanttMermaid(vm));
           break;
@@ -94,7 +103,9 @@ export function register(server: McpServer, ctx: ToolContext): void {
         captions: results.map((r) => r.caption),
         tables: results.map((r) => r.table),
         omitted: results[0]?.omitted ?? null,
-        dashboardHint: '전체판이 아직 없으면 nh_render로 만든 뒤 링크를 보여 주세요.',
+        dashboardHint: upto
+          ? `${upto}화까지 보기예요. 작품 전체판 링크는 보여 주지 말고, 파일이 필요하면 nh_export_reader(uptoChapter=${upto})로 만든 링크를 보여 주세요.`
+          : '전체판이 아직 없으면 nh_render로 만든 뒤 링크를 보여 주세요.',
       });
     }),
   );
@@ -130,8 +141,8 @@ export function register(server: McpServer, ctx: ToolContext): void {
       inputSchema: {
         workspace: workspaceArg,
         view: z.enum(VISUALIZE_VIEWS),
-        focus: z.string().min(1).optional().describe('graph 중심 엔티티 / Focus entity for graph'),
-        upto: z.number().int().positive().optional().describe('n화 시점(graph) / As of chapter n'),
+        focus: z.string().min(1).optional().describe('중심 엔티티(graph·timeline·flow) / Focus entity'),
+        upto: z.number().int().positive().optional().describe('n화까지 공개된 것만(모든 view) / Only what is revealed through chapter n'),
         wide: z.boolean().optional().describe('넓은 화면(1024px) / Wide mode'),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },

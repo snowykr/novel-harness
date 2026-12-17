@@ -209,7 +209,7 @@ tbody.folded .ck-row{display:none}
 .hm td{width:30px;min-width:30px;height:24px;text-align:center;border-radius:4px;cursor:pointer;font-weight:700}
 .hm td.h-none{cursor:default}
 .h-pass{background:var(--ok-bg);color:var(--ok)} .h-err{background:#f4b9b9;color:#7a1515} .h-warn{background:#ffd9a0;color:#6b3b00} .h-info{background:#fff1a8;color:#5c4b00}
-.h-question{background:#dccff7;color:var(--q)} .h-skipped{background:repeating-linear-gradient(45deg,#e6e6e6 0 4px,#f6f6f6 4px 8px);color:#555} .h-na{background:#fff;border:1px solid var(--soft)}
+.h-suspect{background:var(--sus-bg);color:var(--sus)} .h-question{background:#dccff7;color:var(--q)} .h-skipped{background:repeating-linear-gradient(45deg,#e6e6e6 0 4px,#f6f6f6 4px 8px);color:#555} .h-na{background:#fff;border:1px solid var(--soft)}
 .hc{display:inline-flex;width:20px;height:18px;border-radius:4px;align-items:center;justify-content:center;font-style:normal;font-size:11px;font-weight:700}
 footer{max-width:1320px;margin:0 auto;padding:0 24px 30px;font-size:12px;color:var(--ink3)}
 @media (max-width:1100px){.graph-wrap{grid-template-columns:1fr}.side{position:static;max-height:none}.two{grid-template-columns:1fr}}
@@ -281,27 +281,46 @@ footer{max-width:1320px;margin:0 auto;padding:0 24px 30px;font-size:12px;color:v
 
   /* 설정 연결: 시점 슬라이더, 미확정 숨기기, 상세 */
   var slider = $('#ch-slider'), out = $('#ch-out'), box = $('#graph-box');
+  var selected = null;
+  /* 슬라이더 시점(없으면 전체). 점·선·상세를 같은 기준으로 걸러낸다. */
+  function curCh() { return slider ? Number(slider.value) : Infinity; }
+  function entityShown(id, ch) { var e = byId[id]; return !!e && !(e.firstChapter && e.firstChapter > ch); }
+  function relShown(r, ch) { return !(r.validFrom != null && r.validFrom > ch) && entityShown(r.from, ch) && entityShown(r.to, ch); }
   function applyChapter() {
     if (!slider) return;
-    var ch = Number(slider.value);
+    var ch = curCh();
     out.textContent = ch + '화';
+    $$('.nh-node[data-id]', box).forEach(function (g) { g.classList.toggle('off', !entityShown(g.getAttribute('data-id'), ch)); });
     $$('[data-edge]', box).forEach(function (g) {
       var vf = g.getAttribute('data-vf'), vt = g.getAttribute('data-vt');
-      g.classList.toggle('off', vf != null && Number(vf) > ch);
+      var hidden = (vf != null && Number(vf) > ch) || !entityShown(g.getAttribute('data-from'), ch) || !entityShown(g.getAttribute('data-to'), ch);
+      g.classList.toggle('off', hidden);
       g.classList.toggle('ended', vt != null && Number(vt) < ch);
     });
-    $$('.nh-node[data-first]', box).forEach(function (g) { g.classList.toggle('off', Number(g.getAttribute('data-first')) > ch); });
+    if (selected) {
+      if (entityShown(selected, ch)) showEntity(selected, true);
+      else clearSide();
+    }
   }
-  if (slider) { slider.addEventListener('input', applyChapter); applyChapter(); }
+  function clearSide() {
+    selected = null;
+    $$('.nh-node', box).forEach(function (g) { g.classList.remove('sel'); });
+    var side = $('#side');
+    if (!side) return;
+    clear(side);
+    side.appendChild(el('p', 'hint', '점을 누르면 자세한 내용이 나와요.'));
+  }
+  if (slider) slider.addEventListener('input', applyChapter);
   var cand = $('#show-cand');
   if (cand) cand.addEventListener('change', function () { box.classList.toggle('hide-cand', !cand.checked); });
 
   function issuesFor(id, name) { return VM.issues.filter(function (i) { return i.refs.indexOf(id) >= 0 || i.refs.indexOf(name) >= 0 || (i.unit.type === 'entity' && (i.unit.id === id || i.unit.id === name)); }); }
   function questionsFor(id, name) { return VM.questions.filter(function (q) { return (q.status === 'open' || q.status === 'deferred') && q.target && (q.target.entity === id || q.target.entity === name); }); }
-  function showEntity(id) {
-    var e = byId[id], side = $('#side');
-    if (!e || !side) return;
-    show('graph', true);
+  function showEntity(id, keepTab) {
+    var e = byId[id], side = $('#side'), ch = curCh();
+    if (!e || !side || !entityShown(id, ch)) return;
+    selected = id;
+    if (!keepTab) show('graph', true);
     $$('.nh-node', box).forEach(function (g) { g.classList.toggle('sel', g.getAttribute('data-id') === id); });
     clear(side);
     side.appendChild(el('h3', null, e.name));
@@ -313,7 +332,7 @@ footer{max-width:1320px;margin:0 auto;padding:0 24px 30px;font-size:12px;color:v
     side.appendChild(meta);
     if (e.aliases && e.aliases.length) side.appendChild(el('p', 'hint', '부르는 말: ' + e.aliases.join(', ')));
     if (e.summary) side.appendChild(el('p', null, e.summary));
-    var rels = VM.relations.filter(function (r) { return r.from === id || r.to === id; });
+    var rels = VM.relations.filter(function (r) { return (r.from === id || r.to === id) && relShown(r, ch); });
     if (rels.length) {
       side.appendChild(el('h4', null, '연결 ' + rels.length));
       var ul = el('ul', 'list');
@@ -340,11 +359,13 @@ footer{max-width:1320px;margin:0 auto;padding:0 24px 30px;font-size:12px;color:v
       side.appendChild(el('h4', null, '질문 ' + qs.length));
       qs.forEach(function (q) { var a = el('a', 'ref', q.question); a.href = '#report'; a.setAttribute('data-goto-question', q.id); side.appendChild(a); });
     }
-    if (e.evidence && e.evidence.length) {
+    var ev = (e.evidence || []).filter(function (l) { return !(l.chapter && l.chapter > ch); });
+    if (ev.length) {
       side.appendChild(el('h4', null, '근거'));
-      e.evidence.slice(0, 3).forEach(function (l) { side.appendChild(quoteEl(l)); });
+      ev.slice(0, 3).forEach(function (l) { side.appendChild(quoteEl(l)); });
     }
   }
+  if (slider) applyChapter();
   document.addEventListener('click', function (e) {
     var n = e.target.closest('[data-id]');
     if (n && byId[n.getAttribute('data-id')]) showEntity(n.getAttribute('data-id'));

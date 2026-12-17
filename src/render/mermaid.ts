@@ -7,8 +7,8 @@
  * - 세계 설정: mindmap
  */
 import type { ViewModel } from '../core/types.js';
-import { egoNetwork, promiseRows, relativeTimeline, storyFlow, worldTree, type RelativeTimeline } from './derive.js';
-import { EDGE_KIND_LABEL, ENTITY_TYPE_LABEL, STATUS_LABEL, makeIdMaker, mermaidText as mt } from './util.js';
+import { edgeValidAt, egoNetwork, promiseRows, relativeTimeline, storyFlow, worldTree, type RelativeTimeline } from './derive.js';
+import { EDGE_KIND_LABEL, ENTITY_TYPE_LABEL, STATUS_LABEL, makeIdMaker, mdText, mermaidText as mt } from './util.js';
 
 export interface MermaidResult {
   /** ```mermaid 펜스 없이 본문만. */
@@ -20,8 +20,9 @@ export interface MermaidResult {
   omitted?: { nodes: number; edges: number };
 }
 
+/** 표 칸: 이름·인용 같은 동적 글이라 Markdown·HTML 기호를 막는다(`|`도 포함). */
 function mdCell(s: unknown): string {
-  return String(s ?? '').replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
+  return mdText(s);
 }
 function mdTable(head: string[], rows: unknown[][]): string {
   if (!rows.length) return '(표시할 항목이 없어요)';
@@ -39,8 +40,12 @@ const CLASS_DEFS = [
   '  classDef issue stroke:#d63c3c,stroke-width:3px',
 ];
 
-/** 채팅용 관계도(중심 1단계). full=true면 한도 없이 전체(검수/그림 .mmd용). */
-export function graphMermaid(vm: ViewModel, opts: { focus?: string; upto?: number; full?: boolean; dashboardLink?: string } = {}): MermaidResult {
+/**
+ * 채팅용 관계도(중심 1단계). full=true면 한도 없이 전체(검수/그림 .mmd용).
+ * n화 시점은 공개 투영(cutToReveal)한 뷰 모델로 준다(vm.project.revealedThrough).
+ */
+export function graphMermaid(vm: ViewModel, opts: { focus?: string; full?: boolean; dashboardLink?: string } = {}): MermaidResult {
+  const upto = vm.project.revealedThrough;
   const id = makeIdMaker('N');
   const lines = ['flowchart LR'];
   let nodes: ViewModel['entities'];
@@ -50,9 +55,9 @@ export function graphMermaid(vm: ViewModel, opts: { focus?: string; upto?: numbe
   if (opts.full) {
     nodes = vm.entities.filter((e) => e.type !== 'term' && e.status !== 'rejected');
     const ids = new Set(nodes.map((n) => n.id));
-    edges = vm.relations.filter((r) => r.status !== 'rejected' && ids.has(r.from) && ids.has(r.to) && r.from !== r.to && (opts.upto === undefined || ((typeof r.validFrom !== 'number' || r.validFrom <= opts.upto) && (typeof r.validTo !== 'number' || r.validTo >= opts.upto))));
+    edges = vm.relations.filter((r) => r.status !== 'rejected' && ids.has(r.from) && ids.has(r.to) && r.from !== r.to && edgeValidAt(r, upto));
   } else {
-    const ego = egoNetwork(vm, opts.focus, { maxNodes: 12, maxEdges: 15, ...(opts.upto !== undefined ? { upto: opts.upto } : {}) });
+    const ego = egoNetwork(vm, opts.focus, { maxNodes: 12, maxEdges: 15 });
     nodes = ego.nodes;
     edges = ego.edges;
     omitted = { nodes: ego.omittedNodes, edges: ego.omittedEdges };
@@ -77,8 +82,8 @@ export function graphMermaid(vm: ViewModel, opts: { focus?: string; upto?: numbe
   if (iss.length) lines.push(`  class ${iss.join(',')} issue`);
   const link = opts.dashboardLink ? ` 전체판: ${opts.dashboardLink}` : '';
   const captionParts = [
-    opts.full ? '설정 연결 전체' : `‘${centerName}’ 중심 1단계 연결`,
-    opts.upto ? `${opts.upto}화 시점` : '',
+    opts.full ? '설정 연결 전체' : centerName ? `‘${mdText(centerName)}’ 중심 1단계 연결(이웃 최대 11명·연결 최대 15개)` : '',
+    upto ? `${upto}화까지 드러난 것만` : '',
     '실선은 확정, 점선은 미확정이에요.',
     omitted.nodes || omitted.edges ? `노드 ${omitted.nodes}개·연결 ${omitted.edges}개는 생략했어요.${link}` : '',
   ].filter(Boolean);
@@ -242,17 +247,19 @@ export function flowMermaid(vm: ViewModel): MermaidResult {
 /** 화별 긴장도·분량(xychart-beta). */
 export function tensionMermaid(vm: ViewModel): MermaidResult {
   const chs = vm.chapters;
+  // 화가 하나도 없으면 지어낸 '1화'·0 점을 그리지 않고 자료 없음 그림을 돌려준다.
+  if (!chs.length) return { code: 'flowchart LR\n  empty["아직 화 정보가 없어요"]', caption: '긴장도·분량을 그릴 화가 아직 없어요.', table: mdTable(['화', '긴장도', '분량(자)'], []) };
   const xs = chs.map((c) => `"${c.no}화"`).join(', ');
   const hasWords = chs.some((c) => c.wordCount);
   const maxK = Math.max(5, ...chs.map((c) => Math.ceil((c.wordCount ?? 0) / 1000)));
   const lines = [
     'xychart-beta',
     `    title "${hasWords ? '화별 분량(천 자)과 긴장도' : '화별 긴장도'}"`,
-    `    x-axis [${xs || '"1화"'}]`,
+    `    x-axis [${xs}]`,
     `    y-axis "${hasWords ? '값' : '긴장도'}" 0 --> ${hasWords ? maxK : 5}`,
   ];
   if (hasWords) lines.push(`    bar [${chs.map((c) => (c.wordCount ? Math.round(c.wordCount / 100) / 10 : 0)).join(', ')}]`);
-  lines.push(`    line [${chs.map((c) => c.tension ?? 0).join(', ') || '0'}]`);
+  lines.push(`    line [${chs.map((c) => c.tension ?? 0).join(', ')}]`);
   return {
     code: lines.join('\n'),
     caption: hasWords ? '막대는 분량(천 자), 선은 긴장도(1~5)예요. 0은 아직 적지 않은 화예요.' : '선은 화별 긴장도(1~5)예요.',
@@ -284,7 +291,7 @@ export function promiseGanttMermaid(vm: ViewModel): MermaidResult {
       any = true;
     }
   }
-  if (!any) lines.push('    section 복선', '    아직 확인된 복선이 없어요 :milestone, p0, 1, 1');
+  if (!any) return { code: 'flowchart LR\n  empty["아직 확인된 복선이 없어요"]', caption: '그릴 복선이 아직 없어요.', table: mdTable(['복선', '심은 화', '회수', '계획', '회수 목표', '상태'], []) };
   return {
     code: lines.join('\n'),
     caption: '가로축 숫자는 날짜가 아니라 화 번호예요. 막대는 심은 화에서 회수한 화(회수 전이면 지금 화)까지예요. 빨간 막대는 계획이 없거나 목표를 지난 복선이에요.',
@@ -299,9 +306,11 @@ export function promiseGanttMermaid(vm: ViewModel): MermaidResult {
   };
 }
 
-/** gantt 작업 이름: 콜론·세미콜론·#은 문법 기호라 뺀다. */
-function ganttText(s: string): string {
-  return s.replace(/[:;#\n\r]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40) || '이름 없음';
+/** gantt 작업 이름: 콜론·세미콜론·#은 문법 기호라 빼고, 'Section'·'title' 같은 키워드로 시작하면 앞에 표시를 붙여 작업으로 읽히게 한다. */
+const GANTT_KEYWORD = /^(section|title|dateformat|axisformat|tickinterval|excludes|includes|todaymarker|weekday|weekend|click|acctitle|accdescr|inclusiveenddates|topaxis|displaymode)\b/i;
+export function ganttText(s: string): string {
+  const t = s.replace(/[:;#\n\r]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40) || '이름 없음';
+  return GANTT_KEYWORD.test(t) ? `· ${t}` : t;
 }
 
 /** 세계 설정 mindmap. 괄호·대괄호는 모양 문법이라 텍스트를 ["..."]로 감싼다. */

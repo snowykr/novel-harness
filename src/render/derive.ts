@@ -19,6 +19,20 @@ export interface Marks {
   questions: Map<string, Question[]>;
 }
 
+/** 남은 질문(열림·미룸). 개수·목록·표시가 모두 이 기준 하나를 쓴다. */
+export function isUnresolvedQuestion(q: Pick<Question, 'status'>): boolean {
+  return q.status === 'open' || q.status === 'deferred';
+}
+
+/**
+ * 원고 진행(지금 쓴 마지막 화). 작가용은 등록된 원고가 있는 화(계획만 있는 화 제외),
+ * 공개 투영(독자용·n화 시점)은 이미 원고 화만 남아 있어 그 마지막 화.
+ */
+export function manuscriptProgress(vm: VM): number {
+  const chs = vm.project.revealedThrough !== undefined ? vm.chapters : vm.chapters.filter((c) => c.docs?.length);
+  return Math.max(0, ...chs.map((c) => c.no));
+}
+
 /** 엔티티·사건·복선 id(또는 이름)별 지적과 열린 질문. */
 export function marksOf(vm: VM): Marks {
   const issues = new Map<string, VM['issues']>();
@@ -34,7 +48,7 @@ export function marksOf(vm: VM): Marks {
     for (const r of refs) issues.set(r, [...(issues.get(r) ?? []), i]);
   }
   for (const q of vm.questions) {
-    if (q.status !== 'open' && q.status !== 'deferred') continue;
+    if (!isUnresolvedQuestion(q)) continue;
     if ('entity' in q.target) {
       const id = idOf(q.target.entity);
       questions.set(id, [...(questions.get(id) ?? []), q]);
@@ -210,8 +224,11 @@ export function edgeValidAt(e: { validFrom?: number | null | undefined; validTo?
   return true;
 }
 
-/** 중심 엔티티 1단계 이웃(채팅용). 노드·간선 한도를 넘으면 잘라 내고 생략 수를 센다. */
-export function egoNetwork(vm: VM, focus: string | undefined, opts: { maxNodes?: number; maxEdges?: number; upto?: number } = {}): {
+/**
+ * 중심 엔티티 1단계 이웃(채팅용). 노드·간선 한도를 넘으면 잘라 내고 생략 수를 센다.
+ * n화 시점은 호출자가 공개 투영(cutToReveal)한 뷰 모델로 주고, 여기서는 그 시점에 끝난 관계만 더 뛴다.
+ */
+export function egoNetwork(vm: VM, focus: string | undefined, opts: { maxNodes?: number; maxEdges?: number } = {}): {
   center?: Entity;
   nodes: Entity[];
   edges: Relation[];
@@ -221,7 +238,7 @@ export function egoNetwork(vm: VM, focus: string | undefined, opts: { maxNodes?:
   const maxNodes = opts.maxNodes ?? 12;
   const maxEdges = opts.maxEdges ?? 15;
   const live = vm.entities.filter((e) => e.type !== 'term' && e.status !== 'rejected');
-  const rels = vm.relations.filter((r) => r.status !== 'rejected' && edgeValidAt(r, opts.upto) && r.from !== r.to);
+  const rels = vm.relations.filter((r) => r.status !== 'rejected' && edgeValidAt(r, vm.project.revealedThrough) && r.from !== r.to);
   const deg = (id: string) => rels.filter((r) => r.from === id || r.to === id).length;
   const f = focus?.normalize('NFC').trim();
   const center = (f ? live.find((e) => e.id === f || e.name === f || e.aliases.includes(f)) : undefined) ??
@@ -328,32 +345,83 @@ export function relativeTimeline(vm: VM): RelativeTimeline {
     }
   }
   const constrained = new Set(cons.flatMap((c) => [c.a, c.b]));
-  const layerOf = new Map<string, number>();
-  let frontier = groups.filter((g) => indeg.get(g) === 0 && evs.some((e) => find(e.id) === g && constrained.has(e.id))).sort();
-  let layer = 0;
-  const remaining = new Map(indeg);
-  while (frontier.length) {
-    const next: string[] = [];
-    for (const g of frontier) {
-      layerOf.set(g, layer);
-      for (const s of succ.get(g)!) {
-        remaining.set(s, remaining.get(s)! - 1);
-        if (remaining.get(s) === 0) next.push(s);
+  // 강결합 요소(Tarjan): 둘 이상이 서로 이어진 묶음만 진짜 순환이다. 순환 뒤에 달린 사건은 순환이 아니다.
+  const comp = new Map<string, number>();
+  const compSize: number[] = [];
+  {
+    let counter = 0;
+    const idx = new Map<string, number>();
+    const low = new Map<string, number>();
+    const stack: string[] = [];
+    const onStack = new Set<string>();
+    const visit = (v: string) => {
+      idx.set(v, counter);
+      low.set(v, counter);
+      counter += 1;
+      stack.push(v);
+      onStack.add(v);
+      for (const w of [...succ.get(v)!].sort()) {
+        if (!idx.has(w)) {
+          visit(w);
+          low.set(v, Math.min(low.get(v)!, low.get(w)!));
+        } else if (onStack.has(w)) low.set(v, Math.min(low.get(v)!, idx.get(w)!));
+      }
+      if (low.get(v) === idx.get(v)) {
+        const id = compSize.length;
+        let size = 0;
+        let w: string;
+        do {
+          w = stack.pop()!;
+          onStack.delete(w);
+          comp.set(w, id);
+          size += 1;
+        } while (w !== v);
+        compSize.push(size);
+      }
+    };
+    for (const g of [...groups].sort()) if (!idx.has(g)) visit(g);
+  }
+  // 요소 그래프(DAG)를 Kahn으로 층을 나눈다. 순환 묶음은 한 층에 함께 놓는다.
+  const csucc = compSize.map(() => new Set<number>());
+  const cindeg = compSize.map(() => 0);
+  for (const [g, ss] of succ) {
+    for (const s of ss) {
+      const a = comp.get(g)!;
+      const b = comp.get(s)!;
+      if (a !== b && !csucc[a]!.has(b)) {
+        csucc[a]!.add(b);
+        cindeg[b]! += 1;
       }
     }
-    frontier = [...new Set(next)].sort();
-    layer += 1;
   }
-  const cycleGroups = groups.filter((g) => !layerOf.has(g) && evs.some((e) => find(e.id) === g && constrained.has(e.id)));
+  const isConstrained = (g: string) => evs.some((e) => find(e.id) === g && constrained.has(e.id));
+  const compLayer = new Map<number, number>();
+  let frontier = compSize.map((_, i) => i).filter((i) => cindeg[i] === 0);
+  let depth = 0;
+  while (frontier.length) {
+    const next: number[] = [];
+    for (const c of frontier) {
+      compLayer.set(c, depth);
+      for (const s of csucc[c]!) {
+        cindeg[s]! -= 1;
+        if (cindeg[s] === 0) next.push(s);
+      }
+    }
+    frontier = [...new Set(next)];
+    depth += 1;
+  }
+  // 제약 없는 묶음(고립)은 층을 차지하지 않게 앞쪽 빈 층을 당긴다.
+  const usedLayers = [...new Set(groups.filter(isConstrained).map((g) => compLayer.get(comp.get(g)!)!))].sort((a, b) => a - b);
+  const layerOf = new Map(groups.filter(isConstrained).map((g) => [g, usedLayers.indexOf(compLayer.get(comp.get(g)!)!)] as const));
+  const cycleGroups = groups.filter((g) => isConstrained(g) && compSize[comp.get(g)!]! > 1);
   const hasCycle = cycleGroups.length > 0;
-  const cycleLayer = layer;
-  const layers = layer + (hasCycle ? 1 : 0);
+  const layers = usedLayers.length;
   const conflictIds = new Set(vm.issues.filter((i) => i.checkId.startsWith('timeline.')).flatMap((i) => i.refs));
   const events: TimelineEvent[] = evs.map((e) => {
     const g = find(e.id);
     const isolated = !constrained.has(e.id);
     const cyc = cycleGroups.includes(g);
-    const l = isolated ? -1 : cyc ? cycleLayer : layerOf.get(g)!;
+    const l = isolated ? -1 : layerOf.get(g)!;
     return {
       id: e.id,
       title: e.title,
@@ -398,6 +466,40 @@ export function relativeTimeline(vm: VM): RelativeTimeline {
   return { events, edges, layers, lanes, hasCycle };
 }
 
+/** 이름·별칭·id로 엔티티를 찾는다(초점 지정용). */
+export function findEntity(vm: VM, ref: string | undefined): Entity | undefined {
+  const f = ref?.normalize('NFC').trim();
+  if (!f) return undefined;
+  return vm.entities.find((e) => e.id === f) ?? vm.entities.find((e) => e.name === f) ?? vm.entities.find((e) => e.aliases.includes(f));
+}
+
+/**
+ * 초점 인물·장소가 나오는 사건만 남긴 상대 순서. 층은 전체 순서에서 계산해 남긴 사건끼리 앞뒤가 그대로다.
+ * 없는 이름이면 center가 없고 전체를 돌려준다.
+ */
+export function focusTimeline(vm: VM, focus: string | undefined): { tl: RelativeTimeline; center?: Entity } {
+  const tl = relativeTimeline(vm);
+  const center = findEntity(vm, focus);
+  if (!center) return { tl };
+  const events = tl.events.filter((e) => e.participants.includes(center.id) || e.location === center.id);
+  const keep = new Set(events.map((e) => e.id));
+  const used = [...new Set(events.filter((e) => !e.isolated).map((e) => e.layer))].sort((a, b) => a - b);
+  const relayered = events.map((e) => ({ ...e, layer: e.isolated ? e.layer : used.indexOf(e.layer) }));
+  const lanes = tl.lanes.filter((l) => relayered.some((e) => (l.id === '__other' ? !e.participants.some((p) => tl.lanes.some((x) => x.id === p)) : e.participants.includes(l.id))));
+  return {
+    tl: { events: relayered, edges: tl.edges.filter((e) => keep.has(e.from) && keep.has(e.to)), layers: used.length, lanes, hasCycle: relayered.some((e) => e.cycle) },
+    center,
+  };
+}
+
+/** 초점 인물이 장면에 나오거나 시점인 화만 남긴 뷰 모델(스토리 흐름용). 없는 이름이면 그대로. */
+export function focusChapters(vm: VM, focus: string | undefined): { vm: VM; center?: Entity } {
+  const center = findEntity(vm, focus);
+  if (!center) return { vm };
+  const names = new Set([center.id, center.name, ...center.aliases]);
+  return { vm: { ...vm, chapters: vm.chapters.filter((c) => c.characters.includes(center.id) || (c.pov !== undefined && names.has(c.pov))) }, center };
+}
+
 /** 사건의 레인 목록(인물 레인이 없으면 '기타'). */
 export function lanesOfEvent(ev: TimelineEvent, lanes: { id: string }[]): string[] {
   const ls = ev.participants.filter((p) => lanes.some((l) => l.id === p));
@@ -426,7 +528,7 @@ export function storyFlow(vm: VM): { chapters: FlowChapter[]; maxWords: number }
     wordCount: c.wordCount,
     noHook: !c.hook,
     issues: vm.issues.filter((i) => i.chapter === c.no || (i.unit.type === 'chapter' && i.unit.id === String(c.no))).length,
-    questions: vm.questions.filter((q) => q.status === 'open' && 'locator' in q.target && q.target.locator.chapter === c.no).length,
+    questions: vm.questions.filter((q) => isUnresolvedQuestion(q) && 'locator' in q.target && q.target.locator.chapter === c.no).length,
   }));
   return { chapters, maxWords: Math.max(1, ...chapters.map((c) => c.wordCount ?? 0)) };
 }
@@ -443,7 +545,7 @@ export interface PromiseRow {
   plan?: string | undefined;
   softTarget?: VM['promises'][number]['softTarget'];
   recommendation?: Recommendation | undefined;
-  /** 회수 전이고 마지막 화까지 지난 화 수. */
+  /** 회수 전이고 원고 진행(마지막으로 쓴 화)까지 지난 화 수. */
   elapsed?: number | undefined;
   /** 작가 목표 구간(softTarget)을 지났는데 회수 전. */
   pastTarget: boolean;
@@ -453,10 +555,11 @@ export interface PromiseRow {
 }
 
 export function promiseRows(vm: VM): { rows: PromiseRow[]; lastChapter: number; maxChapter: number } {
-  const lastChapter = Math.max(0, ...vm.chapters.map((c) => c.no));
+  // 계획 화 카드가 앞서 있어도 '지금'은 원고를 쓴 마지막 화다(계획으로 방치·목표 초과를 만들지 않음).
+  const lastChapter = manuscriptProgress(vm);
   const marks = marksOf(vm);
   const rows = vm.promises.map((p) => {
-    const qs = [...(marks.questions.get(p.id) ?? []), ...vm.questions.filter((q) => (q.status === 'open' || q.status === 'deferred') && 'entity' in q.target && q.target.entity === p.title && !(marks.questions.get(p.id) ?? []).includes(q))];
+    const qs = [...(marks.questions.get(p.id) ?? []), ...vm.questions.filter((q) => isUnresolvedQuestion(q) && 'entity' in q.target && q.target.entity === p.title && !(marks.questions.get(p.id) ?? []).includes(q))];
     const rec = qs.find((q) => q.recommendation)?.recommendation;
     const open = p.payoff == null && p.state !== 'dropped' && p.state !== '미끼';
     return {
@@ -472,7 +575,7 @@ export function promiseRows(vm: VM): { rows: PromiseRow[]; lastChapter: number; 
       elapsed: open && p.planted ? Math.max(0, lastChapter - p.planted) : undefined,
       pastTarget: open && !!p.softTarget && lastChapter > p.softTarget.to,
       noPlan: !p.plan && open,
-      openQuestions: qs.filter((q) => q.status === 'open').length,
+      openQuestions: qs.length,
     };
   });
   const maxChapter = Math.max(
@@ -485,9 +588,9 @@ export function promiseRows(vm: VM): { rows: PromiseRow[]; lastChapter: number; 
 
 // ───────────────────────── 커버리지 ─────────────────────────
 
-/** 셀 상태(나쁜 순서): skipped > 지적(오류>주의>참고) > 질문 > 통과 > 해당 없음. */
-export type HeatState = 'skipped' | 'err' | 'warn' | 'info' | 'question' | 'pass' | 'na';
-const HEAT_RANK: Record<HeatState, number> = { skipped: 6, err: 5, warn: 4, info: 3, question: 2, pass: 1, na: 0 };
+/** 셀 상태(나쁜 순서): skipped > 지적(오류>의심>주의>참고) > 질문 > 통과 > 해당 없음. 의심은 미확정 사실에 기대는 지적이라 오류로 칠하지 않는다. */
+export type HeatState = 'skipped' | 'err' | 'suspect' | 'warn' | 'info' | 'question' | 'pass' | 'na';
+const HEAT_RANK: Record<HeatState, number> = { skipped: 7, err: 6, suspect: 5, warn: 4, info: 3, question: 2, pass: 1, na: 0 };
 
 export interface HeatCell {
   state: HeatState;
@@ -506,8 +609,9 @@ function cellState(c: CoverageCell, vm: VM): HeatState {
   if (c.status === 'skipped') return 'skipped';
   if (c.status === 'not-applicable') return 'na';
   const fs = vm.issues.filter((i) => i.checkId === c.checkId && i.unit.type === c.unit.type && i.unit.id === c.unit.id);
-  const sev = fs.map((f) => (f.severity === '의심' ? f.baseSeverity ?? '주의' : f.severity));
+  const sev = fs.map((f) => f.severity);
   if (sev.includes('오류')) return 'err';
+  if (sev.includes('의심')) return 'suspect';
   if (sev.includes('주의')) return 'warn';
   if (sev.includes('참고')) return 'info';
   if (/지적/.test(c.result ?? '')) return 'warn';
@@ -522,7 +626,7 @@ function columnKey(c: CoverageCell, mode: Heatmap['mode'], vm: VM): { key: strin
     let no: number | undefined;
     if (u.type === 'chapter') no = Number.parseInt(u.id.replace(/[^0-9]/g, ''), 10);
     else if (u.type === 'scene') no = Number.parseInt(u.id.split(/[^0-9]+/).find((x) => x) ?? '', 10);
-    else if (u.type === 'doc') no = vm.chapters.find((ch) => u.id.includes(`${ch.no}화`))?.no;
+    else if (u.type === 'doc') no = vm.chapters.find((ch) => ch.docs?.includes(u.id))?.no;
     if (!no || Number.isNaN(no)) return u.type === 'work' ? { key: 'work', label: '작품 전체' } : undefined;
     return { key: `c${no}`, label: `${no}화` };
   }
@@ -616,6 +720,12 @@ export function skippedGroups(vm: VM): SkippedGroup[] {
 export interface ReviewSummary {
   reviewed: boolean;
   state: string;
+  /** 검수 결과가 지금 원고·설정과 맞지 않거나 깨져 결과를 보여 주지 않음. */
+  stale: boolean;
+  /** 작품 전체 범위로 돌린 검수인지. */
+  whole: boolean;
+  /** 검수 범위(작가용 말). */
+  scopeLabel: string;
   counts: { 오류: number; 주의: number; 참고: number; 의심: number; 질문: number };
   skipped: number;
   notApplicable: number;
@@ -632,21 +742,40 @@ export function summaryCountsLine(s: ReviewSummary): string {
   return summaryCounts(s).map(([k, n]) => `${k} ${n}`).join(' · ');
 }
 
+/** 검수 결과가 오래됐을 때 작가에게 보이는 문장. */
+export const STALE_REVIEW_TEXT = '검수 결과가 지금 원고·설정과 맞지 않거나 중간에 멈췄어요. 다시 검수해 주세요.';
+
 export function reviewSummary(vm: VM): ReviewSummary {
   const sev = (s: string) => vm.issues.filter((i) => i.severity === s).length;
-  const counts = { 오류: sev('오류'), 주의: sev('주의'), 참고: sev('참고'), 의심: sev('의심'), 질문: vm.questions.filter((q) => q.status === 'open').length };
-  const reviewed = !!vm.project.review || vm.coverage.length > 0;
-  const state = vm.project.review?.state ?? (reviewed ? '미완' : '검수 전');
+  const unresolved = vm.questions.filter(isUnresolvedQuestion).length;
+  const counts = { 오류: sev('오류'), 주의: sev('주의'), 참고: sev('참고'), 의심: sev('의심'), 질문: unresolved };
+  const review = vm.project.review;
+  const reviewed = !!review || vm.coverage.length > 0;
+  const state = review?.state ?? (reviewed ? '미완' : '검수 전');
+  const stale = state === '오래됨';
+  const whole = review?.scope.mode === 'whole';
   const skipped = vm.coverage.filter((c) => c.status === 'skipped').length;
+  const settled = vm.coverage.length > 0 && vm.coverage.every((c) => c.status === 'checked' || c.status === 'not-applicable');
   return {
     reviewed,
     state,
+    stale,
+    whole,
+    scopeLabel: review?.scope.label ?? (whole ? '작품 전체' : '일부'),
     counts,
     skipped,
     notApplicable: vm.coverage.filter((c) => c.status === 'not-applicable').length,
     checked: vm.coverage.filter((c) => c.status === 'checked').length,
-    allPass: state === '완전' && vm.issues.length === 0 && counts.질문 === 0,
+    // 전부 통과: 작품 전체 범위 + 완전 + 모든 칸 검사함/해당 없음 + 건너뛴 칸·지적·남은 질문 0.
+    allPass: !stale && whole && state === '완전' && settled && skipped === 0 && vm.issues.length === 0 && unresolved === 0,
   };
+}
+
+/** 검수 상태 한 줄(대시보드 배너·리포트·대화 요약 공통). */
+export function reviewStateLine(s: ReviewSummary): string {
+  if (!s.reviewed) return '검수 전';
+  if (s.stale) return STALE_REVIEW_TEXT;
+  return `범위 ${s.scopeLabel} · ${s.state}${s.skipped ? ` · 검사하지 않은 칸 ${s.skipped}개` : ''}${s.allPass ? ' · 전부 통과' : ''}`;
 }
 
 // ───────────────────────── 세계 설정 트리 ─────────────────────────

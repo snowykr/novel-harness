@@ -19,6 +19,7 @@ import {
   renderVisualizeFragment,
   skippedGroups,
   timelineMermaid,
+  viewModelAt,
   writeVisualize,
   VISUALIZE_MAX_BYTES,
 } from '../src/render/index.js';
@@ -33,6 +34,12 @@ function embedded(html: string): unknown {
   const m = html.match(/<script type="application\/json" id="nh-data">([\s\S]*?)<\/script>/);
   if (!m) throw new Error('nh-data 없음');
   return JSON.parse(m[1]!);
+}
+
+/** 이 OS에서 fileLink가 만들 링크(맥: 절대경로, 윈도우: '/C:/…' 슬래시 모양). 공백만 있는 임시 경로 기준. */
+function expectedLink(abs: string): string {
+  const p = abs.split(path.sep).join('/');
+  return (/^[A-Za-z]:\//.test(p) ? `/${p}` : p).replace(/ /g, '%20');
 }
 
 /** 바깥 URL(xmlns 제외). */
@@ -298,7 +305,10 @@ describe('독자용 내보내기', () => {
     expect(data.vm.questions).toEqual([]);
     expect(data.vm.coverage).toEqual([]);
     expect(data.vm.chapters.map((c) => c.no)).toEqual([1, 2, 3]);
-    expect(data.vm.promises.find((p) => p.id === 'PRM-words')?.plan).toBeUndefined();
+    expect(data.vm.promises.length).toBeGreaterThan(0);
+    expect(data.vm.promises.every((p) => p.plan === undefined && p.softTarget === undefined)).toBe(true);
+    // 이름을 담을 수 있는 원래 id는 내보내지 않는다
+    expect(json).not.toMatch(/CHAR-|REL-|PRM-|EV-|ARC-|ITEM-|LOC-|FAC-/);
     expect(text).not.toContain('2부 끝에서');
     expect(text).not.toContain('설정집/');
     expect(text).not.toContain('id="tab-report"');
@@ -315,9 +325,13 @@ describe('독자용 내보내기', () => {
     expect(text).not.toContain('카엘');
     const data = embedded(text) as { vm: ViewModel };
     // 3화에 끝나는 관계는 끝을 드러내지 않는다
-    expect(data.vm.relations.find((x) => x.id === 'REL-master')?.validTo).toBeUndefined();
+    const master = data.vm.relations.find((x) => x.label === '제자와 스승');
+    expect(master).toBeDefined();
+    expect(master!.validTo).toBeUndefined();
     // 공개 지식은 요약으로 남는다
-    expect(data.vm.entities.find((e) => e.id === 'ITEM-key')?.summary).toBe('이세아는 어머니에게서 은빛 열쇠를 받았다');
+    // 원고에 한 번도 나오지 않은 본명 '이세아'는 드러난 이름 '세아'로 바뀐다
+    expect(data.vm.entities.find((e) => e.name === '은빛 열쇠')?.summary).toBe('세아는 어머니에게서 은빛 열쇠를 받았다');
+    expect(text).not.toContain('이세아');
   });
 });
 
@@ -347,9 +361,11 @@ describe('$visualize 조각', () => {
     expect(renderVisualizeFragment(vm, 'flow')).toContain('viewBox="0 0 736 ');
   });
 
-  it('graph focus·upto: 중심 이웃만, n화 시점 이후 등장 인물은 뺀다', () => {
-    const html = renderVisualizeFragment(vm, 'graph', { focus: '하준', upto: 2 });
+  it('graph focus·upto: 중심 이웃만, n화 시점 이후 등장 인물은 뺀다', async () => {
+    const at2 = await viewModelAt(seeded.ws, 2);
+    const html = renderVisualizeFragment(at2, 'graph', { focus: '하준' });
     expect(html).toContain('하준 중심 연결');
+    expect(html).toContain('2화까지');
     expect(html).not.toContain('마르텐');
     expect(html).toContain('리안');
   });
@@ -360,10 +376,12 @@ describe('파일 쓰기와 MCP 도구', () => {
     const before = await fs.readFile(path.join(seeded.dir, '원고', '4화.md'));
     const r = await renderAll(seeded.ws);
     expect(r.dashboard).toBe(seeded.ws.abs('검수/한눈에.html'));
-    expect(r.link).toBe(`[검수판 보기](${r.dashboard.replace(/ /g, '%20')})`);
+    expect(r.link).toBe(`[검수판 보기](${expectedLink(r.dashboard)})`);
+    // 리포트는 같은 폴더의 검수판을 상대 링크로 가리킨다
+    expect(await fs.readFile(r.report, 'utf8')).toContain('한눈에 보기: [검수판 보기](한눈에.html)');
     expect(r.figures).toHaveLength(6);
     for (const f of [r.dashboard, r.report, ...r.figures]) expect((await fs.stat(f)).size).toBeGreaterThan(0);
-    expect(r.summary).toContain('검수 상태 완료(누락 있음)');
+    expect(r.summary).toContain('검수 범위 작품 전체, 상태 완료(누락 있음)');
     expect(await fs.readFile(path.join(seeded.dir, '원고', '4화.md'))).toEqual(before);
   });
 
@@ -382,7 +400,7 @@ describe('파일 쓰기와 MCP 도구', () => {
     const rend = await tools.nh_render!.handler({ workspace: seeded.dir });
     expect(rend.content[0]!.text).toMatch(/\[검수판 보기\]\(\/.*\/검수\/한눈에\.html\)/);
     const vis = await tools.nh_visualize!.handler({ workspace: seeded.dir, view: 'promises' });
-    expect(vis.content[0]!.text).toMatch(/\nvisualize\{"path":"\/[^"]+\/검수\/visualize\/promises\.html"\}\n/);
+    expect(vis.content[0]!.text).toMatch(/\nvisualize\{"path":"[^"]+visualize(?:\/|\\\\)promises\.html"\}\n/);
     const bad = await tools.nh_export_reader!.handler({ workspace: seeded.dir, uptoChapter: 0 });
     expect(bad.isError).toBe(true);
   });

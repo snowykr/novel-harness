@@ -24,13 +24,13 @@ description: 작중 사건의 상대 순서(무엇이 먼저인지)와 서술 �
 
 ## 절차
 
-1. `nh_view`(workspace, kind=`timeline`, focus?, upto?) → 작중 상대 순서 Mermaid(`flowchart LR`, 인물별 레인)와 표.
+1. 작가의 말에서 `upto`("5화까지")와 `focus`("리안 사건만")를 읽어 `nh_view`(workspace, kind=`timeline`, focus?, upto?)에 그대로 넘겨요 → 작중 상대 순서 Mermaid(`flowchart LR`)와 표. focus는 그 인물·장소가 나오는 사건만 남기고(앞뒤 단계는 전체 순서 그대로), upto는 그 화까지 원고에 드러난 사건만 남겨요.
 2. 순서 모순이 궁금하다고 하면 `nh_check`(scope=`axis`, target=`timeline`) 결과를 `novel-review` 리포트 형식으로 덧붙여요.
 3. "순서 불명" 사건이 있으면 목록으로 보여 주고, 판정에 영향을 주는 것만 "A와 B 중 무엇이 먼저인가요?"로 물어요(질문은 `novel-questions` 흐름). 창이 있으면 사건마다 문항 하나: 제목에 두 사건의 화·인용을 넣고(예: "3화 “하준이 성문을 나섰다.”와 5화 “리안이 열쇠를 찾았다.” 중 작중에서 무엇이 먼저인가요?"), 선택지는 그 질문의 선택지를 추천 순서대로(예: ["하준이 성문을 나선 게 먼저", "리안이 열쇠를 찾은 게 먼저", "아직 정하지 않았어요"]).
-4. 전체판: `nh_render` 링크 + `#timeline`.
-5. Codex 앱에서 도움이 되면 `nh_visualize`(view=`timeline`) → 돌려준 `line`을 최종 답변에 한 줄에 그것만 출력.
+4. 파일로 볼 곳: `upto`가 없으면 `nh_render`의 `tabs.timeline` 링크. `upto`가 있으면 전체판 링크는 보여 주지 않고(뒤 화가 들어 있어요) `nh_export_reader`(uptoChapter=N) 링크를 보여 줘요.
+5. Codex 앱에서 도움이 되면 `nh_visualize`(view=`timeline`, focus?, upto?) → 돌려준 `line`을 최종 답변에 한 줄에 그것만 출력.
 
 ## 출력 형식
 
-- Codex 앱: 요약 + ```mermaid + "순서 불명" 목록 + `[검수판 보기](…#timeline)` + (선택) visualize 줄.
+- Codex 앱: 요약 + ```mermaid + "순서 불명" 목록 + 링크(`upto` 없음: `[검수판 보기](…#timeline)`, 있음: 독자용 보기 링크) + (선택) visualize 줄.
 - CLI: 요약 + 표(층 · 사건 · 인물 · 근거 화) + 순서 불명 목록 + 절대경로.

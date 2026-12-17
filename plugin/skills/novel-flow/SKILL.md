@@ -23,11 +23,11 @@ description: 전체 스토리라인과 화별 흐름(아크, 화 카드의 목�
 
 ## 절차
 
-1. `nh_view`(workspace, kind=`flow`, upto?) → 아크 → 화 카드 Mermaid, 긴장 곡선, 분량 표.
+1. 작가의 말에서 `upto`("5화까지")와 `focus`("리안이 나오는 화")를 읽어 `nh_view`(workspace, kind=`flow`, focus?, upto?)에 넘겨요 → 아크 → 화 카드 Mermaid, 긴장 곡선, 분량 표. focus는 그 인물이 장면에 나오거나 시점인 화만, upto는 그 화까지 원고와 원고에서 관찰한 화 카드만 남겨요(계획 화 카드·계획 아크는 빠져요).
 2. 흐름 지적이 궁금하면 `nh_check`(scope=`axis`, target=`structure`)를 돌려요. 화의 비트(목표·갈등·전환·결과)와 끝 장치(훅)는 AI 판단 칸이라, `judgmentPending`이 있으면 `novel-review`의 **AI 판단 패스**(`nh_judgment_tasks` → 묶음(`groups`)별 서브에이전트 병렬 판단 → `nh_judgment_submit` → `nh_check` 다시)를 한 뒤 결과를 `novel-review` 형식으로 덧붙여요. 판단하지 못한 칸은 `검사하지 않음`으로 말해요("훅 없는 화"는 판단을 마친 화에서만 말해요).
 3. **재배치("7화를 5화 뒤로 옮기면?")**: 어느 화를 어디로 옮길지 분명하지 않으면 먼저 물어요(창이면 제목 "7화를 어느 화 뒤로 옮겨 볼까요?", 선택지는 작가가 말한 후보).  원고는 그대로 두고, 바꾼 순서에서 문제가 될 것(먼저 알아야 할 정보가 뒤로 가는지, 복선 회수 순서, 관계 시작·끝)을 현재 관찰과 `nh_view`(kind=`timeline`/`promises`) 자료로 비교해 전후 표로 보여 줘요. 확정 판정처럼 말하지 말고 "예상"이라고 해요.
 4. 화 카드가 없거나 부족하면 `novel-organize`로 `chapterCard`·`arc` 추출을 제안해요. 창이 있으면 제목 "화별 목표·갈등·훅을 아직 정리하지 않은 화가 N개 있어요(예: 4화, 6화). 원고를 읽고 화 카드 후보를 만들까요? 원고는 바꾸지 않아요.", 선택지 ["예, 정리해 주세요", "지금은 그대로 볼게요"].
-5. 전체판: `nh_render` 링크 + `#flow`. Codex 앱에서 도움이 되면 `nh_visualize`(view=`flow`) → `line`을 한 줄에 그것만 출력.
+5. 파일로 볼 곳: `upto`가 없으면 `nh_render`의 `tabs.flow` 링크, 있으면 전체판 대신 `nh_export_reader`(uptoChapter=N) 링크. Codex 앱에서 도움이 되면 `nh_visualize`(view=`flow`, focus?, upto?) → `line`을 한 줄에 그것만 출력.
 
 ## 출력 형식
 

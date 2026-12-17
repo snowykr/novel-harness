@@ -3,10 +3,10 @@
  * 검수 결과가 없으면 빈 목록과 review 없음('검수 전')으로 만든다. 독자용은 cutToReveal로 직렬화 전에 자른다.
  */
 import { readJsonOr } from '../core/fsx.js';
-import { foldSettings, readDecisions } from '../core/ledger.js';
+import { foldSettings, observationLocators, readDecisions } from '../core/ledger.js';
 import { computeIndex } from '../core/index-build.js';
 import { loadQuestions } from '../core/questions-file.js';
-import { loadRegistry } from '../core/sources.js';
+import { loadRegistry, readSource } from '../core/sources.js';
 import { settingCounts } from '../core/status.js';
 import { planFlashbacks } from '../order/flashback.js';
 import { questionDedupKey } from '../questions/raise.js';
@@ -33,6 +33,7 @@ import {
   WORK_SETTING_UNITS,
 } from '../core/types.js';
 import type { Workspace } from '../core/workspace.js';
+import { AXIS_LABEL } from './util.js';
 import { z } from 'zod';
 
 /** checks 레인이 쓰는 검수 결과 파일(작품 폴더 기준 '/' 상대경로). */
@@ -44,7 +45,7 @@ export const REVIEW_RESULT_PATHS = {
 type VM = ViewModel;
 type VMEntity = VM['entities'][number];
 type VMRelation = VM['relations'][number];
-type ReviewState = NonNullable<VM['project']['review']>['state'];
+type Review = NonNullable<VM['project']['review']>;
 
 export interface ViewModelInputs {
   title: string;
@@ -54,7 +55,7 @@ export interface ViewModelInputs {
   registry?: SourceRegistry;
   findings?: Finding[];
   coverage?: CoverageCell[];
-  review?: { state: ReviewState; runId?: string; ts?: string };
+  review?: Review;
   questions?: Question[];
   bundles?: Bundle[];
   settings?: WorkSettings;
@@ -114,7 +115,7 @@ export function makeEntityResolver(entities: { id: string; name: string; aliases
 }
 
 function manuscriptChapter(loc: Locator, manuscript: Set<string>): number | undefined {
-  return manuscript.has(loc.doc) || loc.doc.startsWith('원고/') ? loc.chapter : undefined;
+  return manuscript.has(loc.doc) ? loc.chapter : undefined;
 }
 
 function minDefined(nums: (number | undefined)[]): number | undefined {
@@ -289,9 +290,13 @@ export function viewModelFromInputs(input: ViewModelInputs): ViewModel {
   const arcOfChapter = (no: number) => arcs.find((a) => a.chapters.includes(no))?.id;
 
   // 화
+  // 원고 화: 등록돼 있고 지금 읽히는(삭제되지 않은) 원고 문서만.
   const lengthByChapter = new Map<number, number>();
+  const docsByChapter = new Map<number, string[]>();
   for (const d of input.registry?.docs ?? []) {
-    if (d.kind === '원고' && d.chapterNo && !d.readError) lengthByChapter.set(d.chapterNo, (lengthByChapter.get(d.chapterNo) ?? 0) + d.length);
+    if (d.kind !== '원고' || !d.chapterNo || d.readError || input.index.docVersions[d.id] === undefined) continue;
+    lengthByChapter.set(d.chapterNo, (lengthByChapter.get(d.chapterNo) ?? 0) + d.length);
+    docsByChapter.set(d.chapterNo, [...(docsByChapter.get(d.chapterNo) ?? []), d.id]);
   }
   const cards = of('chapterCard');
   const chapterNos = new Set<number>([...lengthByChapter.keys(), ...cards.map((c) => c.chapterNo)]);
@@ -317,6 +322,8 @@ export function viewModelFromInputs(input: ViewModelInputs): ViewModel {
     }
     if (tension) out.tension = tension;
     if (wordCount !== undefined) out.wordCount = wordCount;
+    const docs = docsByChapter.get(no);
+    if (docs) out.docs = docs;
     return out;
   });
 
@@ -374,13 +381,63 @@ export function viewModelFromInputs(input: ViewModelInputs): ViewModel {
   return ViewModelSchema.parse(vm);
 }
 
-const ReviewFileSchema = z.object({
-  runId: z.string().optional(),
+const ReviewFileMetaSchema = z.object({
+  runId: z.string().min(1),
   ts: z.string().optional(),
-  state: z.enum(['완전', '완료(누락 있음)', '미완']).optional(),
+  indexHash: z.string().min(1),
+  scope: z.object({ mode: z.string().min(1), target: z.string().optional() }),
+  state: z.string().min(1),
 });
+const FindingsFileSchema = ReviewFileMetaSchema.extend({ findings: z.array(FindingSchema) });
+const CoverageFileSchema = ReviewFileMetaSchema.extend({ cells: z.array(CoverageCellSchema) });
+const RunScopeOnlySchema = z.object({ scope: ReviewFileMetaSchema.shape.scope });
+const KNOWN_REVIEW_STATES = ['완전', '완료(누락 있음)', '미완'] as const;
 
-/** 작품 폴더에서 모든 입력을 모아 ViewModel을 만든다. 검수 결과가 깨져 있으면 없는 것으로 본다. */
+/** 검수 범위를 작가가 읽는 말로(영문 축 이름·id 없이). */
+export function reviewScopeLabel(scope: { mode: string; target?: string | undefined }): string {
+  const t = scope.target?.normalize('NFC').trim();
+  switch (scope.mode) {
+    case 'whole': return '작품 전체';
+    case 'chapter': return t ? `${t.replace(/\s*화$/, '')}화` : '일부 화';
+    case 'axis': return t ? `${(AXIS_LABEL[t] ?? t).replace(/\s*축$/, '')} 축` : '일부 축';
+    case 'entity': return t ? `‘${t}’` : '일부 대상';
+    default: return '알 수 없는 범위';
+  }
+}
+
+export interface ReviewInputs {
+  review?: Review;
+  findings: Finding[];
+  coverage: CoverageCell[];
+}
+
+/**
+ * 검수 결과 두 파일(findings.json·coverage.json)을 짝지어 읽는다.
+ * 둘 다 없으면 '검수 전'. 하나라도 깨졌거나 없거나, 두 파일의 runId·indexHash·state가 다르거나,
+ * indexHash가 지금 색인과 다르면 결과를 보여 주지 않고 '오래됨'으로 둔다(중단·옛 실행을 지금 결과처럼 보이지 않게).
+ */
+export function pairReviewFiles(rawFindings: unknown, rawCoverage: unknown, indexHash: string): ReviewInputs {
+  if (rawFindings === null && rawCoverage === null) return { findings: [], coverage: [] };
+  const f = FindingsFileSchema.safeParse(rawFindings);
+  const c = CoverageFileSchema.safeParse(rawCoverage);
+  const scopeOf = (raw: unknown) => {
+    const p = RunScopeOnlySchema.safeParse(raw);
+    return p.success ? p.data.scope : undefined;
+  };
+  const raw = scopeOf(rawCoverage) ?? scopeOf(rawFindings) ?? { mode: 'unknown' };
+  const scope: Review['scope'] = { mode: raw.mode, ...(raw.target !== undefined ? { target: raw.target } : {}), label: reviewScopeLabel(raw) };
+  if (!f.success || !c.success) return { review: { state: '오래됨', scope }, findings: [], coverage: [] };
+  const paired = f.data.runId === c.data.runId && f.data.indexHash === c.data.indexHash && f.data.state === c.data.state;
+  if (!paired || c.data.indexHash !== indexHash) return { review: { state: '오래됨', scope }, findings: [], coverage: [] };
+  const state = (KNOWN_REVIEW_STATES as readonly string[]).includes(c.data.state) ? (c.data.state as Review['state']) : '미완';
+  return {
+    review: { state, scope, runId: c.data.runId, indexHash: c.data.indexHash, ...(c.data.ts ? { ts: c.data.ts } : {}) },
+    findings: f.data.findings,
+    coverage: c.data.cells,
+  };
+}
+
+/** 작품 폴더에서 모든 입력을 모아 ViewModel을 만든다. 검수 결과가 깨졌거나 지금 색인과 맞지 않으면 '오래됨'. */
 export async function buildViewModel(ws: Workspace): Promise<{ vm: ViewModel; index: CurrentIndex; registry: SourceRegistry }> {
   const [index, registry, qfile, decisions, rawFindings, rawCoverage] = await Promise.all([
     computeIndex(ws),
@@ -390,20 +447,7 @@ export async function buildViewModel(ws: Workspace): Promise<{ vm: ViewModel; in
     readJsonOr<unknown>(ws.abs(REVIEW_RESULT_PATHS.findings), null),
     readJsonOr<unknown>(ws.abs(REVIEW_RESULT_PATHS.coverage), null),
   ]);
-  const listOf = <T>(raw: unknown, key: string, schema: z.ZodType<T>): T[] => {
-    const arr = Array.isArray(raw) ? raw : raw && typeof raw === 'object' ? (raw as Record<string, unknown>)[key] : undefined;
-    if (!Array.isArray(arr)) return [];
-    return arr.flatMap((x) => {
-      const p = schema.safeParse(x);
-      return p.success ? [p.data] : [];
-    });
-  };
-  const findings = listOf(rawFindings, 'findings', FindingSchema);
-  const coverage = listOf(rawCoverage, 'cells', CoverageCellSchema);
-  const meta = ReviewFileSchema.safeParse(rawCoverage && !Array.isArray(rawCoverage) ? rawCoverage : {});
-  const review = rawCoverage !== null && meta.success && meta.data.state
-    ? { state: meta.data.state, ...(meta.data.runId ? { runId: meta.data.runId } : {}), ...(meta.data.ts ? { ts: meta.data.ts } : {}) }
-    : undefined;
+  const { review, findings, coverage } = pairReviewFiles(rawFindings, rawCoverage, index.indexHash);
   const vm = viewModelFromInputs({
     title: ws.config.title,
     mode: ws.config.mode,
@@ -425,114 +469,267 @@ export async function buildViewModel(ws: Workspace): Promise<{ vm: ViewModel; in
   return { vm, index, registry };
 }
 
-// ───────────────────────── 독자용 범위 자르기 ─────────────────────────
+// ───────────────────────── 독자용 범위 자르기(공개 투영) ─────────────────────────
 
-export interface RevealContext {
-  /** reader 대상 지식 관찰(who='reader'). revealedAt.chapter ≤ upto인 사실만 요약에 쓴다. */
-  knowledge: KnowledgeObs[];
-  /** 원고 문서 id 집합. 원고가 아닌 근거(설정집·줄거리)는 독자에게 공개되지 않은 것으로 본다. */
-  manuscriptDocs: Set<string>;
+export interface RevealManuscript {
+  /** 지금 문서 version. 근거 위치의 version이 이것과 같아야 공개로 본다. */
+  version: string;
+  /** 파일 단위 화 번호(등록 정보). 여러 화를 담은 문서면 없고, 근거 위치의 화 번호를 쓴다. */
+  chapter?: number;
+  /** 화 번호가 있는 원고의 지금 본문. 이름이 그 화까지 드러났는지 볼 때 쓴다. */
+  text?: string;
 }
 
+export interface RevealContext {
+  /** 기각되지 않은 관찰 전체(독자 지식·화 카드·아크·복선 위치를 다시 본다). */
+  observations: Observation[];
+  /** 지금 등록돼 있고 읽히는 원고 문서. 설정집·줄거리·지운 원고·옛 판본 근거는 공개되지 않은 것으로 본다. */
+  manuscripts: Map<string, RevealManuscript>;
+}
+
+/** 색인 + 등록 정보(+ 원고 본문)로 공개 투영 입력을 만든다(순수 함수). */
+export function revealContext(index: CurrentIndex, registry: SourceRegistry, texts: Map<string, string> = new Map()): RevealContext {
+  const manuscripts = new Map<string, RevealManuscript>();
+  for (const d of registry.docs) {
+    if (d.kind !== '원고' || d.readError) continue;
+    const version = index.docVersions[d.id];
+    if (version === undefined) continue;
+    const text = texts.get(d.id);
+    manuscripts.set(d.id, { version, ...(d.chapterNo ? { chapter: d.chapterNo } : {}), ...(text !== undefined ? { text } : {}) });
+  }
+  return { observations: index.observations.filter((o) => o.status !== 'rejected'), manuscripts };
+}
+
+/** 원고 본문까지 읽어 공개 투영 입력을 만든다. 지금 판본과 다른 본문은 쓰지 않는다. */
+export async function loadRevealContext(ws: Workspace, index: CurrentIndex, registry: SourceRegistry): Promise<RevealContext> {
+  const texts = new Map<string, string>();
+  for (const d of registry.docs) {
+    const version = index.docVersions[d.id];
+    if (d.kind !== '원고' || d.readError || !d.chapterNo || version === undefined) continue;
+    const src = await readSource(ws, d.id, registry).catch(() => null);
+    if (src && src.version === version) texts.set(d.id, src.text);
+  }
+  return revealContext(index, registry, texts);
+}
+
+type ChapterCardObs = Extract<Observation, { axis: 'chapterCard' }>;
+type ArcObs = Extract<Observation, { axis: 'arc' }>;
+type PromiseObs = Extract<Observation, { axis: 'promise' }>;
+
 /**
- * 독자용 내보내기: uptoChapter 화까지 공개된 것만 남긴다(직렬화 전에 호출).
- * - 근거 인용은 원고 uptoChapter 화 이하만 남긴다. 설정집·줄거리 인용은 모두 뺀다.
- * - 엔티티·사건·관계·순서는 공개 근거가 남는 것만. 요약은 근거가 모두 공개 범위일 때만, 아니면 독자 공개 지식으로 바꾼다.
- * - 별칭은 공개 인용에 나온 것만. 복선의 계획·목표·이후 회수는 뺀다.
- * - 질문·지적·커버리지·기준값(작가용 검수 자료)은 모두 뺀다.
+ * 공개 투영: uptoChapter 화까지 독자에게 드러난 것만 남긴다(직렬화·배치·표·Mermaid 전에 호출).
+ * 독자용 내보내기와 n화 시점 그림(nh_view·nh_visualize의 upto)이 모두 이 함수 하나를 쓴다.
+ * - 근거는 지금 등록된 원고의 지금 판본, uptoChapter 화 이하만. 설정집·줄거리·지운 원고·옛 판본 근거는 뺀다.
+ * - 엔티티는 공개 근거가 있고 이름(본명 또는 별칭)이 그 화까지의 원고에 나온 것만, 드러난 이름으로 보인다.
+ *   아직 드러나지 않은 이름은 다른 글(제목·관계·요약)에서도 드러난 이름으로 바꾸고, 바꿀 수 없으면 그 글을 뺀다.
+ * - 화는 등록된 원고와 공개된 관찰 화 카드에서만, 아크는 원고 근거가 있는 것만. 계획 화 카드·계획 아크는 뺀다.
+ * - 복선의 계획·목표·이후 회수, 질문·지적·커버리지·기준값(작가용 검수 자료)은 모두 뺀다.
+ * - id는 이름을 담을 수 있어 순번 id(e1, v1, …)로 바꾼다.
  */
 export function cutToReveal(vm: ViewModel, upto: number, ctx: RevealContext): ViewModel {
-  const visible = (l: Locator) => (ctx.manuscriptDocs.has(l.doc) || l.doc.startsWith('원고/')) && typeof l.chapter === 'number' && l.chapter <= upto;
+  const chapterOf = (l: Locator): number | undefined => {
+    const m = ctx.manuscripts.get(l.doc);
+    if (!m || m.version !== l.version) return undefined;
+    return m.chapter ?? l.chapter;
+  };
+  const visible = (l: Locator) => {
+    const ch = chapterOf(l);
+    return ch !== undefined && ch <= upto;
+  };
   const keepEv = (ls: Locator[]) => ls.filter(visible);
   const allVisible = (ls: Locator[]) => ls.length > 0 && ls.every(visible);
-  const revealedFacts = ctx.knowledge.filter((k) => k.who === 'reader' && k.status !== 'rejected' && k.revealedAt && k.revealedAt.chapter <= upto && visible(k.learnedIn));
+  const firstVisible = (ls: Locator[]) => minDefined(ls.filter(visible).map(chapterOf));
 
-  const entities = vm.entities.flatMap((e) => {
-    const evidence = keepEv(e.evidence);
-    if (!evidence.length || !e.firstChapter || e.firstChapter > upto) return [];
-    const quotes = evidence.map((l) => l.quote).join('\n');
-    const facts = revealedFacts.filter((k) => [e.name, ...e.aliases].some((n) => n && k.fact.includes(n))).map((k) => k.fact);
-    const summary = allVisible(e.evidence) && e.summary ? e.summary : facts.length ? facts.join(' / ') : undefined;
-    const out: VMEntity = {
-      id: e.id,
-      type: e.type,
-      name: e.name,
-      aliases: e.aliases.filter((a) => quotes.includes(a)),
-      status: e.status,
-      firstChapter: e.firstChapter,
-      evidence,
-    };
+  // 공개 본문: upto 화까지의 원고 본문 + 공개 근거 인용. 이름은 여기에 나와야 드러난 것이다.
+  const corpusParts: string[] = [];
+  for (const m of ctx.manuscripts.values()) if (m.text !== undefined && m.chapter !== undefined && m.chapter <= upto) corpusParts.push(m.text);
+  for (const o of ctx.observations) for (const l of observationLocators(o)) if (visible(l)) corpusParts.push(l.quote);
+  const corpus = corpusParts.join('\n').normalize('NFC');
+  const grounded = (s: string) => {
+    const k = s.normalize('NFC').trim();
+    return k.length > 0 && corpus.includes(k);
+  };
+
+  // 엔티티: 공개 근거 + 드러난 이름
+  const shownName = new Map<string, string>();
+  const shownAliases = new Map<string, string[]>();
+  for (const e of vm.entities) {
+    if (!keepEv(e.evidence).length) continue;
+    const names = [...new Set([e.name, ...e.aliases].map((n) => n.normalize('NFC').trim()).filter(grounded))];
+    if (!names.length) continue;
+    shownName.set(e.id, names[0]!);
+    shownAliases.set(e.id, names.slice(1));
+  }
+  const kept = new Set(shownName.keys());
+  // 드러나지 않은 이름(두 글자 이상) → 드러난 이름으로 바꾸거나, 바꿀 수 없으면 그 글을 뺀다.
+  const hidden: { name: string; id: string }[] = [];
+  for (const e of vm.entities) {
+    for (const n of [e.name, ...e.aliases]) {
+      const k = n.normalize('NFC').trim();
+      if (k.length >= 2 && !grounded(k)) hidden.push({ name: k, id: e.id });
+    }
+  }
+  hidden.sort((a, b) => b.name.length - a.name.length);
+  const redact = (text: string | undefined): string | undefined => {
+    if (!text) return undefined;
+    let out = text.normalize('NFC');
+    for (const h of hidden) {
+      if (!out.includes(h.name)) continue;
+      const pub = shownName.get(h.id);
+      if (!pub) return undefined;
+      out = out.split(h.name).join(pub);
+    }
+    return out;
+  };
+
+  const revealedFacts = ctx.observations.filter(
+    (k): k is KnowledgeObs => k.axis === 'knowledge' && k.who === 'reader' && !!k.revealedAt && k.revealedAt.chapter <= upto && visible(k.learnedIn),
+  );
+
+  const entities: VMEntity[] = [];
+  for (const e of vm.entities) {
+    const name = shownName.get(e.id);
+    if (!name) continue;
+    const aliases = shownAliases.get(e.id) ?? [];
+    const facts = revealedFacts
+      .filter((k) => [name, ...aliases].some((n) => k.fact.includes(n)))
+      .flatMap((k) => redact(k.fact) ?? []);
+    const own = allVisible(e.evidence) ? redact(e.summary) : undefined;
+    const summary = own ?? (facts.length ? facts.join(' / ') : undefined);
+    const out: VMEntity = { id: e.id, type: e.type, name, aliases, status: e.status, firstChapter: firstVisible(e.evidence)!, evidence: keepEv(e.evidence) };
     if (summary) out.summary = summary;
-    return [out];
-  });
-  const kept = new Set(entities.map((e) => e.id));
-
-  const events = vm.events.flatMap((ev) => {
-    const evidence = keepEv(ev.evidence);
-    if (!ev.chapter || ev.chapter > upto || !evidence.length) return [];
-    const out: VM['events'][number] = {
-      id: ev.id,
-      title: ev.title,
-      chapter: ev.chapter,
-      participants: ev.participants.filter((p) => kept.has(p)),
-      causes: ev.causes.filter((c) => vm.events.some((x) => x.id === c && x.chapter && x.chapter <= upto)),
-      evidence,
-    };
-    if (ev.storyLabel) out.storyLabel = ev.storyLabel;
-    if (ev.location && kept.has(ev.location)) out.location = ev.location;
-    if (ev.summary && allVisible(ev.evidence)) out.summary = ev.summary;
-    if (ev.status) out.status = ev.status;
-    if (ev.flashback) out.flashback = true;
-    return [out];
-  });
-  const keptEvents = new Set(events.map((e) => e.id));
-
-  const relations = vm.relations.flatMap((r) => {
-    const evidence = keepEv(r.evidence);
-    if (!evidence.length || !kept.has(r.from) || !kept.has(r.to)) return [];
-    if (typeof r.validFrom === 'number' && r.validFrom > upto) return [];
-    const out: VMRelation = { id: r.id, from: r.from, to: r.to, label: r.label, kind: r.kind, directed: r.directed, status: r.status, evidence };
-    if (r.validFrom !== undefined) out.validFrom = r.validFrom;
-    if (typeof r.validTo === 'number' && r.validTo <= upto) out.validTo = r.validTo;
-    return [out];
-  });
-  for (const e of entities) {
-    const src = vm.entities.find((x) => x.id === e.id);
-    if (src?.faction && relations.some((r) => r.kind === 'membership' && [r.from, r.to].includes(src.faction as string) && [r.from, r.to].includes(e.id))) e.faction = src.faction;
+    entities.push(out);
   }
 
-  const order = vm.order.filter((o) => keptEvents.has(o.a) && keptEvents.has(o.b) && visible(o.source));
-
-  const chapters = vm.chapters.filter((c) => c.no <= upto).map((c) => {
-    const out: VM['chapters'][number] = {
-      no: c.no,
-      characters: c.characters.filter((p) => kept.has(p)),
-      reveals: [],
+  // 사건
+  const events: VM['events'] = [];
+  for (const ev of vm.events) {
+    const evidence = keepEv(ev.evidence);
+    const reveal = firstVisible(ev.evidence);
+    const title = redact(ev.title);
+    if (!evidence.length || reveal === undefined || !title) continue;
+    if (ev.chapter !== undefined && ev.chapter > upto) continue;
+    const out: VM['events'][number] = {
+      id: ev.id,
+      title,
+      chapter: ev.chapter ?? reveal,
+      participants: ev.participants.filter((p) => kept.has(p)),
+      causes: [],
+      evidence,
     };
-    if (c.title) out.title = c.title;
-    if (c.arc) out.arc = c.arc;
-    if (c.pov && (kept.has(c.pov) || entities.some((e) => e.name === c.pov))) out.pov = c.pov;
-    if (c.tension) out.tension = c.tension;
-    if (c.wordCount !== undefined) out.wordCount = c.wordCount;
+    const storyLabel = redact(ev.storyLabel);
+    if (storyLabel) out.storyLabel = storyLabel;
+    if (ev.location && kept.has(ev.location)) out.location = ev.location;
+    const summary = allVisible(ev.evidence) ? redact(ev.summary) : undefined;
+    if (summary) out.summary = summary;
+    if (ev.status) out.status = ev.status;
+    if (ev.flashback) out.flashback = true;
+    events.push(out);
+  }
+  const keptEvents = new Set(events.map((e) => e.id));
+  for (const ev of events) ev.causes = (vm.events.find((x) => x.id === ev.id)?.causes ?? []).filter((c) => keptEvents.has(c));
+
+  // 관계: 공개 근거가 있고 양 끝이 드러났으며, 시작이 그 화 이후가 아닌 것
+  const relations: VMRelation[] = [];
+  for (const r of vm.relations) {
+    const evidence = keepEv(r.evidence);
+    const label = redact(r.label);
+    if (!evidence.length || !label || !kept.has(r.from) || !kept.has(r.to)) continue;
+    if (typeof r.validFrom === 'number' && r.validFrom > upto) continue;
+    const out: VMRelation = { id: r.id, from: r.from, to: r.to, label, kind: r.kind, directed: r.directed, status: r.status, evidence };
+    if (r.validFrom !== undefined) out.validFrom = r.validFrom;
+    if (typeof r.validTo === 'number' && r.validTo <= upto) out.validTo = r.validTo;
+    relations.push(out);
+  }
+  for (const e of entities) {
+    const faction = vm.entities.find((x) => x.id === e.id)?.faction;
+    if (faction && relations.some((r) => r.kind === 'membership' && [r.from, r.to].includes(faction) && [r.from, r.to].includes(e.id))) e.faction = faction;
+  }
+
+  const order: VM['order'] = vm.order.flatMap((o) => {
+    if (!keptEvents.has(o.a) || !keptEvents.has(o.b) || !visible(o.source)) return [];
+    const out: VM['order'][number] = { id: o.id, a: o.a, b: o.b, relation: o.relation, source: o.source, status: o.status };
+    if (o.gap) out.gap = o.gap;
+    const label = redact(o.label);
+    if (label) out.label = label;
+    return [out];
+  });
+
+  // 화: 등록된 원고 + 공개된 관찰 화 카드
+  const publicCards = ctx.observations.filter(
+    (c): c is ChapterCardObs => c.axis === 'chapterCard' && c.source === 'observed' && c.chapterNo <= upto && allVisible(c.evidence),
+  );
+  const chapterNos = new Set<number>(publicCards.map((c) => c.chapterNo));
+  for (const m of ctx.manuscripts.values()) if (m.chapter !== undefined && m.chapter <= upto) chapterNos.add(m.chapter);
+  for (const o of ctx.observations) for (const l of observationLocators(o)) if (visible(l)) chapterNos.add(chapterOf(l)!);
+
+  // 아크: 공개 근거가 있는 것만, 공개된 화로 좁힌다.
+  const arcs: VM['arcs'] = ctx.observations
+    .filter((a): a is ArcObs => a.axis === 'arc' && keepEv(a.evidence).length > 0)
+    .flatMap((a) => {
+      const title = redact(a.label);
+      const chapters = (vm.arcs.find((x) => x.id === a.id)?.chapters ?? []).filter((n) => chapterNos.has(n));
+      return title && chapters.length ? [{ id: a.id, title, chapters }] : [];
+    });
+
+  const resolve = makeEntityResolver(vm.entities.map((e) => ({ id: e.id, name: e.name, aliases: e.aliases })));
+  const chapters: VM['chapters'] = [...chapterNos].sort((x, y) => x - y).map((no) => {
+    const card = publicCards.find((c) => c.chapterNo === no);
+    const src = vm.chapters.find((c) => c.no === no);
+    const chars = new Set<string>();
+    for (const s of card?.scenes ?? []) for (const p of s.characters) {
+      const id = resolve(p);
+      if (id && kept.has(id)) chars.add(id);
+    }
+    const reveals = [...new Set((card?.scenes ?? []).flatMap((s) => s.reveals).flatMap((r) => redact(r) ?? []))];
+    const out: VM['chapters'][number] = { no, characters: [...chars], reveals };
+    const title = redact(card?.title);
+    if (title) out.title = title;
+    const arcRef = textOf(card?.arc);
+    const arc = (arcRef && arcs.find((a) => norm(a.title) === norm(arcRef) || a.id === arcRef)?.id) ?? arcs.find((a) => a.chapters.includes(no))?.id;
+    if (arc) out.arc = arc;
+    const povRef = typeof card?.pov === 'string' ? resolve(card.pov) : undefined;
+    if (povRef && kept.has(povRef)) out.pov = shownName.get(povRef)!;
+    for (const k of ['goal', 'conflict', 'turn', 'result', 'hook'] as const) {
+      const v = redact(textOf(card?.[k]));
+      if (v) out[k] = v;
+    }
+    if (card?.tension) out.tension = card.tension;
+    if (src?.docs?.length && src.wordCount !== undefined) out.wordCount = src.wordCount;
     return out;
   });
-  const arcs = vm.arcs
-    .map((a) => ({ id: a.id, title: a.title, chapters: a.chapters.filter((n) => n <= upto) }))
-    .filter((a) => a.chapters.length > 0);
 
-  const promises = vm.promises.flatMap((p) => {
-    if (!p.planted || p.planted > upto) return [];
-    const paid = typeof p.payoff === 'number' && p.payoff <= upto;
+  // 복선: 심은 곳이 공개된 것만. 회수는 공개된 경우만, 계획·목표는 뺀다.
+  const promiseObs = new Map(ctx.observations.filter((p): p is PromiseObs => p.axis === 'promise').map((p) => [p.id, p] as const));
+  const promises: VM['promises'] = vm.promises.flatMap((p) => {
+    const o = promiseObs.get(p.id);
+    const title = redact(p.title);
+    if (!o || !title) return [];
+    const planted = visible(o.plantedIn) ? chapterOf(o.plantedIn) : firstVisible(o.evidence);
+    if (planted === undefined) return [];
+    const paid = o.paidIn && visible(o.paidIn) ? chapterOf(o.paidIn) : undefined;
     const out: VM['promises'][number] = {
       id: p.id,
-      title: p.title,
-      planted: p.planted,
-      payoff: paid ? p.payoff ?? null : null,
-      state: paid ? p.state : p.state === 'paid' || p.state === 'dropped' || p.state === '미끼' ? 'active' : p.state,
+      title,
+      planted,
+      payoff: paid ?? null,
+      state: paid !== undefined ? p.state : p.state === 'paid' || p.state === 'dropped' || p.state === '미끼' ? 'active' : p.state,
     };
     if (p.status) out.status = p.status;
     return [out];
   });
+
+  // 순번 id로 바꾼다(원래 id에 이름이 들어 있을 수 있다).
+  const mapper = (prefix: string, ids: string[]) => {
+    const m = new Map(ids.map((id, i) => [id, `${prefix}${i + 1}`] as const));
+    return (id: string) => m.get(id) ?? id;
+  };
+  const E = mapper('e', entities.map((e) => e.id));
+  const V = mapper('v', events.map((e) => e.id));
+  const R = mapper('r', relations.map((r) => r.id));
+  const O = mapper('o', order.map((o) => o.id));
+  const A = mapper('a', arcs.map((a) => a.id));
+  const P = mapper('p', promises.map((p) => p.id));
 
   return ViewModelSchema.parse({
     project: {
@@ -541,25 +738,23 @@ export function cutToReveal(vm: ViewModel, upto: number, ctx: RevealContext): Vi
       ...(vm.project.indexHash ? { indexHash: vm.project.indexHash } : {}),
       revealedThrough: upto,
     },
-    entities,
-    relations,
-    events,
-    order,
-    arcs,
-    chapters,
-    promises,
+    entities: entities.map((e) => ({ ...e, id: E(e.id), ...(e.faction ? { faction: E(e.faction) } : {}) })),
+    relations: relations.map((r) => ({ ...r, id: R(r.id), from: E(r.from), to: E(r.to) })),
+    events: events.map((ev) => ({
+      ...ev,
+      id: V(ev.id),
+      participants: ev.participants.map(E),
+      causes: ev.causes.map(V),
+      ...(ev.location ? { location: E(ev.location) } : {}),
+    })),
+    order: order.map((o) => ({ ...o, id: O(o.id), a: V(o.a), b: V(o.b) })),
+    arcs: arcs.map((a) => ({ ...a, id: A(a.id) })),
+    chapters: chapters.map((c) => ({ ...c, characters: c.characters.map(E), ...(c.arc ? { arc: A(c.arc) } : {}) })),
+    promises: promises.map((p) => ({ ...p, id: P(p.id) })),
     questions: [],
     bundles: [],
     issues: [],
     coverage: [],
     baselines: [],
   });
-}
-
-/** 색인에서 독자용 범위 자르기 입력을 만든다. */
-export function revealContext(index: CurrentIndex, registry: SourceRegistry): RevealContext {
-  return {
-    knowledge: index.observations.filter((o): o is KnowledgeObs => o.axis === 'knowledge'),
-    manuscriptDocs: manuscriptDocsOf(registry),
-  };
 }

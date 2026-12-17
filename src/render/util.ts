@@ -9,6 +9,17 @@ export function escapeHtml(s: unknown): string {
 }
 
 /**
+ * Markdown 본문에 넣을 동적 글(인용·제목·이유). 강조·링크·코드·표·HTML로 읽힐 글자를 역슬래시로 막고
+ * `&`는 문자 참조로 읽히지 않게 `&amp;`로, 줄바꿈은 빈칸으로 바꾼다.
+ */
+export function mdText(s: unknown): string {
+  return String(s ?? '')
+    .replace(/\s*\r?\n\s*/g, ' ')
+    .replace(/&/g, '&amp;')
+    .replace(/[\\`*_[\]<>|~#]/g, (c) => `\\${c}`);
+}
+
+/**
  * `<script type="application/json">` 안에 넣을 JSON. `<`를 \u003c로 바꿔 `</script>`·`<!--`로 끊기지 않게 하고,
  * U+2028/2029도 이스케이프한다.
  */
