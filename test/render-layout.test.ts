@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { settingsGraph } from '../src/render/derive.js';
+import { svgPromises } from '../src/render/svg.js';
 
 type VM = Parameters<typeof settingsGraph>[0];
 
@@ -26,5 +27,15 @@ describe('설정 연결 배치', () => {
     const xs = chars.map((n) => n.x);
     expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(100);
     expect(settingsGraph(vmOf(6, 13))).toEqual(g);
+  });
+
+  it('복선 지도: 마지막 화가 축 끝이어도 ‘지금’ 표시가 오른쪽 끝에 붙지 않는다', () => {
+    const vm = { project: { title: '달의 성' } } as unknown as Parameters<typeof svgPromises>[3];
+    const rows = [{ id: 'P1', title: '은빛 열쇠', state: 'active', status: 'candidate', planted: 1, noPlan: true }] as unknown as Parameters<typeof svgPromises>[0];
+    const svg = svgPromises(rows, 5, 5, vm, { width: 1000 });
+    const now = Number(/<text class="nh-axis now" x="([\d.]+)"/.exec(svg)![1]);
+    const flag = Number(/<text class="nh-pflag" x="([\d.]+)"/.exec(svg)![1]);
+    expect(flag - now).toBeGreaterThan(60);
+    expect(svg).toContain('>6화<');
   });
 });

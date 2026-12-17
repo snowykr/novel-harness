@@ -289,15 +289,17 @@ export function svgPromises(rows: PromiseRow[], lastChapter: number, maxChapter:
   const rowH = 34;
   const top = 30;
   const height = top + Math.max(1, rows.length) * rowH + 30;
-  const cw = (width - L - R) / Math.max(1, maxChapter);
+  // ‘지금’ 선 오른쪽에 다음 화 칸을 하나 남긴다(지금 표시·‘계획 없음’ 표시가 오른쪽 끝에서 잘리거나 겹치지 않게).
+  const cols = Math.max(1, maxChapter, lastChapter + 1);
+  const cw = (width - L - R) / cols;
   const cx = (ch: number) => L + cw * (ch - 0.5);
   const parts: string[] = [svgOpen(width, height, `${vm.project.title} 복선 지도`, 'nh-promises'), defs('promises')];
   if (!rows.length) {
     parts.push(`<text x="${width / 2}" y="50" class="nh-empty" text-anchor="middle">아직 확인된 복선이 없어요</text></svg>`);
     return parts.join('');
   }
-  for (let ch = 1; ch <= maxChapter; ch++) {
-    const step = maxChapter > 30 ? 5 : maxChapter > 15 ? 2 : 1;
+  for (let ch = 1; ch <= cols; ch++) {
+    const step = cols > 30 ? 5 : cols > 15 ? 2 : 1;
     if (ch % step !== 0 && ch !== 1) continue;
     parts.push(`<text class="nh-axis${ch > lastChapter ? ' future' : ''}" x="${r1(cx(ch))}" y="18" text-anchor="middle">${ch}화</text>`);
     parts.push(`<line class="nh-grid" x1="${r1(cx(ch))}" x2="${r1(cx(ch))}" y1="24" y2="${height - 24}"/>`);
