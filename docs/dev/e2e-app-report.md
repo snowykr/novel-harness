@@ -1,4 +1,4 @@
-# Codex 데스크톱 앱 실사용 검증 (macOS, 2026-12-17)
+# Codex 데스크톱 앱 실사용 검증 (macOS·Windows, 2026-12-17)
 
 ChatGPT 앱(Codex, 모델 GPT-6.3 Astra Light, 권한 Full access)에서 실제 작가처럼 한국어로 대화하며 검증했어요. 화면 조작은 computer use로 했고, 판정 근거는 앱의 대화 로그(`~/.codex/sessions/.../rollout-*.jsonl`)와 작품 폴더의 실제 파일이에요.
 
@@ -60,7 +60,24 @@ ChatGPT 앱(Codex, 모델 GPT-6.3 Astra Light, 권한 Full access)에서 실제 
 | 추출 계획 | 새 폴더 `novel-plan`(같은 픽스처)에서 등록·정리: 하위 에이전트 4개(명단·설정·줄거리·원고 1~5화), 관찰 102건. 인물이 한 이름으로 묶임(예전에 따로 있던 `단장` 엔티티 없음). 심어 둔 문제 5가지(암호 역전, 정오 각인, 사망 뒤 등장, 이동 시간, 호칭 변화) 모두 짚음. fact는 65→30건으로 줄었지만 검사에 쓰는 모양(이동·조건·사용 지식·빛)은 남음 |
 | 훅 꺼짐 안내 | 재설치 뒤 신뢰 전 상태에서 정리 결과 끝에 "ChatGPT 설정 → Hooks → Novel Harness → 신뢰" 안내가 나옴 |
 
+## Windows 검증(RustDesk 원격, 2026-12-17)
+
+환경: Windows 11, Codex 앱 Appx `OpenAI.Codex 26.1201.5006.0`(CLI 0.174.0-alpha.17), PowerShell 5.1, git `core.autocrlf=true`, Node 26(nvm4w). 설치는 `node scripts\install-local.mjs`(config 백업 뒤), MCP는 `bin\nh.cmd`. 저장소 테스트는 Windows에서 305 통과·8 건너뜀·0 실패.
+
+| 실행 | 관찰 | 조치 |
+|---|---|---|
+| 훅 | `codex features list`에서 `hooks stable true`, `plugin_hooks removed false`. Hooks 화면은 그 폴더를 프로젝트로 만든 뒤에야 뜨고, 재설치마다 신뢰가 풀림 | 신뢰 뒤 4개 모두 동작 |
+| 1차 등록·정리(`novel-win`) | 질문 창·MCP·하위 에이전트 동작. 모델이 스킬 이름을 작가에게 말함, 테스트 폴더에 정답지 `.expected.json`이 따라 들어감 | 작가 폴더에 `AGENTS.md` 설치(63c3342), 정답지를 픽스처 밖 `fixtures/달의-성.expected.json`으로, 모든 스킬에 이름 금지 규칙(bcc69cc) |
+| 1차 검수 | ~습니다 말투, 도구 지적이 아닌 자기 발견을 리포트, 답한 간격 질문(③ 설정 쪽이 틀렸어요)이 판정에 안 쓰임 | `mapVerdict`가 간격 답을 읽음(①은 지적, ②③은 정리), 답을 칸 입력에 넣음. 해요체·도구 지적만 보고 규칙(85a2d11) |
+| 2차 등록·정리(`novel-win2`) | 해요체, 이름 노출 없음, 후보 221건. 질문 창은 등록에만 쓰고 정리 끝 질문은 글로만. `AGENTS.md`가 CRLF로 체크아웃됨 | 정리·검수 끝 열린 질문은 같은 턴에 창으로, `.gitattributes`로 템플릿 LF 고정(03622bf) |
+| 2차 검수 | 같은 턴에 창으로 3문항. 이동 시간에 ①(표현 그대로)을 고르자 `timeline.travel-time` 의심이 "작가가 ‘표현 그대로예요’라고 답해…"로 생김. 판단 묶음 6개를 한꺼번에 띄우다 6번째가 `agent thread limit reached`(이 앱은 메인 포함 4슬롯)로 거절돼 메인이 그 묶음을 직접 판단 | `nh_judgment_tasks`가 `maxParallel`을 받고, 스킬은 호스트 슬롯−1로 차례를 나눠 끝난 뒤 다음 차례, 거절되면 기다렸다 다시(0ff31f8) |
+| 3차 검수(0ff31f8, 판단 영수증 지운 뒤) | `nh_judgment_tasks({maxParallel:3})` → 3개 띄우고 `wait_agent` → 나머지 3개, 6개 모두 성공. 379칸 검사하지 않음 0. 열린 질문 3개를 같은 턴에 창으로 | — |
+
+같은 때 macOS(`novel-test`, 0ff31f8 재설치·훅 재신뢰)에서도 검수: 호스트가 1000슬롯이라 기본값으로 판단 묶음 5개를 한 차례에, 열린 질문 3개를 같은 턴에 창으로. 두 플랫폼 모두 작가에게 보이는 문장에 스킬·도구 이름이 없고, `~습니다`는 원고 인용에만 있었어요.
+
+남은 한계: `rule.cost-missing`은 같은 화 뒤쪽의 바꿔 쓴 대가 묘사("손끝에서 한기가 가시지 않았다")를 못 찾아 의심으로 남겨요. 두 플랫폼 모두 모델이 원문 인용으로 "제외해도 돼요"라고 설명했어요.
+
 ## 확인하지 못한 것
 
-- 승인 창 자체: 이 계정의 Codex 설정이 Full access라 `approval_mode = "prompt"` 도구도 창 없이 실행됐어요. 기본 권한(승인 요청)으로 바꿔 다시 봐야 해요.
-- Windows.
+- 승인 창 자체: Mac·Windows 모두 Full access라 `approval_mode = "prompt"` 도구도 창 없이 실행됐어요. 기본 권한(승인 요청)으로 바꿔 다시 봐야 해요.
+- Windows의 Google Docs 모드.
