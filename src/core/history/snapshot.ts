@@ -222,9 +222,10 @@ export class SnapshotStore implements HistoryStore {
     return { opId, title: m.title, files };
   }
 
-  async restore(opId: string, expected: Record<string, string | null>): Promise<HistoryApplyResult> {
+  async restore(opId: string, expected: Record<string, string | null>, only?: Set<string>): Promise<HistoryApplyResult> {
     const m = await this.loadManifest(opId);
-    for (const f of m.files) {
+    const files = m.files.filter((f) => !only || only.has(f.path));
+    for (const f of files) {
       if (!(f.path in expected)) {
         throw new NhError('restore-expected-missing', `되돌리기 확인값이 빠졌어요: ${f.path}. 미리보기부터 다시 해 주세요.`);
       }
@@ -235,9 +236,9 @@ export class SnapshotStore implements HistoryStore {
     }
     // 쓰기 전에 모든 이전본을 검증한다(일부만 되돌리는 일을 막는다).
     const contents = new Map<string, Buffer | null>();
-    for (const f of m.files) contents.set(f.path, f.before ? await this.readObject(f.before) : null);
+    for (const f of files) contents.set(f.path, f.before ? await this.readObject(f.before) : null);
     return this.apply(
-      { title: `되돌리기: ${m.title}`, nhOp: 'restore', paths: m.files.map((f) => f.path), trailers: { 'Nh-Restores': opId } },
+      { title: `되돌리기: ${m.title}`, nhOp: 'restore', paths: files.map((f) => f.path), trailers: { 'Nh-Restores': opId } },
       async () => {
         for (const [rel, bytes] of contents) {
           const abs = fromPosixRel(this.root, rel);

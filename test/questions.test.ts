@@ -14,7 +14,8 @@ import type { Locator, Question } from '../src/core/types.js';
 import { raiseQuestions, expireQuestions, type QuestionDraft } from '../src/questions/raise.js';
 import { answerQuestions, deferQuestion, dismissQuestion } from '../src/questions/answer.js';
 import { detectExternalChanges } from '../src/core/external.js';
-import { applyReflections, previewReflections, ackReflection, checkReflections } from '../src/questions/reflect.js';
+import { applyReflections, previewReflections, ackReflection, checkReflections, unreflectRestored } from '../src/questions/reflect.js';
+import { checkpointAuthorFiles, listHistory, previewRestore, restoreOp } from '../src/core/history/index.js';
 import {
   capSeverityForDraft,
   loadWorkSettings,
@@ -273,6 +274,41 @@ describe('답 기록과 문서 반영', () => {
     const chk = await checkReflections(ws);
     expect(chk.lost.map((x) => x.questionId)).toEqual([q!.id]);
     expect((await loadQuestions(ws)).questions[0]!.reflection).toBe('재확인 필요');
+  });
+
+  it('반영을 되돌리면 문서만 돌아가고 질문함의 다른 질문·답 기록은 남는다(답은 미반영으로)', async () => {
+    await setup('local-git');
+    const [q] = (await raiseQuestions(ws, [await payoffDraft()])).raised;
+    await answerQuestions(ws, {
+      userQuote: '1번 9~10화쯤',
+      confirmText: "이렇게 기록할게요: '은빛 열쇠' → 회수 계획 9~10화 무렵(기한 아님). 맞나요?",
+      confirmQuote: '맞아',
+      entries: [{ questionId: 1, interpretation: { action: 'answer', text: '회수 계획 9~10화 무렵(기한 아님)', plan: 'window', window: { from: 9, to: 10 } } }],
+    });
+    await checkpointAuthorFiles(ws); // nh_init이 남기는 첫 버전
+    const before = await fs.readFile(path.join(dir, '줄거리', '복선.md'));
+    const [plan] = await previewReflections(ws);
+    await applyReflections(ws, [{ questionId: q!.id, previewHash: plan!.previewHash! }]);
+    // 반영 뒤 검수가 새 질문을 올린다(이력 없이 질문함만 바뀜)
+    await raiseQuestions(ws, [{
+      kind: 'flashback', target: { locator: await loc(ws, '원고/5화.md', '하준이 리안의 어깨를 두드리며 말했다.') },
+      question: '5화 하준 장면은 회상인가요?', options: ['회상', '꿈·환영', '현재(살아 있음)'], reason: '', raisedBy: 'timeline.flashback-marker',
+    }]);
+    const op = (await listHistory(ws)).find((h) => h.nhOp === 'reflect')!;
+    expect(op.paths).toContain('.nh/decisions.jsonl');
+    const preview = await previewRestore(ws, op.id);
+    expect(preview.blocked).toEqual([]);
+    expect(preview.files.map((f) => f.path)).toEqual(['줄거리/복선.md']);
+    await restoreOp(ws, op.id, Object.fromEntries(preview.files.map((f) => [f.path, f.currentSha])));
+    expect(await fs.readFile(path.join(dir, '줄거리', '복선.md'))).toEqual(before);
+    expect(await unreflectRestored(ws, ['줄거리/복선.md'])).toEqual([q!.id]);
+    const file = await loadQuestions(ws);
+    expect(file.questions).toHaveLength(2);
+    expect(file.questions[0]!.status).toBe('answered');
+    expect(file.questions[0]!.reflection).toBe('미반영');
+    expect(await detectExternalChanges(ws)).toEqual([]);
+    const [again] = await previewReflections(ws, { questionIds: [q!.id] });
+    expect(again!.state).toBe('insert');
   });
 
   it('T13: BOM+CRLF 파일에 반영해도 BOM·줄바꿈 보존, 반영 줄 외 바이트 동일', async () => {

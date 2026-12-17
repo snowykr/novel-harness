@@ -257,10 +257,10 @@ export class GitStore implements HistoryStore {
     return { opId: sha.slice(0, 12), title, files };
   }
 
-  async restore(opId: string, expected: Record<string, string | null>): Promise<HistoryApplyResult> {
+  async restore(opId: string, expected: Record<string, string | null>, only?: Set<string>): Promise<HistoryApplyResult> {
     await this.ensureReady();
     const { sha, title, hasParent } = await this.resolveOp(opId);
-    const rels = await this.commitFiles(sha);
+    const rels = (await this.commitFiles(sha)).filter((rel) => !only || only.has(rel));
     const contents = new Map<string, Buffer | null>();
     for (const rel of rels) {
       if (!(rel in expected)) {

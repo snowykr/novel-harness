@@ -64,5 +64,5 @@ export interface HistoryStore {
   history(limit?: number): Promise<HistoryEntry[]>;
   previewRestore(opId: string): Promise<RestorePreview>;
   /** expected: path → previewRestore가 돌려준 currentSha. 하나라도 다르면 거부한다. */
-  restore(opId: string, expected: Record<string, string | null>): Promise<HistoryApplyResult>;
+  restore(opId: string, expected: Record<string, string | null>, only?: Set<string>): Promise<HistoryApplyResult>;
 }

@@ -117,5 +117,5 @@ export function register(server: McpServer, ctx: ToolContext): void {
 - 경로는 `node:path`와 `fromPosixRel`/`toPosixRel`만 쓴다. 저장 경로는 '/' 구분, doc id는 NFC.
 - 셸 스크립트·`shell: true` 금지. 외부 프로그램은 `execFile` + 인자 배열(Git은 `GitStore` 안에서만).
 - Git 커밋은 지정 경로만(`git add -A`·`git add .` 금지). 되돌리기는 새 커밋. 무관한 staged 파일은 건드리지 않는다.
-- 승인 원장(`decisions.jsonl`)은 추가만 한다. 되돌리기 대상에서 막혀 있다.
+- 승인 원장(`decisions.jsonl`)은 추가만 한다. 되돌리기는 작품 문서만 다루고 `.nh/` 상태(원장·설정·질문함)는 건너뛴다. 작품 문서가 없는 기록(확정만 있는 기록 등)은 되돌리기가 막힌다. `nh_restore`는 되돌린 문서에서 빠진 반영을 `미반영`으로 돌린다(`unreflectRestored`).
 - 작가에게 보이는 문자열은 한국어. ID·해시·YAML을 작가 문장에 넣지 않는다.

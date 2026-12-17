@@ -811,6 +811,27 @@ export async function ackReflection(
 }
 
 /**
+ * 되돌리기로 문서가 반영 전으로 돌아간 뒤 질문함을 맞춘다. 되돌린 문서에서 반영 문장이 사라진 답은 '미반영'으로 돌린다
+ * (답 기록은 그대로라 다시 반영할 수 있다).
+ */
+export async function unreflectRestored(ws: Workspace, docs: string[]): Promise<string[]> {
+  const restored = new Set(docs);
+  const ctx = await makeCtx(ws);
+  return mutateQuestions(ws, async (file) => {
+    const reset: string[] = [];
+    for (const q of file.questions) {
+      const ref = q.reflectedTo[0];
+      if (q.status !== 'answered' || q.reflection !== '반영됨' || !ref || !restored.has(ref.doc)) continue;
+      if ((await locateReflection(ctx, ref)).found) continue;
+      q.reflection = '미반영';
+      q.reflectedTo = [];
+      reset.push(q.id);
+    }
+    return { save: reset.length > 0, result: reset };
+  });
+}
+
+/**
  * 반영한 문장들의 위치를 다시 확인한다(검수 시작 때 등). 옮겨졌으면 reflectedTo 문서를 고치고,
  * 못 찾으면 '재확인 필요'로 표시해 작가에게 묻게 한다.
  */

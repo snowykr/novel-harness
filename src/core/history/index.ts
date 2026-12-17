@@ -12,6 +12,11 @@ export { SnapshotStore } from './snapshot.js';
 
 /** 되돌리기로 덮어쓰면 안 되는 경로(승인 원장은 추가만 한다). */
 const RESTORE_FORBIDDEN = new Set<string>([NH_PATHS.decisions, NH_PATHS.config]);
+/**
+ * 되돌리기는 작품 문서만 다룬다. `.nh/` 상태(원장·설정·질문함)는 건너뛴다. 질문함은 검수·답 기록이 이력 없이 계속 바꾸므로
+ * 기록 시점 이전본으로 덮으면 그 뒤 질문과 답이 사라진다. 질문함 반영 상태는 호출자가 문서에 맞춰 고친다.
+ */
+const isNhState = (rel: string) => rel === '.nh' || rel.startsWith('.nh/');
 
 export interface RestorePreviewWithNotes extends RestorePreview {
   /** 되돌릴 수 없는 이유(있으면 restore가 거부된다). */
@@ -24,32 +29,37 @@ export async function listHistory(ws: Workspace, limit?: number): Promise<Histor
   return createHistoryStore(ws).history(limit);
 }
 
+/** 미리보기의 files는 실제로 되돌릴 파일만 담는다(질문함·확정 기록 제외). */
 export async function previewRestore(ws: Workspace, opId: string): Promise<RestorePreviewWithNotes> {
   const preview = await createHistoryStore(ws).previewRestore(opId);
   const blocked: string[] = [];
   const notes: string[] = [];
-  for (const f of preview.files) {
-    if (RESTORE_FORBIDDEN.has(f.path)) {
-      blocked.push(`${f.path}: 확정 기록은 되돌리지 않아요. 확정을 취소하려면 '철회'로 새 결정을 남겨 주세요.`);
-    }
+  const files = preview.files.filter((f) => !isNhState(f.path));
+  if (files.length === 0 && preview.files.some((f) => RESTORE_FORBIDDEN.has(f.path))) {
+    blocked.push(`확정 기록은 되돌리지 않아요. 확정을 취소하려면 '철회'로 새 결정을 남겨 주세요.`);
+  }
+  if (files.length === 0 && blocked.length === 0) blocked.push('이 기록에는 되돌릴 작품 문서가 없어요.');
+  if (files.length < preview.files.length && files.length > 0) notes.push('확정 기록과 질문함 답은 그대로 두고 문서만 되돌려요.');
+  for (const f of files) {
     if (f.changedSinceOp) notes.push(`${f.path}: 이 기록 뒤에 또 바뀌었어요. 되돌리면 그 뒤 변경도 사라져요.`);
     if (f.restoreToSha === null) notes.push(`${f.path}: 이 기록에서 새로 만든 파일이라 되돌리면 지워져요.`);
   }
-  return { ...preview, blocked, notes };
+  return { ...preview, files, blocked, notes };
 }
 
-/** 미리보기의 currentSha를 expected로 받아 되돌린다. 원장·설정 파일이 끼어 있으면 거부한다. */
-export async function restoreOp(ws: Workspace, opId: string, expected: Record<string, string | null>): Promise<HistoryApplyResult> {
+/** 미리보기의 currentSha를 expected로 받아 문서만 되돌린다. 되돌릴 문서가 없으면(확정 기록만 있는 기록 등) 거부한다. */
+export async function restoreOp(ws: Workspace, opId: string, expected: Record<string, string | null>): Promise<HistoryApplyResult & { paths: string[] }> {
   const preview = await previewRestore(ws, opId);
   if (preview.blocked.length > 0) throw new NhError('restore-blocked', preview.blocked.join('\n'));
+  const paths = preview.files.map((f) => f.path);
   const store = createHistoryStore(ws);
-  const result = await store.restore(opId, expected);
+  const result = await store.restore(opId, expected, new Set(paths));
   if (!result.preserved) {
     const unsaved = await readUnsaved(ws);
-    unsaved.push({ ts: new Date().toISOString(), title: `되돌리기: ${preview.title}`, paths: preview.files.map((f) => f.path), error: result.error ?? '' });
+    unsaved.push({ ts: new Date().toISOString(), title: `되돌리기: ${preview.title}`, paths, error: result.error ?? '' });
     await writeJson(ws.abs(NH_PATHS.unsaved), unsaved);
   }
-  return result;
+  return { ...result, paths };
 }
 
 /** Stop 훅 등에서 쓰는 멱등 체크포인트: 지정 경로의 지금 상태를 기록한다(바뀐 게 없으면 기록 없음). */
