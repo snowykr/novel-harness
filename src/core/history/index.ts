@@ -33,10 +33,14 @@ export { SnapshotStore } from './snapshot.js';
 /** 되돌리기로 덮어쓰면 안 되는 경로(승인 원장은 추가만 한다). */
 const RESTORE_FORBIDDEN = new Set<string>([NH_PATHS.decisions, NH_PATHS.config]);
 /**
- * 되돌리기는 작품 문서만 다룬다. `.nh/` 상태(원장·설정·질문함)는 건너뛴다. 질문함은 검수·답 기록이 이력 없이 계속 바꾸므로
- * 기록 시점 이전본으로 덮으면 그 뒤 질문과 답이 사라진다. 질문함 반영 상태는 호출자가 문서에 맞춰 고친다.
+ * 되돌리기는 작품 문서(작가 폴더 아래)만 다룬다. `.nh/` 상태(원장·설정·질문함)와 작품 폴더 규칙(AGENTS.md)은 건너뛴다.
+ * 질문함은 검수·답 기록이 이력 없이 계속 바꾸므로 기록 시점 이전본으로 덮으면 그 뒤 질문과 답이 사라진다.
+ * 질문함 반영 상태는 호출자가 문서에 맞춰 고친다.
  */
-const isNhState = (rel: string) => rel === '.nh' || rel.startsWith('.nh/');
+const isAuthorDoc = (rel: string) => {
+  const key = rel.normalize('NFC');
+  return AUTHOR_DIRS.some((d) => key.startsWith(`${d}/`));
+};
 
 /** 이 기록 뒤에 같은 파일을 또 바꾼 기록(최근 순). */
 export interface LaterOp {
@@ -70,7 +74,7 @@ export interface HistoryListEntry extends HistoryEntry {
   docs: string[];
 }
 
-const docsOf = (paths: string[]) => paths.filter((p) => !isNhState(p));
+const docsOf = (paths: string[]) => paths.filter(isAuthorDoc);
 
 /** 작가용 이력 목록. `.nh/` 상태만 담은 기록(`state`)은 되돌릴 문서가 없으므로 빼고 보여 준다. */
 export async function listHistory(ws: Workspace, limit?: number): Promise<HistoryListEntry[]> {
@@ -100,7 +104,7 @@ export async function previewRestore(ws: Workspace, opId: string, paths?: string
   const preview = await store.previewRestore(opId);
   const blocked: string[] = [];
   const notes: string[] = [];
-  const docFiles = preview.files.filter((f) => !isNhState(f.path));
+  const docFiles = preview.files.filter((f) => isAuthorDoc(f.path));
   const opDocs = docFiles.map((f) => f.path);
   let chosen = docFiles;
   if (paths && paths.length > 0) {

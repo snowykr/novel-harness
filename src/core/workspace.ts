@@ -13,6 +13,10 @@ import {
 import { GitStore, findGit, gitInstallGuidance } from './history/git.js';
 import { SnapshotStore } from './history/snapshot.js';
 import { CHECKPOINT_OPS, recordedPaths, type HistoryApplyResult, type HistoryOpRequest, type HistoryStore } from './history/store.js';
+import agentsTemplate from '../../plugin/templates/AGENTS.md';
+
+/** 작품 폴더 규칙 파일. 훅이 없거나 신뢰되지 않은 호스트도 작품 폴더에서 읽는다. 작가가 이미 둔 AGENTS.md는 건드리지 않는다. */
+export const AGENTS_FILE = 'AGENTS.md';
 
 /** 작가에게 보이는 폴더(architecture-plan §3). */
 export const AUTHOR_DIRS = ['설정집', '줄거리', '원고', '아이디어'] as const;
@@ -177,7 +181,8 @@ export async function initWorkspace(dir: string, opts: InitOptions): Promise<Ini
   const ws = makeWorkspace(root, config);
 
   const store = createHistoryStore(ws);
-  const initialPaths = [NH_PATHS.config, NH_PATHS.gitignore, NH_PATHS.decisions, NH_PATHS.questions];
+  const writeAgents = !(await exists(ws.abs(AGENTS_FILE)));
+  const initialPaths = [NH_PATHS.config, NH_PATHS.gitignore, NH_PATHS.decisions, NH_PATHS.questions, ...(writeAgents ? [AGENTS_FILE] : [])];
   const result = await store.apply(
     { title: `작품 등록: ${config.title}`, nhOp: 'init', paths: initialPaths },
     async () => {
@@ -188,6 +193,7 @@ export async function initWorkspace(dir: string, opts: InitOptions): Promise<Ini
         const q: QuestionsFile = { version: 1, questions: [], bundles: [] };
         await writeJson(ws.abs(NH_PATHS.questions), q);
       }
+      if (writeAgents) await atomicWrite(ws.abs(AGENTS_FILE), agentsTemplate);
     },
   );
   created.push(...initialPaths);

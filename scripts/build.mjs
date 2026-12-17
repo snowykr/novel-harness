@@ -19,8 +19,8 @@ await build({
   legalComments: 'none',
   logLevel: 'warning',
   define: { __NH_VERSION__: JSON.stringify(pkg.version) },
-  // 렌더러 HTML 템플릿(src/render/*.template.html)을 문자열로 가져온다.
-  loader: { '.html': 'text' },
+  // 렌더러 HTML 템플릿(src/render/*.template.html)과 작품 폴더 규칙(plugin/templates/AGENTS.md)을 문자열로 가져온다.
+  loader: { '.html': 'text', '.md': 'text' },
   banner: {
     // 번들 안의 CommonJS 의존성이 require를 쓸 수 있게 한다.
     js: "import { createRequire as __nhCreateRequire } from 'node:module';\nconst require = __nhCreateRequire(import.meta.url);",

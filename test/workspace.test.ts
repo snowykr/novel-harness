@@ -38,7 +38,23 @@ describe('workspace init', () => {
     expect(res.workspace.config.history).toBe('git');
     expect(res.git?.version).toMatch(/^git version/);
     expect(await exists(path.join(dir, '.git'))).toBe(true);
-    expect(res.history.entry?.paths.sort()).toEqual(['.nh/.gitignore', '.nh/config.json', '.nh/decisions.jsonl', '.nh/questions.json']);
+    expect(res.history.entry?.paths.sort()).toEqual(['.nh/.gitignore', '.nh/config.json', '.nh/decisions.jsonl', '.nh/questions.json', 'AGENTS.md']);
+  });
+
+  it('작품 폴더 규칙(AGENTS.md)을 두되, 작가가 이미 둔 파일은 건드리지 않는다', async () => {
+    const dir = await makeTmp();
+    dirs.push(dir);
+    await initWorkspace(dir, { mode: 'local-plain' });
+    const text = await fs.readFile(path.join(dir, 'AGENTS.md'), 'utf8');
+    expect(text).toContain('`원고/`는 절대 고치지 않아요');
+    expect(text).toContain('스킬·도구 이름');
+
+    const own = await makeTmp();
+    dirs.push(own);
+    await fs.writeFile(path.join(own, 'AGENTS.md'), '작가 규칙\n');
+    const res = await initWorkspace(own, { mode: 'local-plain' });
+    expect(await fs.readFile(path.join(own, 'AGENTS.md'), 'utf8')).toBe('작가 규칙\n');
+    expect(res.created).not.toContain('AGENTS.md');
   });
 
   it('git이 없으면 설치 안내와 함께 거부하고 아무것도 만들지 않는다', async () => {

@@ -31,7 +31,7 @@ node scripts/uninstall-local.mjs          # 플러그인과 마켓플레이스 �
 | `plugin/.codex-plugin/plugin.json` | `skills`, `mcpServers`, `hooks: "./hooks/hooks.json"`, `interface`(표시 이름·기본 프롬프트) |
 | `plugin/.mcp.json` | 서버 이름 `novel-harness`, `command: ./bin/nh`(두 OS 공용. Windows는 PATHEXT로 `bin/nh.cmd`, §6), `cwd: "."`(플러그인 루트), 쓰기 도구만 `approval_mode: "prompt"` |
 | `plugin/hooks/hooks.json` | 4개 이벤트 모두 `mcp_tool` 훅 → 서버 `novel-harness`의 `nh_hook` |
-| `plugin/templates/AGENTS.md` | 훅이 없는(또는 훅을 신뢰하지 않은) 호스트용 최소 규칙. 작품 폴더에 복사해 쓴다 |
+| `plugin/templates/AGENTS.md` | 훅이 없는(또는 훅을 신뢰하지 않은) 호스트용 최소 규칙. 빌드 때 nh.mjs에 문자열로 들어가고, `nh init`(`nh_init`)이 작품 폴더 루트에 `AGENTS.md`가 없을 때만 등록 기록과 함께 쓴다(작가가 둔 파일은 그대로 둠). 되돌리기 대상이 아니다 |
 
 - 플러그인 훅 선언: Codex는 플러그인 루트의 `hooks/hooks.json`을 기본으로 읽고, `plugin.json`의 `hooks`(경로·경로 배열·인라인 객체)로 바꿀 수 있다(developers.openai.com/codex/hooks "Plugin-bundled hooks"). 앱 번들 `browser` 플러그인도 `plugin.json` 인라인 `mcp_tool` 훅을 쓴다.
 - `mcp_tool` 훅의 `server`는 `.mcp.json`의 서버 이름(`novel-harness`) 그대로다(임시 CODEX_HOME 실험으로 확인). 모델에게는 `mcp__novel_harness__<도구>`로 보인다.
