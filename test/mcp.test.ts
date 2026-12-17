@@ -72,6 +72,8 @@ describe('MCP 서버(plugin/bin/nh mcp, stdio)', () => {
   it('nh_init → nh_scan → nh_status가 픽스처 사본에서 동작한다', async () => {
     const init = jsonOf(await client.callTool({ name: 'nh_init', arguments: { mode: 'local-plain', title: '달의 성' } }));
     expect(init.ok).toBe(true);
+    // 이미 있던 작가 문서(아이디어 포함 23개)를 첫 버전으로 남긴다.
+    expect(init.baseline).toEqual({ files: 23, preserved: true });
     const scan = jsonOf(await client.callTool({ name: 'nh_scan', arguments: {} }));
     expect(scan.total).toBe(23);
     const res = (await client.callTool({ name: 'nh_status', arguments: {} })) as ToolText;

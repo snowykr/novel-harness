@@ -3,7 +3,7 @@ import { promises as fs } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
 import { initWorkspace, type Workspace } from '../src/core/workspace.js';
 import { scanSources } from '../src/core/sources.js';
-import { checkpoint, listHistory, previewRestore, restoreOp } from '../src/core/history/index.js';
+import { checkpoint, checkpointAuthorFiles, listHistory, previewRestore, restoreOp } from '../src/core/history/index.js';
 import { dispatchHook } from '../src/hooks/index.js';
 import { copyFixture, rmTmp } from './helpers.js';
 
@@ -79,6 +79,19 @@ describe('Stop 훅 체크포인트', () => {
     expect(h3[0]).toMatchObject({ nhOp: 'checkpoint', paths: [chapter] });
     expect(h3[0]!.title).toMatch(/바뀐 파일 보존\(1개\)/);
     expect((await fs.readFile(ws.abs(chapter))).subarray(0, before.length).equals(before)).toBe(true);
+  });
+
+  it('작품 등록 직후 checkpointAuthorFiles가 기존 문서를 첫 커밋으로 남기고, 이어진 Stop은 기록하지 않는다', async () => {
+    const ws = await workspace('local-git');
+    const base = await checkpointAuthorFiles(ws);
+    expect(base.result?.preserved).toBe(true);
+    expect(base.changed).toContain(chapter);
+    const head = () => execFileSync('git', ['rev-parse', 'HEAD'], { cwd: ws.root, encoding: 'utf8' }).trim();
+    const after = head();
+    const status = execFileSync('git', ['status', '--porcelain', '--', '설정집', '줄거리', '원고'], { cwd: ws.root, encoding: 'utf8' });
+    expect(status.trim()).toBe('');
+    await dispatchHook('Stop', { cwd: ws.root });
+    expect(head()).toBe(after);
   });
 
   it('local-git: 바뀐 파일만 커밋한다', async () => {

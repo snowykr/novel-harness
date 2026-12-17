@@ -4,7 +4,7 @@ import { createInterface } from 'node:readline/promises';
 import { NhError, errorMessage } from './core/errors.js';
 import { buildIndex } from './core/index-build.js';
 import { confirmObservations, labelOf } from './core/ledger.js';
-import { listHistory } from './core/history/index.js';
+import { checkpointAuthorFiles, listHistory } from './core/history/index.js';
 import { loadObservations } from './core/observe.js';
 import { scanSources } from './core/sources.js';
 import { modeLabel, workspaceStatus } from './core/status.js';
@@ -99,6 +99,10 @@ async function cmdInit(p: Parsed): Promise<number> {
     ...(home ? { gdocsHomeDocId: home } : {}),
   });
   out(`《${res.workspace.config.title}》을(를) ${modeLabel(mode.data)} 방식으로 등록했어요: ${res.workspace.root}`);
+  const base = await checkpointAuthorFiles(res.workspace);
+  if (base.changed.length > 0) {
+    out(base.result?.preserved ? `이미 있던 문서 ${base.changed.length}개를 첫 버전으로 기록했어요.` : `이미 있던 문서 ${base.changed.length}개의 첫 기록은 남기지 못했어요.`);
+  }
   out('원고는 바꾸지 않았어요.');
   return 0;
 }

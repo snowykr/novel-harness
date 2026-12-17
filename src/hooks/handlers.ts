@@ -2,13 +2,11 @@
  * 훅 처리기(architecture-plan §9). 모두 fail-open이고, PreToolUse만 보호 경로 쓰기를 거부한다.
  * Codex는 `mcp_tool` 훅(nh_hook 도구)으로, 다른 호스트는 `nh hook <event>` 명령으로 같은 처리기를 부른다.
  */
-import fs from 'node:fs/promises';
 import path from 'node:path';
-import { exists, readJsonOr, writeJson, withLock } from '../core/fsx.js';
-import { sha256 } from '../core/hash.js';
-import { checkpoint } from '../core/history/index.js';
+import { exists } from '../core/fsx.js';
+import { checkpointAuthorFiles } from '../core/history/index.js';
 import { workspaceStatus } from '../core/status.js';
-import { AUTHOR_DIRS, NH_PATHS, discoverWorkspaceRoot, openWorkspace, type Workspace } from '../core/workspace.js';
+import { discoverWorkspaceRoot, openWorkspace, type Workspace } from '../core/workspace.js';
 import { denyReason, detectProtectedWrite } from './guard.js';
 import { recordTurn } from './turns.js';
 import type { HookContext, HookHandler } from './index.js';
@@ -110,66 +108,14 @@ export const preToolUse: HookHandler = async (input, ctx) => {
 
 // ───────────────────────── Stop ─────────────────────────
 
-/** 마지막 체크포인트 때 작가 폴더 파일들의 sha256(`.nh/cache/`, gitignore 대상). */
-export const CHECKPOINT_STATE = `${NH_PATHS.cache}/checkpoint.json`;
-
-interface CheckpointState {
-  files: Record<string, string>;
-  at?: string;
-}
-
-async function walkFiles(root: string, rel: string, out: string[]): Promise<void> {
-  let entries: import('node:fs').Dirent[];
-  try {
-    entries = await fs.readdir(path.join(root, ...rel.split('/')), { withFileTypes: true });
-  } catch {
-    return;
-  }
-  for (const e of entries) {
-    if (e.name.startsWith('.')) continue;
-    const child = `${rel}/${e.name.normalize('NFC')}`;
-    if (e.isDirectory()) await walkFiles(root, child, out);
-    else if (e.isFile()) out.push(child);
-  }
-}
-
-/** 작가 폴더(설정집·줄거리·원고·아이디어)의 지금 파일 sha256. */
-export async function authorManifest(ws: Workspace): Promise<Record<string, string>> {
-  const files: string[] = [];
-  for (const d of AUTHOR_DIRS) await walkFiles(ws.root, d, files);
-  const out: Record<string, string> = {};
-  for (const rel of files.sort()) {
-    try {
-      out[rel] = sha256(await fs.readFile(ws.abs(rel)));
-    } catch {
-      // 읽는 사이 사라진 파일은 다음 체크포인트에서 처리한다.
-    }
-  }
-  return out;
-}
-
-export function changedPaths(before: Record<string, string>, now: Record<string, string>): string[] {
-  const keys = new Set([...Object.keys(before), ...Object.keys(now)]);
-  return [...keys].filter((k) => before[k] !== now[k]).sort();
-}
-
 export const stop: HookHandler = async (_input, ctx) => {
   const ws = await findWorkspace(ctx.cwd);
-  if (!ws || ws.config.mode === 'gdocs') return {};
-  return withLock(ws.abs(NH_PATHS.lock), async () => {
-    const prev = await readJsonOr<CheckpointState>(ws.abs(CHECKPOINT_STATE), { files: {} });
-    const now = await authorManifest(ws);
-    const changed = changedPaths(prev.files, now);
-    if (changed.length === 0) return {};
-    const first = Object.keys(prev.files).length === 0;
-    const title = first ? `작품 파일 기록 시작(${changed.length}개)` : `작업 중 바뀐 파일 보존(${changed.length}개)`;
-    const res = await checkpoint(ws, title, changed);
-    if (!res.preserved) {
-      return { systemMessage: `${TAG} 바뀐 파일 ${changed.length}개를 이력에 남기지 못했어요(미보존). ${res.error ?? ''}`.trim() };
-    }
-    await writeJson(ws.abs(CHECKPOINT_STATE), { files: now, at: new Date().toISOString() } satisfies CheckpointState);
-    return {};
-  });
+  if (!ws) return {};
+  const { changed, result } = await checkpointAuthorFiles(ws);
+  if (result && !result.preserved) {
+    return { systemMessage: `${TAG} 바뀐 파일 ${changed.length}개를 이력에 남기지 못했어요(미보존). ${result.error ?? ''}`.trim() };
+  }
+  return {};
 };
 
 export const DEFAULT_HANDLERS: Record<string, HookHandler> = {
