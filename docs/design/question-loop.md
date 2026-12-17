@@ -332,6 +332,8 @@ core 내부 보조 필드(계약 밖): `dedupKey`, `displayNo`(작가에게 보�
 | `cli` | 작가가 직접 `nh 답변 7 "9화쯤"` 실행 | 전 호스트, 비개발자 기본 경로 아님 |
 | 없음 | 에이전트 문자열뿐 → `미검증 답변`으로 질문함에만 저장. 문서 반영·확정 불가, 재질문 억제에만 사용 | – |
 
+원장의 `approval.via`는 harness가 **관찰한** 증거만 적는다. 쓰기 도구(`nh_answer`·`nh_confirm`·`nh_reflect`)는 작가 발화 원문을 턴 기록과 대조해 맞으면 `via: hook-turn`, `observation: observed`, `evidence.userEvidence[]`(turnRef·시각·sha256)를 남긴다. 대조되는 발화가 없을 때만 `via: mcp-approval`, `observation: requested-not-observed`다. 도구 설정의 `approval_mode=prompt`는 `requestedApprovalMode`로만 남긴다: 호스트가 `approval_policy = "never"`(전체 접근)면 창이 뜨지 않아도 harness는 알 수 없다.
+
 4. PreToolUse 훅(있으면)이 `설정집/`·`줄거리/`·`.nh/` 직접 패치를 거부한다. 최종 방어는 core의 `base` 대조다.
 
 ## 7. 인수 테스트

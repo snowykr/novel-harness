@@ -24,6 +24,7 @@ import {
 } from '../src/questions/settings.js';
 import { raiseTimingQuestions } from '../src/questions/timing.js';
 import { nextBundles } from '../src/questions/bundle.js';
+import { recordTurn } from '../src/hooks/turns.js';
 import { copyFixture, makeTmp, rmTmp } from './helpers.js';
 
 let dir: string;
@@ -197,6 +198,51 @@ describe('질문 수명(raise·dedup·재질문·만료)', () => {
 });
 
 describe('답 기록과 문서 반영', () => {
+  it('승인 정직성: 작가 입력 턴과 대조된 발화가 있으면 hook-turn(관찰됨), 질문 전 턴은 증거가 아니다', async () => {
+    await setup();
+    // 질문보다 먼저 들어온 턴은 답 증거가 될 수 없다.
+    await recordTurn(ws, { prompt: '1번 9~10화쯤', turnId: 'turn-old', at: new Date(Date.now() - 60_000) });
+    const [q] = (await raiseQuestions(ws, [await payoffDraft()])).raised;
+    await recordTurn(ws, { prompt: '음.. 1번 9~10화쯤으로 해줘', turnId: 'turn-a' });
+    await recordTurn(ws, { prompt: '맞아', turnId: 'turn-b' });
+    const out = await answerQuestions(ws, {
+      userQuote: '1번 9~10화쯤',
+      confirmText: CONFIRM,
+      confirmQuote: '맞아',
+      entries: [{ questionId: q!.id, interpretation: { action: 'answer', text: '회수 계획 9~10화 무렵', plan: 'window', window: { from: 9, to: 10 } } }],
+    });
+    expect(out[0]!.status).toBe('recorded');
+    const d = (await readDecisions(ws)).at(-1)!;
+    expect(d.approval.via).toBe('hook-turn');
+    expect(d.approval.observation).toBe('observed');
+    expect(d.approval.requestedApprovalMode).toBe('prompt');
+    const ev = (d.approval.evidence as { userEvidence: { channel: string; turnRef: string; quote: string }[] }).userEvidence;
+    expect(ev.map((e) => [e.channel, e.turnRef, e.quote])).toEqual([['hook-turn', 'turn-a', '1번 9~10화쯤'], ['hook-turn', 'turn-b', '맞아']]);
+
+    // 반영: 답을 기록한 뒤의 승인 발화가 있으면 hook-turn, 없으면 요청만 한 승인.
+    const [plan] = await previewReflections(ws);
+    await recordTurn(ws, { prompt: '응 그대로 반영해', turnId: 'turn-c' });
+    await applyReflections(ws, [{ questionId: q!.id, previewHash: plan!.previewHash! }], { userQuote: '그대로 반영해' });
+    const rd = (await readDecisions(ws)).at(-1)!;
+    expect(rd.op).toBe('reflect');
+    expect(rd.approval.via).toBe('hook-turn');
+    expect((rd.approval.evidence as { userEvidence: { turnRef: string }[] }).userEvidence[0]!.turnRef).toBe('turn-c');
+  });
+
+  it('승인 정직성: 대조되지 않는 발화는 증거가 아니라 요청만 한 승인으로 남는다', async () => {
+    await setup();
+    const [q] = (await raiseQuestions(ws, [await payoffDraft()])).raised;
+    await recordTurn(ws, { prompt: '전혀 다른 말', turnId: 'turn-x' });
+    await answerQuestions(ws, {
+      userQuote: '1번 9~10화쯤',
+      confirmText: CONFIRM,
+      entries: [{ questionId: q!.id, interpretation: { action: 'answer', text: '회수 계획 9~10화 무렵', plan: 'window', window: { from: 9, to: 10 } } }],
+    });
+    const d = (await readDecisions(ws)).at(-1)!;
+    expect(d.approval).toMatchObject({ via: 'mcp-approval', observation: 'requested-not-observed', requestedApprovalMode: 'prompt' });
+    expect(d.approval.evidence).not.toHaveProperty('userEvidence');
+  });
+
   it('T3·T4: 답 → 미리보기 → 반영(앵커), 원고 불변, 편집 뒤에도 앵커로 찾아 중복 없음', async () => {
     await setup('local-git');
     const before = await manuscriptHashes();
@@ -212,7 +258,11 @@ describe('답 기록과 문서 반영', () => {
     const d = decisions.at(-1)!;
     expect(d.op).toBe('answer');
     expect(d.targets).toEqual([q!.id]);
+    // 턴 기록이 없으면 승인 창을 요청만 했을 뿐 관찰하지 못한 승인이다.
     expect(d.approval.via).toBe('mcp-approval');
+    expect(d.approval.observation).toBe('requested-not-observed');
+    expect(d.approval.requestedApprovalMode).toBe('prompt');
+    expect(d.approval.evidence).not.toHaveProperty('approvalMode');
     expect((d.approval.evidence as { userQuote: string }).userQuote).toBe('1번 9~10화쯤');
     expect(d.payload?.softTarget).toEqual({ from: 9, to: 10, approx: true, source: 'author' });
 

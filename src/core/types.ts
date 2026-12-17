@@ -390,6 +390,31 @@ export type DecisionOp = z.infer<typeof DecisionOpSchema>;
 export const ApprovalViaSchema = z.enum(['mcp-approval', 'elicitation', 'cli', 'hook-turn', 'none']);
 export type ApprovalVia = z.infer<typeof ApprovalViaSchema>;
 
+/** 작가 발화 증거: UserPromptSubmit 훅이 남긴 턴(.nh/turns/turns.jsonl)에 인용이 그대로 들어 있음을 대조한 결과. */
+export const UserEvidenceSchema = z.object({
+  channel: z.literal('hook-turn'),
+  turnRef: z.string(),
+  at: z.string(),
+  quote: z.string().min(1),
+  sha256: z.string(),
+});
+export type UserEvidence = z.infer<typeof UserEvidenceSchema>;
+
+/**
+ * 승인 기록. `via`는 harness가 실제로 확인한 경로만 적는다.
+ * - `hook-turn`: 작가 입력 턴 기록과 대조한 `evidence.userEvidence`가 있음(observed).
+ * - `mcp-approval`: 호스트 승인 창을 요청했지만 떴는지는 볼 수 없음(requested-not-observed). 다른 증거가 없을 때만.
+ * - `cli`: 터미널에서 작가가 직접 실행(observed).
+ * `requestedApprovalMode`는 도구 설정(plugin/.mcp.json approval_mode)일 뿐 승인 증거가 아니다.
+ */
+export const ApprovalSchema = z.object({
+  via: ApprovalViaSchema,
+  observation: z.enum(['observed', 'requested-not-observed']).optional(),
+  requestedApprovalMode: z.enum(['prompt', 'approve']).optional(),
+  evidence: z.unknown(),
+});
+export type Approval = z.infer<typeof ApprovalSchema>;
+
 export const DecisionSchema = z.object({
   id: z.string().regex(/^D-\d{4,}$/),
   ts: z.string(),
@@ -402,10 +427,7 @@ export const DecisionSchema = z.object({
     docVersions: z.record(z.string(), z.string()),
     policyVersion: z.string(),
   }),
-  approval: z.object({
-    via: ApprovalViaSchema,
-    evidence: z.unknown(),
-  }),
+  approval: ApprovalSchema,
   supersedes: z.array(z.string()).optional(),
 });
 export type Decision = z.infer<typeof DecisionSchema>;

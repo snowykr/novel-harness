@@ -150,7 +150,7 @@ async function cmdConfirm(p: Parsed): Promise<number> {
   } else {
     throw new NhError('approval-missing', '터미널에서 직접 실행해 확인해 주세요(또는 --yes).');
   }
-  const res = await confirmObservations(ws, { ids, op, approval: { via: 'cli', evidence } });
+  const res = await confirmObservations(ws, { ids, op, approval: { via: 'cli', ...(tty ? { observation: 'observed' as const } : {}), evidence } });
   await buildIndex(ws);
   out(`${ids.length}건 ${verb}했어요(${res.decision.id}). 원고는 그대로예요.`);
   if (!res.history.preserved) out(`미보존: ${res.history.error ?? ''}`);

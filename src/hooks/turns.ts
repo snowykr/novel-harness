@@ -1,12 +1,13 @@
 /**
  * 작가 입력 턴 기록(`.nh/turns/turns.jsonl`, 추가만). UserPromptSubmit 훅이 남기고,
- * 질문 레인(nh_answer)이 `hook-turn` 증거로 대조한다(question-loop.md §6).
+ * 쓰기 도구(nh_answer·nh_confirm·nh_reflect)가 `hook-turn` 승인 증거로 대조한다(question-loop.md §6, `turnEvidence`).
  */
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { appendLine } from '../core/fsx.js';
 import { sha256 } from '../core/hash.js';
+import type { UserEvidence } from '../core/types.js';
 import { NH_PATHS, type Workspace } from '../core/workspace.js';
 
 export const TURNS_FILE = NH_PATHS.turnsLog;
@@ -77,6 +78,22 @@ export async function readTurns(ws: Workspace): Promise<TurnRecord[]> {
     throw err;
   }
   return parseTurns(raw);
+}
+
+/**
+ * 작가 발화 증거: 인용마다 그 글자가 그대로 들어 있는 가장 최근 턴(since 이후)을 찾는다.
+ * 못 찾은 인용은 빠진다. 턴 기록이 없으면 빈 배열.
+ */
+export async function turnEvidence(ws: Workspace, quotes: string[], since?: string): Promise<UserEvidence[]> {
+  const turns = await readTurns(ws);
+  const out: UserEvidence[] = [];
+  for (const quote of quotes) {
+    const q = quote.normalize('NFC').trim();
+    if (!q) continue;
+    const hit = [...turns].reverse().find((t) => t.text.includes(q) && (!since || t.at >= since));
+    if (hit) out.push({ channel: 'hook-turn', turnRef: hit.turnRef, at: hit.at, quote: q, sha256: hit.sha256 });
+  }
+  return out;
 }
 
 // ───────────── 등록 전 턴(보류 기록) ─────────────

@@ -1,7 +1,9 @@
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { buildIndex } from '../../core/index-build.js';
-import { confirmObservations } from '../../core/ledger.js';
+import { confirmObservations, toolApproval } from '../../core/ledger.js';
+import { loadObservations } from '../../core/observe.js';
+import { turnEvidence } from '../../hooks/turns.js';
 import { guarded, okResult, workspaceArg, type ToolContext } from '../context.js';
 
 export function register(server: McpServer, ctx: ToolContext): void {
@@ -10,7 +12,8 @@ export function register(server: McpServer, ctx: ToolContext): void {
     {
       title: '설정 확정 / Confirm settings',
       description:
-        '미확정 관찰을 확정하거나 기각한다. 호스트의 도구 승인 창(approval_mode=prompt)에서 작가가 직접 승인해야 실행된다. ' +
+        '미확정 관찰을 확정하거나 기각한다. 작가가 확정·기각을 말한 메시지 원문을 userQuote로 넘기면 작가 입력 턴 기록과 대조해 승인 증거(hook-turn)로 남긴다. ' +
+        '도구는 호스트 승인 창(approval_mode=prompt)을 요청하지만 창이 실제로 떴는지는 알 수 없어, 대조된 발화가 없으면 요청만 한 승인으로 기록한다. ' +
         '근거 문서가 관찰 뒤에 바뀌었으면 확정을 거부한다. 원고는 바꾸지 않는다. ' +
         '/ Confirm or reject candidate observations. Requires host tool approval prompt; refuses if evidence docs changed.',
       inputSchema: {
@@ -19,19 +22,24 @@ export function register(server: McpServer, ctx: ToolContext): void {
         op: z.enum(['confirm', 'reject']).optional().describe('confirm(기본) | reject'),
         expectedDocVersions: z.record(z.string(), z.string()).optional().describe('미리 보여 준 문서 판본 / Doc versions shown to the author'),
         note: z.string().optional(),
+        userQuote: z.string().min(1).optional().describe('작가가 확정·기각을 말한 메시지 원문 그대로(예: "1, 2번 확정해줘") / Verbatim author message approving this'),
       },
       annotations: { destructiveHint: false, idempotentHint: false },
     },
-    guarded(async ({ workspace, ids, op, expectedDocVersions, note }) => {
+    guarded(async ({ workspace, ids, op, expectedDocVersions, note, userQuote }) => {
       const ws = await ctx.resolveWorkspace(workspace);
       const client = server.server.getClientVersion();
+      // 승인 발화는 대상 관찰이 생긴 뒤의 턴이어야 한다.
+      const store = await loadObservations(ws);
+      const since = store.observations.filter((o) => ids.includes(o.id)).map((o) => o.extractedAt).sort().at(-1);
+      const userEvidence = userQuote ? await turnEvidence(ws, [userQuote], since) : [];
       const res = await confirmObservations(ws, {
         ids,
         op: op ?? 'confirm',
-        approval: {
-          via: 'mcp-approval',
-          evidence: { tool: 'nh_confirm', approvalMode: 'prompt', client: client ? { name: client.name, version: client.version } : null },
-        },
+        approval: toolApproval('nh_confirm', userEvidence, {
+          client: client ? { name: client.name, version: client.version } : null,
+          ...(userQuote ? { userQuote } : {}),
+        }),
         ...(expectedDocVersions ? { expectedDocVersions } : {}),
         ...(note ? { note } : {}),
       });

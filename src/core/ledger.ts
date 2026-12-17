@@ -7,7 +7,8 @@ import {
   DecisionSchema,
   POLICY_VERSION,
   WorkSettingKeySchema,
-  type ApprovalVia,
+  type Approval,
+  type UserEvidence,
   type Decision,
   type DecisionOp,
   type Locator,
@@ -134,9 +135,18 @@ export function observationLocators(o: Observation): Locator[] {
   return locs;
 }
 
-export interface Approval {
-  via: ApprovalVia;
-  evidence: unknown;
+export type { Approval };
+
+/**
+ * MCP 쓰기 도구의 승인 기록. 검증된 작가 발화(hook-turn)가 있으면 그것이 승인 증거다.
+ * 없으면 도구가 요청한 승인 창(approval_mode=prompt)뿐이라 'mcp-approval' + requested-not-observed로 남긴다
+ * (호스트가 approval_policy=never면 창이 뜨지 않아도 우리는 알 수 없다).
+ */
+export function toolApproval(tool: string, userEvidence: UserEvidence[], extra: Record<string, unknown> = {}): Approval {
+  if (userEvidence.length > 0) {
+    return { via: 'hook-turn', observation: 'observed', requestedApprovalMode: 'prompt', evidence: { tool, ...extra, userEvidence } };
+  }
+  return { via: 'mcp-approval', observation: 'requested-not-observed', requestedApprovalMode: 'prompt', evidence: { tool, ...extra } };
 }
 
 export interface RecordDecisionInput {

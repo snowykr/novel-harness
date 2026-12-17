@@ -10,7 +10,8 @@ import { NhError } from '../core/errors.js';
 import { exists, readAuthorFile, withLock, writeAuthorFile, type TextFormat } from '../core/fsx.js';
 import { normalizeText, sha256, stableHash } from '../core/hash.js';
 import { computeIndex } from '../core/index-build.js';
-import { appendReflectDecisionUnlocked, readDecisions } from '../core/ledger.js';
+import { appendReflectDecisionUnlocked, readDecisions, toolApproval } from '../core/ledger.js';
+import { turnEvidence } from '../hooks/turns.js';
 import { fromPosixRel } from '../core/paths.js';
 import { loadQuestions, saveQuestions } from '../core/questions-file.js';
 import { currentVersion, loadRegistry, readSource } from '../core/sources.js';
@@ -638,7 +639,7 @@ export interface ReflectResult {
  * 승인된 미리보기를 반영한다. 작품 락 안에서 미리보기를 다시 계산해 previewHash가 다르면 그 항목은 쓰지 않는다.
  * 로컬: 대상 문서 + 질문함을 한 기록으로 남긴다. gdocs: 편집 계획을 돌려주고 'Docs에 반영 대기'로 둔다.
  */
-export async function applyReflections(ws: Workspace, items: ReflectItem[]): Promise<ReflectResult> {
+export async function applyReflections(ws: Workspace, items: ReflectItem[], opts: { userQuote?: string } = {}): Promise<ReflectResult> {
   if (items.length === 0) throw new NhError('no-targets', '반영할 답이 없어요.');
   return withLock(ws.abs(NH_PATHS.lock), async () => {
     const ctx = await makeCtx(ws);
@@ -761,14 +762,17 @@ export async function applyReflections(ws: Workspace, items: ReflectItem[]): Pro
         if (v !== null) docVersions[doc] = v;
       }
       const reflected = [...byDoc.values()].flat().map(({ q }) => q.id);
+      // 반영 승인 발화는 답을 기록한 뒤의 턴이어야 한다.
+      const since = [...byDoc.values()].flat().map(({ q }) => q.answeredAt).filter((x): x is string => !!x).sort().at(-1);
+      const userEvidence = opts.userQuote ? await turnEvidence(ws, [opts.userQuote], since) : [];
       await appendReflectDecisionUnlocked(ws, {
         targets: reflected,
         previousVersions,
         docVersions,
-        approval: {
-          via: 'mcp-approval',
-          evidence: { tool: 'nh_reflect', approvalMode: 'prompt', previewHashes: items.filter((i) => reflected.includes(i.questionId)).map((i) => i.previewHash ?? null) },
-        },
+        approval: toolApproval('nh_reflect', userEvidence, {
+          previewHashes: items.filter((i) => reflected.includes(i.questionId)).map((i) => i.previewHash ?? null),
+          ...(opts.userQuote ? { userQuote: opts.userQuote } : {}),
+        }),
       });
     });
     return { outcomes, written, history: { preserved: history.preserved, ...(history.error ? { error: history.error } : {}) } };

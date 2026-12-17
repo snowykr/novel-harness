@@ -132,7 +132,7 @@ export function register(server: McpServer, ctx: ToolContext): void {
         '작가 답을 확정 기록(decisions.jsonl)한다. 반드시 먼저 "이렇게 기록할게요: … 맞나요?"로 해석을 되읽어 주고 작가가 맞다고 한 뒤에만 부른다. ' +
         'userQuote는 작가 답 메시지 원문 그대로, confirmText는 보여 준 확인 문장. "1번 예, 2번은 9화에 회수, 3번 나중에" 같은 답은 entries 여러 개로 넣는다. ' +
         '\'진행 기준\' 표 질문은 항목 하나로: "추천대로 좋아"는 useRecommendation=true, "방치 알림만 8화로, 나머지 추천대로"는 settings=[{key:"staleGap",value:8}] + useRecommendation=true, 바꿀 줄만 말하면 settings만(나머지는 표에 남음). 기준값마다 setting 결정 1건. ' +
-        '선택지와 안 맞는 항목은 기록하지 않고 되물을 문장을 돌려준다. 호스트 승인 창(approval_mode=prompt)이 작가 증거가 된다. 문서 반영은 nh_reflect_preview → nh_reflect. ' +
+        '선택지와 안 맞는 항목은 기록하지 않고 되물을 문장을 돌려준다. 작가 증거는 userQuote·confirmQuote를 작가 입력 턴 기록과 대조한 결과(hook-turn)다. 승인 창(approval_mode=prompt)은 요청만 할 뿐 떴는지 알 수 없다. 문서 반영은 nh_reflect_preview → nh_reflect. ' +
         '/ Record confirmed author answers (one decision each). Call only after reading the interpretation back and getting a yes. Requires host approval prompt.',
       inputSchema: {
         workspace: workspaceArg,
@@ -305,7 +305,7 @@ export function register(server: McpServer, ctx: ToolContext): void {
         '미리보기에서 작가가 승인한 답을 작가 문서에 적는다(반영 / 고쳐서 반영(line) / 기록만(recordOnly)). previewHash가 지금 계산과 다르면 그 항목은 쓰지 않는다. ' +
         '원래 BOM·줄바꿈을 지키고 줄 끝에 숨은 위치 표시 <!-- nh:… -->를 단다. 원고는 절대 고치지 않는다. ' +
         'gdocs 모드는 core가 쓰지 않고 편집 계획(문서, 앵커 문장, 넣을 문장, requiredRevisionId)을 돌려주며 "Docs에 반영 대기"로 둔다 → google-drive로 적용 후 nh_reflect_ack. ' +
-        '호스트 승인 창(approval_mode=prompt) 필요. / Write approved previews into author docs; gdocs returns an edit plan. Requires approval prompt.',
+        '작가가 반영을 승인한 메시지 원문을 userQuote로 넘기면 턴 기록과 대조해 승인 증거로 남긴다(승인 창은 요청만 함). / Write approved previews into author docs; gdocs returns an edit plan. Requires approval prompt.',
       inputSchema: {
         workspace: workspaceArg,
         items: z
@@ -316,17 +316,18 @@ export function register(server: McpServer, ctx: ToolContext): void {
             recordOnly: z.boolean().optional().describe('기록만(문서 미반영)'),
           }))
           .min(1),
+        userQuote: z.string().min(1).optional().describe('작가가 반영을 승인한 메시지 원문 그대로(예: "1번 반영해") — 작가 입력 턴 기록과 대조해 승인 증거로 남김 / Verbatim author approval message'),
       },
       annotations: { destructiveHint: false, idempotentHint: false },
     },
-    guarded(async ({ workspace, items }) => {
+    guarded(async ({ workspace, items, userQuote }) => {
       const ws = await ctx.resolveWorkspace(workspace);
       const res = await applyReflections(ws, items.map((i) => ({
         questionId: i.questionId,
         ...(i.previewHash ? { previewHash: i.previewHash } : {}),
         ...(i.line ? { line: i.line } : {}),
         ...(i.recordOnly ? { recordOnly: true } : {}),
-      })));
+      })), userQuote ? { userQuote } : {});
       const done = res.outcomes.filter((o) => o.status === 'reflected').length;
       const pending = res.outcomes.filter((o) => o.status === 'pending').length;
       const parts: string[] = [];

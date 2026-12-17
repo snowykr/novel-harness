@@ -1,18 +1,19 @@
 /**
  * 작가 답 기록(question-loop.md §3.4, §6).
  * 에이전트는 답을 지어낼 수 없다: 작가의 답 원문(userQuote)과 에이전트가 되읽어 준 해석 확인 문장(confirmText)을
- * 받아, 호스트 도구 승인 창(approval_mode=prompt)을 작가 증거로 결정 1건(op=answer, 작품 기준값은 op=setting)을 원장에 쓴다.
+ * 받아 결정 1건(op=answer, 작품 기준값은 op=setting)을 원장에 쓴다. 승인 증거는 작가 입력 턴 기록과 대조한 인용(hook-turn)이고,
+ * 그게 없으면 도구가 요청한 승인 창(approval_mode=prompt)뿐이라 'mcp-approval'(requested-not-observed)로 남긴다.
  * 문서 반영은 reflect.ts가 따로 미리보기 → 승인으로 한다.
  */
-import { promises as fs } from 'node:fs';
 import { z } from 'zod';
 import { NhError } from '../core/errors.js';
 import { sha256, stableHash } from '../core/hash.js';
-import { recordDecision, type Approval } from '../core/ledger.js';
+import { recordDecision, toolApproval, type Approval } from '../core/ledger.js';
 import { loadQuestions } from '../core/questions-file.js';
 import { currentVersion, loadRegistry } from '../core/sources.js';
 import { WORK_SETTING_UNITS, WorkSettingKeySchema, type Question, type SoftTarget, type TimingRow, type WorkSettingKey } from '../core/types.js';
-import { NH_PATHS, type Workspace } from '../core/workspace.js';
+import type { Workspace } from '../core/workspace.js';
+import { turnEvidence } from '../hooks/turns.js';
 import { currentChapterOf, findQuestion, mutateQuestions, shortText } from './common.js';
 import { formatSettingValue, loadWorkSettings, SETTING_NAMES } from './settings.js';
 
@@ -66,40 +67,6 @@ export interface AnswerOutcome {
   status: 'recorded' | 'deferred' | 'dismissed' | 'clarify' | 'error';
   message: string;
   decisionId?: string;
-}
-
-interface TurnRecord {
-  turnRef?: string;
-  at?: string;
-  sha256?: string;
-  text?: string;
-}
-
-/** UserPromptSubmit 훅 턴 기록(.nh/turns/turns.jsonl)에서 인용이 들어 있는 턴을 찾는다(없으면 빈 목록). */
-async function hookTurnEvidence(ws: Workspace, quotes: string[], since?: string): Promise<unknown[]> {
-  let raw: string;
-  try {
-    raw = await fs.readFile(ws.abs(NH_PATHS.turnsLog), 'utf8');
-  } catch {
-    return [];
-  }
-  const turns: TurnRecord[] = [];
-  for (const line of raw.split('\n')) {
-    if (!line.trim()) continue;
-    try {
-      turns.push(JSON.parse(line) as TurnRecord);
-    } catch {
-      // 깨진 줄은 증거로 쓰지 않는다.
-    }
-  }
-  const out: unknown[] = [];
-  for (const quote of quotes) {
-    const q = quote.normalize('NFC').trim();
-    if (!q) continue;
-    const hit = [...turns].reverse().find((t) => typeof t.text === 'string' && t.text.normalize('NFC').includes(q) && (!since || !t.at || t.at >= since));
-    if (hit) out.push({ channel: 'hook-turn', turnRef: hit.turnRef, at: hit.at, quote: q, sha256: hit.sha256 ?? sha256(hit.text!) });
-  }
-  return out;
 }
 
 interface TimingPick {
@@ -243,22 +210,16 @@ export async function answerQuestions(ws: Workspace, input: AnswerInput): Promis
       continue;
     }
 
-    const hookEvidence = await hookTurnEvidence(ws, [input.userQuote, ...(input.confirmQuote ? [input.confirmQuote] : [])], q.createdAt);
+    const userEvidence = await turnEvidence(ws, [input.userQuote, ...(input.confirmQuote ? [input.confirmQuote] : [])], q.createdAt);
     const interpretationHash = stableHash(it);
-    const approval: Approval = {
-      via: 'mcp-approval',
-      evidence: {
-        tool: input.tool ?? 'nh_answer',
-        approvalMode: 'prompt',
-        client: input.client ?? null,
-        userQuote: input.userQuote,
-        userQuoteSha256: sha256(input.userQuote.normalize('NFC')),
-        confirmText: input.confirmText,
-        ...(input.confirmQuote ? { confirmQuote: input.confirmQuote } : {}),
-        interpretationHash,
-        ...(hookEvidence.length > 0 ? { userEvidence: hookEvidence } : {}),
-      },
-    };
+    const approval: Approval = toolApproval(input.tool ?? 'nh_answer', userEvidence, {
+      client: input.client ?? null,
+      userQuote: input.userQuote,
+      userQuoteSha256: sha256(input.userQuote.normalize('NFC')),
+      confirmText: input.confirmText,
+      ...(input.confirmQuote ? { confirmQuote: input.confirmQuote } : {}),
+      interpretationHash,
+    });
     const prevDecision = q.status === 'answered' ? q.decisionId ?? undefined : undefined;
     const answer: NonNullable<Question['answer']> = { text: it.text, value: it };
     if (it.choice !== undefined) answer.choice = it.choice;

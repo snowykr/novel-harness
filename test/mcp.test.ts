@@ -115,6 +115,13 @@ describe('MCP 서버(plugin/bin/nh mcp, stdio)', () => {
     expect((sub.accepted as unknown[]).length).toBe(1);
     expect((sub.rejected as { index: number }[])[0]!.index).toBe(1);
     expect(sub.counts).toMatchObject({ candidate: 1 });
+
+    // 확정 승인: 훅 턴 기록과 대조된 발화가 있어야 hook-turn. 승인 창은 요청만 했을 뿐 관찰하지 못한다.
+    const id = (sub.accepted as { id: string }[])[0]!.id;
+    await dispatchHook('UserPromptSubmit', { cwd: dir, prompt: '그거 확정해줘', session_id: 's-1', turn_id: 'turn-confirm' });
+    const conf = jsonOf(await client.callTool({ name: 'nh_confirm', arguments: { ids: [id], userQuote: '확정해줘' } })) as { decision: { approval: { via: string; observation: string; requestedApprovalMode: string; evidence: { userEvidence: { turnRef: string }[] } } } };
+    expect(conf.decision.approval).toMatchObject({ via: 'hook-turn', observation: 'observed', requestedApprovalMode: 'prompt' });
+    expect(conf.decision.approval.evidence.userEvidence[0]!.turnRef).toBe('turn-confirm');
   });
 });
 
