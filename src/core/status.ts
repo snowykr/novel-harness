@@ -4,6 +4,26 @@ import { loadQuestions } from './questions-file.js';
 import { loadRegistry } from './sources.js';
 import type { CurrentIndex, SourceKind, WorkspaceConfig } from './types.js';
 import { readUnsaved, type UnsavedRecord, type Workspace } from './workspace.js';
+import { readTurns } from '../hooks/turns.js';
+
+/** 훅이 켜져 있으면 이번 턴의 작가 입력이 방금 기록돼 있어야 한다. 이보다 오래됐으면 꺼진 것으로 본다. */
+export const HOOK_STALE_MS = 30 * 60 * 1000;
+
+export const HOOKS_OFF_MESSAGE =
+  '작가 입력 기록이 꺼져 있는 것 같아요. ChatGPT 설정 › Hooks에서 Novel Harness 항목을 ‘신뢰’로 켜 주세요(플러그인을 업데이트하면 다시 켜야 해요). 꺼져 있으면 답변 근거와 턴마다의 자동 보존이 빠져요.';
+
+/** Codex에서 불린 쓰기 도구가 작가 입력 기록(훅)이 꺼진 것 같으면 작가에게 전할 안내 문장, 아니면 null. */
+export async function hooksOffNotice(ws: Workspace, now: Date = new Date()): Promise<string | null> {
+  const turns = await readTurns(ws);
+  const last = turns.at(-1)?.at;
+  return last === undefined || now.getTime() - Date.parse(last) > HOOK_STALE_MS ? HOOKS_OFF_MESSAGE : null;
+}
+
+export interface StatusOptions {
+  /** 훅이 있는 호스트(Codex MCP)에서 불렸으면 true: 방금 기록된 작가 입력이 없으면 훅이 꺼진 것으로 알린다. */
+  expectHooks?: boolean;
+  now?: Date;
+}
 
 export interface WorkspaceStatus {
   root: string;
@@ -22,18 +42,24 @@ export interface WorkspaceStatus {
   changedSinceScan: string[];
   externalChanges: ExternalChange[];
   unsaved: UnsavedRecord[];
+  /** 마지막으로 기록된 작가 입력 시각과, expectHooks일 때 훅이 꺼진 것 같은지. */
+  hooks: { lastTurnAt: string | null; likelyOff: boolean };
   /** 작가에게 보여 줄 한국어 요약 줄. */
   summary: string[];
 }
 
-export async function workspaceStatus(ws: Workspace): Promise<WorkspaceStatus> {
+export async function workspaceStatus(ws: Workspace, opts: StatusOptions = {}): Promise<WorkspaceStatus> {
   const reg = await loadRegistry(ws);
   const idx = await computeIndex(ws);
-  const [questions, externalChanges, unsaved] = await Promise.all([
+  const [questions, externalChanges, unsaved, turns] = await Promise.all([
     loadQuestions(ws),
     detectExternalChanges(ws),
     readUnsaved(ws),
+    readTurns(ws),
   ]);
+  const lastTurnAt = turns.length > 0 ? turns[turns.length - 1]!.at : null;
+  const now = (opts.now ?? new Date()).getTime();
+  const likelyOff = Boolean(opts.expectHooks) && (lastTurnAt === null || now - Date.parse(lastTurnAt) > HOOK_STALE_MS);
   const byKind: Record<SourceKind, number> = { 설정집: 0, 줄거리: 0, 원고: 0, 아이디어: 0, 기타: 0 };
   for (const d of reg.docs) byKind[d.kind] += 1;
   const chapters = [...new Set(reg.docs.filter((d) => d.kind === '원고' && d.chapterNo).map((d) => d.chapterNo!))].sort((a, b) => a - b);
@@ -60,6 +86,7 @@ export async function workspaceStatus(ws: Workspace): Promise<WorkspaceStatus> {
   if (ext) summary.push(ext);
   if (unreadable.length) summary.push(`열 수 없는 문서 ${unreadable.length}개`);
   if (unsaved.length) summary.push(`미보존 기록 ${unsaved.length}건: 이력에 남기지 못한 변경이 있어요.`);
+  if (likelyOff) summary.push(HOOKS_OFF_MESSAGE);
 
   return {
     root: ws.root,
@@ -75,6 +102,7 @@ export async function workspaceStatus(ws: Workspace): Promise<WorkspaceStatus> {
     changedSinceScan,
     externalChanges,
     unsaved,
+    hooks: { lastTurnAt, likelyOff },
     summary,
   };
 }

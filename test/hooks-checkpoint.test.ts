@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
 import path from 'node:path';
-import { initWorkspace, openWorkspace, NH_PATHS, type Workspace } from '../src/core/workspace.js';
+import { applyWithHistory, initWorkspace, openWorkspace, NH_PATHS, type Workspace } from '../src/core/workspace.js';
 import { scanSources } from '../src/core/sources.js';
 import { ingestObservations } from '../src/core/observe.js';
 import { confirmObservations } from '../src/core/ledger.js';
@@ -10,6 +10,7 @@ import { computeIndex } from '../src/core/index-build.js';
 import { SnapshotStore } from '../src/core/history/snapshot.js';
 import { checkpoint, checkpointAuthorFiles, listHistory, previewRestore, restoreOp, STATE_TITLE } from '../src/core/history/index.js';
 import { dispatchHook } from '../src/hooks/index.js';
+import { hooksOffNotice, workspaceStatus } from '../src/core/status.js';
 import { copyFixture, makeTmp, rmTmp } from './helpers.js';
 
 const dirs: string[] = [];
@@ -110,6 +111,48 @@ describe('Stop 훅 체크포인트', () => {
     expect(files).toEqual([setting]);
     const status = execFileSync('git', ['status', '--porcelain', '--', '설정집', '원고'], { cwd: ws.root, encoding: 'utf8' });
     expect(status.trim()).toBe('');
+  });
+
+  it('nh 작업과 되돌리기가 이미 기록한 문서 변경을 다음 Stop이 다시 잡지 않는다(작가 이력에 빈 체크포인트 없음)', async () => {
+    const ws = await workspace('local-git');
+    await dispatchHook('Stop', { cwd: ws.root });
+    const original = await fs.readFile(ws.abs(setting), 'utf8');
+    const op = await applyWithHistory(ws, { title: '반영 테스트', nhOp: 'reflect', paths: [setting] }, async () => {
+      await fs.writeFile(ws.abs(setting), `${original}\n- 반영된 줄\n`);
+    });
+    expect(op.preserved).toBe(true);
+    // 턴 기록(보존 상태)이 바뀌어 Stop이 실제로 커밋을 만드는 경우에도 제목이 작가 체크포인트가 되면 안 된다.
+    await dispatchHook('UserPromptSubmit', { cwd: ws.root, prompt: '반영해줘', turn_id: 't1', session_id: 's1' });
+    await dispatchHook('Stop', { cwd: ws.root });
+    let titles = (await listHistory(ws, 50)).map((e) => e.title);
+    expect(titles[0]).toBe('반영 테스트');
+
+    const plan = await previewRestore(ws, op.entry!.id);
+    const restored = await restoreOp(ws, op.entry!.id, Object.fromEntries(plan.files.map((f) => [f.path, f.currentSha])));
+    expect(restored.preserved).toBe(true);
+    await dispatchHook('UserPromptSubmit', { cwd: ws.root, prompt: '되돌려줘', turn_id: 't2', session_id: 's1' });
+    await dispatchHook('Stop', { cwd: ws.root });
+    titles = (await listHistory(ws, 50)).map((e) => e.title);
+    expect(titles[0]).toMatch(/^되돌리기: /);
+    expect(titles.some((t) => /작업 중 바뀐 파일 보존/.test(t))).toBe(false);
+  });
+});
+
+describe('훅이 꺼진 것 같을 때 알림', () => {
+  it('작가 입력 기록이 없거나 30분보다 오래됐으면 Codex 상태 요약에 안내하고, 방금 기록됐으면 말하지 않는다', async () => {
+    const ws = await workspace('local-plain');
+    const none = await workspaceStatus(ws, { expectHooks: true });
+    expect(none.hooks).toEqual({ lastTurnAt: null, likelyOff: true });
+    expect(none.summary.join('\n')).toContain('Hooks');
+    expect((await workspaceStatus(ws)).hooks.likelyOff).toBe(false);
+
+    await dispatchHook('UserPromptSubmit', { cwd: ws.root, prompt: '상태 보여줘', turn_id: 't1', session_id: 's1' });
+    const fresh = await workspaceStatus(ws, { expectHooks: true });
+    expect(fresh.hooks.likelyOff).toBe(false);
+    expect(await hooksOffNotice(ws)).toBeNull();
+    const later = new Date(Date.parse(fresh.hooks.lastTurnAt!) + 31 * 60 * 1000);
+    expect((await workspaceStatus(ws, { expectHooks: true, now: later })).hooks.likelyOff).toBe(true);
+    expect(await hooksOffNotice(ws, later)).toMatch(/신뢰/);
   });
 });
 

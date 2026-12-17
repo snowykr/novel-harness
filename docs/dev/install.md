@@ -19,7 +19,7 @@ node scripts/uninstall-local.mjs          # 플러그인과 마켓플레이스 �
   4. `codex plugin add novel-harness@novel-harness` — `$CODEX_HOME/plugins/cache/novel-harness/novel-harness/<버전>/`로 **복사**한다. 같은 버전이어도 다시 복사하므로, 코드를 고친 뒤에는 설치 스크립트를 다시 돌려야 앱에 반영된다.
   5. `codex plugin list --json`으로 installed·enabled 확인, 백업에 있던 줄이 모두 남아 있는지 확인(사라졌으면 경고 후 종료 코드 1).
 - 여러 번 실행해도 결과가 같다(확인: 임시 CODEX_HOME에 기존 설정 `model`, `[features]`, `[mcp_servers.other]`를 두고 두 번 설치 → 기존 줄 유지, `[marketplaces.novel-harness]`·`[plugins."novel-harness@novel-harness"]`만 추가 → 제거 후 원래 내용으로 돌아옴).
-- 설치 뒤: Codex 앱을 완전히 종료했다가 다시 열고, 입력창의 **Review hooks**(또는 설정 > Hooks)에서 novel-harness 훅을 신뢰해야 훅이 돈다. 플러그인을 업데이트해 훅 정의가 바뀌면 다시 신뢰해야 한다.
+- 설치 뒤: Codex 앱을 완전히 종료했다가 다시 열고, 입력창의 **Review hooks**(또는 설정 > Hooks)에서 novel-harness 훅을 신뢰해야 훅이 돈다. 신뢰는 훅 정의뿐 아니라 플러그인 내용 해시(`trusted_content_hash`)에 묶여 있어서, `hooks.json`이 그대로여도 다시 설치(업데이트)하면 4개 모두 "need review"로 돌아가 조용히 꺼진다(2026-12-17 앱에서 확인). 그래서 MCP `nh_status`는 마지막 작가 입력 기록이 없거나 30분보다 오래됐으면 요약에 "설정 › Hooks에서 신뢰" 안내를 넣고, `nh_answer`·`nh_confirm`·`nh_reflect`도 같은 안내를 덧붙인다(CLI `nh status`는 훅이 없으니 말하지 않는다).
 
 ## 2. 플러그인 구성(실제로 확인한 형식)
 

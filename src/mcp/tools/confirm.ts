@@ -3,6 +3,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { buildIndex } from '../../core/index-build.js';
 import { confirmObservations, toolApproval } from '../../core/ledger.js';
 import { loadObservations } from '../../core/observe.js';
+import { hooksOffNotice } from '../../core/status.js';
 import { turnEvidence } from '../../hooks/turns.js';
 import { guarded, okResult, workspaceArg, type ToolContext } from '../context.js';
 
@@ -46,7 +47,8 @@ export function register(server: McpServer, ctx: ToolContext): void {
       const idx = await buildIndex(ws);
       const verb = (op ?? 'confirm') === 'confirm' ? '확정' : '기각';
       const saved = res.history.preserved ? '' : ` (미보존: ${res.history.error ?? ''})`;
-      return okResult(`${ids.length}건 ${verb}했어요. 원고는 그대로예요.${saved}`, {
+      const hooksOff = await hooksOffNotice(ws);
+      return okResult(`${ids.length}건 ${verb}했어요. 원고는 그대로예요.${saved}${hooksOff ? ` ${hooksOff}` : ''}`, {
         decision: res.decision,
         history: res.history,
         counts: idx.counts,

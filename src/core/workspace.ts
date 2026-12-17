@@ -1,6 +1,7 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { NhError } from './errors.js';
+import { sha256 } from './hash.js';
 import { ensureDir, exists, readJson, readJsonOr, writeJson, atomicWrite } from './fsx.js';
 import {
   WorkspaceConfigSchema,
@@ -43,6 +44,8 @@ export const NH_PATHS = {
   judgments: '.nh/receipts/judgments.json',
   snapshots: '.nh/s',
   cache: '.nh/cache',
+  /** 마지막 체크포인트 때 작가 폴더 파일들의 sha256(Stop 훅이 바뀐 파일을 가르는 기준). */
+  checkpointCache: '.nh/cache/checkpoint.json',
   turns: '.nh/turns',
   turnsLog: '.nh/turns/turns.jsonl',
 } as const;
@@ -210,6 +213,28 @@ export async function readUnsaved(ws: Workspace): Promise<UnsavedRecord[]> {
   return readJsonOr<UnsavedRecord[]>(ws.abs(NH_PATHS.unsaved), []);
 }
 
+const isAuthorPath = (rel: string) => AUTHOR_DIRS.some((d) => rel === d || rel.startsWith(`${d}/`));
+
+/**
+ * nh 작업(반영·되돌리기 등)이 이력에 남긴 작가 파일을 체크포인트 기준값에도 반영한다.
+ * 이걸 안 하면 다음 Stop 훅이 이미 기록된 변경을 '작업 중 바뀐 파일'로 다시 잡아 빈 기록을 작가 이력에 남긴다.
+ * 기준값이 아직 없으면(첫 기록 전) 건드리지 않는다.
+ */
+export async function syncCheckpointCache(ws: Workspace, paths: readonly string[]): Promise<void> {
+  const authorPaths = paths.filter(isAuthorPath);
+  if (authorPaths.length === 0) return;
+  const cache = await readJsonOr<{ files: Record<string, string>; at?: string } | null>(ws.abs(NH_PATHS.checkpointCache), null);
+  if (!cache) return;
+  for (const rel of authorPaths) {
+    try {
+      cache.files[rel] = sha256(await fs.readFile(ws.abs(rel)));
+    } catch {
+      delete cache.files[rel];
+    }
+  }
+  await writeJson(ws.abs(NH_PATHS.checkpointCache), cache);
+}
+
 /**
  * 이력 저장소로 쓰기를 실행한다. 바뀐 보존 상태(`DURABLE_STATE_PATHS`)도 같은 기록에 함께 남긴다.
  * 보존에 실패하면 `.nh/unsaved.json`에 남겨 다음 세션에서 알린다. 보존에 성공하면 같은 경로의 이전 미보존 기록을 지운다.
@@ -222,6 +247,7 @@ export async function applyWithHistory(
   const op: HistoryOpRequest = { ...request, paths: [...new Set([...request.paths, ...DURABLE_STATE_PATHS])] };
   const store = createHistoryStore(ws);
   const result = await store.apply(op, write);
+  if (result.preserved) await syncCheckpointCache(ws, request.paths);
   const unsaved = await readUnsaved(ws);
   if (!result.preserved) {
     unsaved.push({ ts: new Date().toISOString(), title: op.title, paths: request.paths, error: result.error ?? '' });

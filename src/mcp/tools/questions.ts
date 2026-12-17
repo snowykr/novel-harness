@@ -9,6 +9,7 @@ import { expireQuestions } from '../../questions/raise.js';
 import { ackReflection, applyReflections, previewReflections } from '../../questions/reflect.js';
 import { formatSettingValue, recommendSettings, SETTING_NAMES, submitRecommendation } from '../../questions/settings.js';
 import { raiseTimingQuestions, timingTableLines } from '../../questions/timing.js';
+import { hooksOffNotice } from '../../core/status.js';
 import { guarded, okResult, workspaceArg, type ToolContext } from '../context.js';
 
 const questionRef = z.union([z.string().min(1), z.number().int().positive()]).describe('질문 id(Q-0003) 또는 질문 번호(7) / Question id or display number');
@@ -161,7 +162,9 @@ export function register(server: McpServer, ctx: ToolContext): void {
       const parts = [`${recorded}건 기록했어요.`];
       if (clarify.length > 0) parts.push(`${clarify.length}건은 다시 여쭤봐야 해요.`);
       if (recorded > 0) parts.push('문서에 적으려면 반영 미리보기를 보여 드릴게요. 원고는 바꾸지 않아요.');
-      return okResult(parts.join(' '), { outcomes });
+      const hooksOff = await hooksOffNotice(ws);
+      if (hooksOff) parts.push(hooksOff);
+      return okResult(parts.join(' '), { outcomes, ...(hooksOff ? { hooksLikelyOff: true } : {}) });
     }),
   );
 
@@ -336,6 +339,8 @@ export function register(server: McpServer, ctx: ToolContext): void {
       const other = res.outcomes.filter((o) => o.status !== 'reflected' && o.status !== 'pending');
       if (other.length > 0) parts.push(other.map((o) => o.message).join(' '));
       if (res.history && !res.history.preserved) parts.push(`(미보존: ${res.history.error ?? ''})`);
+      const hooksOff = await hooksOffNotice(ws);
+      if (hooksOff) parts.push(hooksOff);
       return okResult(parts.join(' ') || '반영할 것이 없었어요.', res);
     }),
   );

@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { NhError } from '../errors.js';
 import { sha256 } from '../hash.js';
-import { AUTHOR_DIRS, NH_PATHS, applyWithHistory, createHistoryStore, readUnsaved, type Workspace } from '../workspace.js';
+import { AUTHOR_DIRS, NH_PATHS, applyWithHistory, createHistoryStore, readUnsaved, syncCheckpointCache, type Workspace } from '../workspace.js';
 import { STATE_OP, type HistoryApplyResult, type HistoryEntry, type RestoreFilePlan, type RestoreLabel, type RestorePreview } from './store.js';
 import { readJsonOr, withLock, writeJson } from '../fsx.js';
 
@@ -161,7 +161,8 @@ export async function restoreOp(
     ? { title: `되돌리기: ${preview.title} — ${docNames(paths)} 문서만`, trailers: { 'Nh-Restore-Paths': paths.join(', ') } }
     : {};
   const result = await createHistoryStore(ws).restore(opId, expected, new Set(paths), label);
-  if (!result.preserved) {
+  if (result.preserved) await syncCheckpointCache(ws, paths);
+  else {
     const unsaved = await readUnsaved(ws);
     unsaved.push({ ts: new Date().toISOString(), title: label.title ?? `되돌리기: ${preview.title}`, paths, error: result.error ?? '' });
     await writeJson(ws.abs(NH_PATHS.unsaved), unsaved);
@@ -191,7 +192,7 @@ export async function checkpointStateUnlocked(ws: Workspace): Promise<HistoryApp
 // ───────────────────────── 작가 폴더 체크포인트 ─────────────────────────
 
 /** 마지막 체크포인트 때 작가 폴더 파일들의 sha256(`.nh/cache/`, gitignore 대상). */
-export const CHECKPOINT_STATE = `${NH_PATHS.cache}/checkpoint.json`;
+export const CHECKPOINT_STATE = NH_PATHS.checkpointCache;
 
 interface CheckpointState {
   files: Record<string, string>;
