@@ -11,7 +11,7 @@ import { sha256, stableHash } from '../core/hash.js';
 import { recordDecision, type Approval } from '../core/ledger.js';
 import { loadQuestions } from '../core/questions-file.js';
 import { currentVersion, loadRegistry } from '../core/sources.js';
-import { WORK_SETTING_UNITS, WorkSettingKeySchema, type Question, type SoftTarget } from '../core/types.js';
+import { WORK_SETTING_UNITS, WorkSettingKeySchema, type Question, type SoftTarget, type TimingRow, type WorkSettingKey } from '../core/types.js';
 import { NH_PATHS, type Workspace } from '../core/workspace.js';
 import { currentChapterOf, findQuestion, mutateQuestions, shortText } from './common.js';
 import { formatSettingValue, loadWorkSettings, SETTING_NAMES } from './settings.js';
@@ -28,6 +28,15 @@ export const InterpretationSchema = z.object({
   plan: z.enum(['window', 'unknown', 'bait']).optional().describe('복선: window(화 범위) | unknown(아직 모름) | bait(미끼)'),
   useRecommendation: z.boolean().optional().describe('추천대로 / Accept the recommendation'),
   keepCurrent: z.boolean().optional().describe('작품 기준값 재확인에서 지금 값 유지 / Keep current confirmed value'),
+  settings: z
+    .array(z.object({
+      key: WorkSettingKeySchema,
+      value: z.number().optional().describe('작가가 고친 값 / Edited value'),
+      keepCurrent: z.boolean().optional().describe('지금 확인값 유지 / Keep current confirmed value'),
+      useRecommendation: z.boolean().optional().describe('이 줄은 추천대로 / Accept this row'),
+    }))
+    .optional()
+    .describe("'진행 기준' 표에서 줄별 답. useRecommendation=true와 함께 주면 나머지 줄은 추천대로 / Per-row answers for the bundled work-settings question"),
   resurfaceAt: z.number().int().positive().optional().describe('나중에: 다시 물을 화 / Resurface chapter for defer'),
   label: z.string().optional().describe('반영 문장 앞머리(예: 별칭, 호칭) / Reflection label override'),
   reflect: z.object({ doc: z.string().min(1), section: z.string().optional() }).optional().describe('반영할 문서·제목(선택) / Reflection target override'),
@@ -93,6 +102,40 @@ async function hookTurnEvidence(ws: Workspace, quotes: string[], since?: string)
   return out;
 }
 
+interface TimingPick {
+  row: TimingRow;
+  value: number;
+}
+
+/**
+ * '진행 기준' 표 답 해석: 줄별 값(settings) > 지금 값 유지 > 추천대로(전체 또는 줄별). 정하지 않은 줄은 표에 남는다.
+ * 값이 잘못됐거나 표에 없는 기준을 말했으면 아무것도 기록하지 않고 되묻는다.
+ */
+export function resolveTimingRows(q: Question, it: Interpretation): { picks: TimingPick[] } | { clarify: string } {
+  const rows = (q.settingRows ?? []).filter((r) => !r.decided);
+  if (rows.length === 0) return { clarify: '이미 모두 정한 진행 기준이에요.' };
+  const unknown = (it.settings ?? []).filter((o) => !rows.some((r) => r.key === o.key));
+  if (unknown.length > 0) return { clarify: `${unknown.map((o) => `'${SETTING_NAMES[o.key]}'`).join(', ')}은(는) 이번 표에 없어요. 표의 기준 중에서 골라 주세요.` };
+  const acceptAll = it.useRecommendation === true || it.choice === 1;
+  const picks: TimingPick[] = [];
+  for (const row of rows) {
+    const o = it.settings?.find((x) => x.key === row.key);
+    let value: number | undefined;
+    if (o?.value !== undefined) value = o.value;
+    else if ((o?.keepCurrent || (!o && it.keepCurrent)) && row.confirmedValue !== undefined) value = row.confirmedValue;
+    else if (rows.length === 1 && !o && it.value !== undefined) value = it.value;
+    else if (o || acceptAll) value = row.recommendation.value;
+    if (value === undefined) continue;
+    const unit = WORK_SETTING_UNITS[row.key];
+    if (((unit === '화' || unit === '회') && (!Number.isInteger(value) || value < 1)) || !(value > 0)) {
+      return { clarify: `${SETTING_NAMES[row.key]} 값이 올바르지 않아요(${value}). 다시 여쭤볼게요.` };
+    }
+    picks.push({ row, value });
+  }
+  if (picks.length === 0) return { clarify: '어느 기준을 어떻게 할지 여쭤볼게요. 추천대로 모두 쓸지, 바꿀 줄과 값을 알려 주세요.' };
+  return { picks };
+}
+
 /** 해석이 질문과 맞는지 확인. 되물어야 하면 한국어 문장, 괜찮으면 null. */
 function clarifyNeeded(q: Question, it: Interpretation): string | null {
   const no = q.displayNo !== undefined ? `질문 ${q.displayNo}번` : '이 질문';
@@ -102,8 +145,8 @@ function clarifyNeeded(q: Question, it: Interpretation): string | null {
       : `${no}은 선택지가 ${q.options.length}개예요(${q.options.join(' / ')}). 이 질문만 다시 여쭤볼게요.`;
   }
   if (q.kind === 'timing') {
-    const hasValue = it.value !== undefined || (it.useRecommendation && q.recommendation?.value !== undefined) || it.keepCurrent;
-    if (!hasValue) return `${no}은 값이 필요해요. 추천대로 할지, 몇으로 할지 여쭤볼게요.`;
+    const r = resolveTimingRows(q, it);
+    if ('clarify' in r) return `${no}: ${r.clarify}`;
   }
   if (q.kind === 'payoff-plan') {
     const ok = it.window || it.plan === 'unknown' || it.plan === 'bait' || (it.useRecommendation && q.recommendation?.window);
@@ -188,7 +231,6 @@ export async function answerQuestions(ws: Workspace, input: AnswerInput): Promis
 
     // 결정 근거 문서: 질문 근거 문서(또는 추천 근거)의 지금 판본. 사라졌으면 기록하지 않는다.
     const docs = new Set<string>([...q.evidence.map((l) => l.doc), ...('locator' in q.target ? [q.target.locator.doc] : [])]);
-    if (q.kind === 'timing') for (const b of q.recommendation?.basis ?? []) docs.add(b.doc);
     const docVersions: Record<string, string> = {};
     const missing: string[] = [];
     for (const d of docs) {
@@ -223,37 +265,66 @@ export async function answerQuestions(ws: Workspace, input: AnswerInput): Promis
 
     try {
       if (q.kind === 'timing') {
-        const key = WorkSettingKeySchema.parse(q.recommendation?.item);
-        const confirmed = settings[key]?.status === 'confirmed' ? settings[key]?.value : undefined;
-        const value = it.keepCurrent && confirmed !== undefined ? confirmed : it.value ?? q.recommendation?.value;
-        const unit = WORK_SETTING_UNITS[key];
-        if (value === undefined || ((unit === '화' || unit === '회') && (!Number.isInteger(value) || value < 1)) || !(value > 0)) {
-          outcomes.push({ ...base, status: 'clarify', message: `${SETTING_NAMES[key]} 값이 올바르지 않아요(${value ?? '없음'}). 다시 여쭤볼게요.` });
+        const r = resolveTimingRows(q, it);
+        if ('clarify' in r) {
+          outcomes.push({ ...base, status: 'clarify', message: r.clarify });
           continue;
         }
-        const recStatus = q.recommendation?.value === value ? 'confirmed' : 'edited';
-        const res = await recordDecision(ws, {
-          op: 'setting',
-          targets: [key],
-          payload: {
-            questionId: q.id,
-            key,
-            value,
-            unit,
-            ...(q.recommendation ? { recommendation: { ...q.recommendation, status: recStatus } } : {}),
-            interpretation: it,
-            ...(prevDecision ? { replaces: prevDecision } : {}),
-          },
-          docVersions,
-          approval,
-          title: `작품 기준값 확인: ${SETTING_NAMES[key]} ${formatSettingValue(value, unit)}`,
-        });
+        // 기준값마다 근거 문서의 지금 판본. 하나라도 읽을 수 없으면 아무것도 기록하지 않는다.
+        const versions: Record<string, string>[] = [];
+        const gone: string[] = [];
+        for (const p of r.picks) {
+          const v: Record<string, string> = {};
+          for (const d of new Set(p.row.recommendation.basis.map((b) => b.doc))) {
+            const cur = await currentVersion(ws, d, reg);
+            if (cur === null) gone.push(d);
+            else v[d] = cur;
+          }
+          versions.push(v);
+        }
+        if (gone.length > 0) {
+          outcomes.push({ ...base, status: 'error', message: `근거 문서를 읽을 수 없어 기록하지 않았어요: ${[...new Set(gone)].join(', ')}` });
+          continue;
+        }
+        const decided: { key: WorkSettingKey; value: number; decisionId: string }[] = [];
+        for (const [i, p] of r.picks.entries()) {
+          const key = p.row.key;
+          const unit = WORK_SETTING_UNITS[key];
+          const recStatus = p.row.recommendation.value === p.value ? 'confirmed' : 'edited';
+          const res = await recordDecision(ws, {
+            op: 'setting',
+            targets: [key],
+            payload: {
+              questionId: q.id,
+              key,
+              value: p.value,
+              unit,
+              recommendation: { ...p.row.recommendation, status: recStatus },
+              ...(p.row.confirmedValue !== undefined ? { previousValue: p.row.confirmedValue } : {}),
+              interpretation: it,
+            },
+            docVersions: versions[i]!,
+            approval,
+            title: `작품 기준값 확인: ${SETTING_NAMES[key]} ${formatSettingValue(p.value, unit)}`,
+          });
+          decided.push({ key, value: p.value, decisionId: res.decision.id });
+        }
+        const remaining = (q.settingRows ?? []).filter((row) => !row.decided && !decided.some((d) => d.key === row.key)).length;
         updates.push((qs) => {
           const t = qs.find((x) => x.id === q.id)!;
-          applyAnswered(t, { ...answer, value: { ...it, value } }, res.decision.id, now);
-          if (t.recommendation) t.recommendation = { ...t.recommendation, status: recStatus };
+          t.settingRows = (t.settingRows ?? []).map((row) => {
+            const d = decided.find((x) => x.key === row.key);
+            return d ? { ...row, decided: { value: d.value, decisionId: d.decisionId } } : row;
+          });
+          if (remaining === 0) applyAnswered(t, answer, decided.at(-1)!.decisionId, now);
         });
-        outcomes.push({ ...base, status: 'recorded', decisionId: res.decision.id, message: `${SETTING_NAMES[key]}: ${formatSettingValue(value, unit)}로 기록했어요.` });
+        const list = decided.map((d) => `${SETTING_NAMES[d.key]} ${formatSettingValue(d.value, WORK_SETTING_UNITS[d.key])}`).join(' · ');
+        outcomes.push({
+          ...base,
+          status: 'recorded',
+          decisionId: decided.at(-1)!.decisionId,
+          message: `진행 기준 ${decided.length}가지를 기록했어요: ${list}.${remaining > 0 ? ` 아직 정하지 않은 ${remaining}가지는 표에 남겨 둘게요.` : ''}`,
+        });
         continue;
       }
 

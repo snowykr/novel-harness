@@ -506,13 +506,16 @@ export async function recommendSettings(ws: Workspace): Promise<RecommendSetting
           attached += 1;
         }
       }
-      if (q.kind === 'timing' && q.recommendation?.item) {
-        const key = WorkSettingKeySchema.safeParse(q.recommendation.item);
-        const r = key.success ? drafts.drafts[key.data] : undefined;
-        if (r && q.recommendation.status === 'draft' && stableHash(r) !== stableHash(q.recommendation)) {
-          q.recommendation = r;
-          attached += 1;
-        }
+      if (q.kind === 'timing' && q.settingRows) {
+        // '진행 기준' 표의 아직 정하지 않은 줄은 새 초안으로 바꾼다.
+        let changed = false;
+        q.settingRows = q.settingRows.map((row) => {
+          const r = drafts.drafts[row.key];
+          if (row.decided || !r || stableHash(r) === stableHash(row.recommendation)) return row;
+          changed = true;
+          return { ...row, recommendation: r };
+        });
+        if (changed) attached += 1;
       }
     }
     if (attached > 0) await saveQuestions(ws, file);
@@ -605,9 +608,15 @@ export async function submitRecommendation(ws: Workspace, input: SubmitRecommend
     const attachedTo: string[] = [];
     for (const q of file.questions) {
       if (q.status !== 'open' && q.status !== 'deferred') continue;
+      if (settingKey.success && q.kind === 'timing' && q.settingRows) {
+        const i = q.settingRows.findIndex((row) => row.key === settingKey.data && !row.decided);
+        if (i === -1) continue;
+        q.settingRows[i] = { ...q.settingRows[i]!, recommendation: r };
+        attachedTo.push(q.id);
+        continue;
+      }
       if (q.recommendation && q.recommendation.status !== 'draft') continue;
       const hit =
-        (settingKey.success && q.kind === 'timing' && q.recommendation?.item === input.item) ||
         (input.item === 'payoffWindow' && q.kind === 'payoff-plan' && 'entity' in q.target && q.target.entity === input.target) ||
         (input.item === 'resurfaceAt' && q.id === input.target);
       if (!hit) continue;

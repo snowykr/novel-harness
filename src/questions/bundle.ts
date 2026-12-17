@@ -18,6 +18,7 @@ import {
 } from './common.js';
 import { expireQuestions } from './raise.js';
 import { formatSettingValue } from './settings.js';
+import { timingTableLines } from './timing.js';
 
 /** UX 상수: 한 턴 최대 묶음 수, 묶음당 최대 질문 수(G1). */
 export const MAX_BUNDLES_PER_TURN = 3;
@@ -477,6 +478,7 @@ export function renderBundles(bundles: PlannedBundle[], inbox: number): { text: 
       if (ev) lines.push(`   ${ev}`);
       const rt = recText(q);
       if (rt) lines.push(`   ${rt}`);
+      for (const t of timingTableLines(q)) lines.push(`   ${t}`);
       lines.push(`   ${optionsLine(q)}`);
     } else {
       lines.push(`${no}. ${b.reason}`);
@@ -492,6 +494,7 @@ export function renderBundles(bundles: PlannedBundle[], inbox: number): { text: 
         }
         const rt = recText(q);
         if (rt) lines.push(`        ${rt}`);
+        for (const t of timingTableLines(q)) lines.push(`        ${t}`);
         lines.push(`        ${optionsLine(q)}`);
       });
     }
@@ -499,7 +502,9 @@ export function renderBundles(bundles: PlannedBundle[], inbox: number): { text: 
   lines.push('');
   const firstNo = Object.keys(numbers)[0] ?? '1';
   const hasPayoff = bundles.some((b) => b.questions.some((q) => q.kind === 'payoff-plan' || q.kind === 'stale-thread'));
+  const timingNo = Object.entries(numbers).find(([, id]) => bundles.some((b) => b.questions.some((q) => q.id === id && q.settingRows?.length)))?.[0];
   lines.push(`번호와 함께 답하면 돼요. 예: "${firstNo}번 ①, 나머지는 나중에" 선택지에 없는 답은 말로 써 주셔도 괜찮아요.${hasPayoff ? ' (기한은 안 정해도 괜찮아요)' : ''}`);
+  if (timingNo) lines.push(`진행 기준은 "추천대로 좋아"라고 하면 표대로 한 번에 정하고, "${timingNo}번 방치 알림만 8화로"처럼 바꿀 줄만 말해도 돼요.`);
   return { text: lines.join('\n'), numbers };
 }
 

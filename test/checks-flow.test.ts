@@ -11,6 +11,7 @@ import { buildContext } from '../src/checks/context.js';
 import { runChecks } from '../src/checks/engine.js';
 import { submitJudgment } from '../src/checks/judgments.js';
 import { answerQuestions } from '../src/questions/answer.js';
+import { nextBundles } from '../src/questions/bundle.js';
 import { buildViewModel, relativeTimeline, renderDashboard, renderVisualizeFragment, timelineMermaid } from '../src/render/index.js';
 import { copyFixture, rmTmp } from './helpers.js';
 
@@ -101,6 +102,19 @@ describe('검수 흐름', () => {
     expect(mm.caption).toContain('회상');
     expect(renderDashboard(vm)).toMatch(/class="nh-event [^"]*flashback[^"]*" data-event="E5-hajun"/);
     expect(renderVisualizeFragment(vm, 'timeline')).toContain('(회상) 하준이 리안의 검 자세를 고쳐 줌');
+  });
+
+  it('첫 검수의 작품 기준값은 ‘진행 기준’ 질문 하나(추천 표)로, 실제 문제 질문보다 뒤에 둔다', async () => {
+    const ws = await setup({ confirm: false });
+    await runChecks(ws, { scope: { mode: 'whole' } });
+    const qs = (await loadQuestions(ws)).questions;
+    const timing = qs.filter((q) => q.kind === 'timing');
+    expect(timing).toHaveLength(1);
+    expect(timing[0]!.settingRows!.length).toBeGreaterThan(3);
+    expect(qs.length).toBeGreaterThan(1);
+    const next = await nextBundles(ws, {});
+    expect(next.bundles.length).toBeLessThanOrEqual(3);
+    expect(next.bundles[0]!.questions.some((q) => q.kind === 'timing')).toBe(false);
   });
 
   it('미확정 관찰만 있으면 오류 대신 의심', async () => {

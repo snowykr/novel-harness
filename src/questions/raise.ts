@@ -6,7 +6,7 @@
 import { NhError } from '../core/errors.js';
 import { makeLocator, verifyQuote } from '../core/locator.js';
 import { loadRegistry, readSource, type LoadedSource } from '../core/sources.js';
-import type { Locator, Question, QuestionKind, QuestionTarget, Recommendation, SourceRegistry } from '../core/types.js';
+import type { Locator, Question, QuestionKind, QuestionTarget, Recommendation, SourceRegistry, TimingRow } from '../core/types.js';
 import type { Workspace } from '../core/workspace.js';
 import { currentChapterOf, mutateQuestions, nextDisplayNo, nextQuestionId } from './common.js';
 import { loadWorkSettings } from './settings.js';
@@ -21,6 +21,8 @@ export interface QuestionDraft {
   raisedBy: string;
   evidence?: Locator[];
   recommendation?: Recommendation;
+  /** 묶은 '진행 기준' 질문(kind timing)의 기준값 표. */
+  settingRows?: TimingRow[];
   answerForm?: 'choice' | 'free-text';
   priority?: Question['priority'];
   /** 선행 질문의 id 또는 dedupKey(`questionDedupKey`로 계산). */
@@ -38,23 +40,25 @@ export interface RaiseResult {
   resurfaced: Question[];
 }
 
-function targetKey(t: QuestionTarget, rec?: Recommendation): string {
+function targetKey(t: QuestionTarget, rec?: Recommendation, rows?: TimingRow[]): string {
   if ('entity' in t) return `entity:${t.entity}`;
   if ('locator' in t) return `loc:${t.locator.doc}:${t.locator.normSha}`;
-  return `work:${rec?.item ?? ''}`;
+  return `work:${rows ? '진행 기준' : rec?.item ?? ''}`;
 }
 
-/** dedupKey = kind + target(엔티티 id, 또는 doc + 인용 sha256, 또는 작품 기준값 키). */
-export function questionDedupKey(d: { kind: QuestionKind; target: QuestionTarget; recommendation?: Recommendation | undefined }): string {
-  return `${d.kind}|${targetKey(d.target, d.recommendation)}`;
+/** dedupKey = kind + target(엔티티 id, 또는 doc + 인용 sha256, 또는 작품 기준값 키·'진행 기준' 묶음). */
+export function questionDedupKey(d: { kind: QuestionKind; target: QuestionTarget; recommendation?: Recommendation | undefined; settingRows?: TimingRow[] | undefined }): string {
+  return `${d.kind}|${targetKey(d.target, d.recommendation, d.settingRows)}`;
 }
 
 /** 근거 sha256 집합. 작품 기준값 질문은 추천 근거 해시(basisHash)도 넣어 근거 변경을 감지한다. */
-export function evidenceSetOf(d: { target: QuestionTarget; evidence?: Locator[] | undefined; recommendation?: Recommendation | undefined }): string[] {
+export function evidenceSetOf(d: { target: QuestionTarget; evidence?: Locator[] | undefined; recommendation?: Recommendation | undefined; settingRows?: TimingRow[] | undefined }): string[] {
   const s = new Set<string>();
   if ('locator' in d.target) s.add(d.target.locator.normSha);
   for (const l of d.evidence ?? []) s.add(l.normSha);
   if ('work' in d.target && d.recommendation?.basisHash) s.add(`basis:${d.recommendation.basisHash}`);
+  // '진행 기준' 묶음: 기준값마다 추천 근거가 바뀌면(재확인) 새 질문이 된다.
+  for (const r of d.settingRows ?? []) if (!r.decided) s.add(`basis:${r.key}:${r.recommendation.basisHash ?? ''}`);
   return [...s].sort();
 }
 
@@ -137,6 +141,7 @@ export async function raiseQuestions(ws: Workspace, drafts: QuestionDraft[]): Pr
         raisedByAll: [d.raisedBy],
       };
       if (d.recommendation) q.recommendation = d.recommendation;
+      if (d.settingRows) q.settingRows = d.settingRows;
       if (d.priority) q.priority = d.priority;
       const deps = resolveDeps(d.dependsOn);
       if (deps) q.dependsOn = deps;
@@ -152,6 +157,11 @@ export async function raiseQuestions(ws: Workspace, drafts: QuestionDraft[]): Pr
       if (pr) q.priority = pr;
       // 확인 전 추천은 새 추천으로 바꾼다(재추천). 확인된 추천은 그대로 둔다.
       if (d.recommendation && (!q.recommendation || q.recommendation.status === 'draft')) q.recommendation = d.recommendation;
+      // '진행 기준' 표: 정한 줄은 두고, 아직 안 정한 줄은 새 추천으로 바꾼다.
+      if (d.settingRows) {
+        const decided = (q.settingRows ?? []).filter((r) => r.decided);
+        q.settingRows = [...decided, ...d.settingRows.filter((r) => !decided.some((x) => x.key === r.key))];
+      }
       const deps = resolveDeps(d.dependsOn);
       if (deps) q.dependsOn = [...new Set([...(q.dependsOn ?? []), ...deps])];
     };

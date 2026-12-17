@@ -520,6 +520,25 @@ export const RecommendationSchema = z.object({
 });
 export type Recommendation = z.infer<typeof RecommendationSchema>;
 
+/** 작품 기준값 키(question-loop §1.1). */
+export const WORK_SETTING_KEYS = [
+  'staleGap', 'resurfaceGap', 'deferCap', 'softTargetMargin', 'tensionWindow',
+  'lengthBand', 'expositionChars', 'unregisteredMentions', 'approxWidening',
+] as const;
+export const WorkSettingKeySchema = z.enum(WORK_SETTING_KEYS);
+export type WorkSettingKey = z.infer<typeof WorkSettingKeySchema>;
+
+/** 묶은 '진행 기준' 질문(kind timing)의 기준값 한 줄: 추천, 재확인이면 지금 확인값, 답했으면 기록한 값. */
+export const TimingRowSchema = z.object({
+  key: WorkSettingKeySchema,
+  recommendation: RecommendationSchema,
+  /** 이미 확인된 값(근거가 바뀌어 다시 묻는 경우). */
+  confirmedValue: z.number().optional(),
+  /** 작가가 정한 값과 그 setting 결정. 모든 줄이 정해지면 질문이 답함이 된다. */
+  decided: z.object({ value: z.number(), decisionId: z.string() }).optional(),
+});
+export type TimingRow = z.infer<typeof TimingRowSchema>;
+
 export const ReflectedToSchema = z.object({
   doc: DocIdSchema,
   quote: z.string(),
@@ -540,6 +559,8 @@ export const QuestionSchema = z.object({
   reflectedTo: z.array(ReflectedToSchema).default([]),
   decisionId: z.string().nullable().optional(),
   recommendation: RecommendationSchema.optional(),
+  /** 묶은 '진행 기준' 질문(kind timing)의 기준값 표. */
+  settingRows: z.array(TimingRowSchema).optional(),
   // core 내부 보조 필드(계약 밖, question-loop §2)
   evidence: z.array(LocatorSchema).default([]),
   displayNo: z.number().int().positive().optional(),
@@ -605,12 +626,6 @@ export type QuestionsFile = z.infer<typeof QuestionsFileSchema>;
 
 // ───────────────────────── 작품 기준값(WorkSettings) ─────────────────────────
 
-export const WORK_SETTING_KEYS = [
-  'staleGap', 'resurfaceGap', 'deferCap', 'softTargetMargin', 'tensionWindow',
-  'lengthBand', 'expositionChars', 'unregisteredMentions', 'approxWidening',
-] as const;
-export const WorkSettingKeySchema = z.enum(WORK_SETTING_KEYS);
-export type WorkSettingKey = z.infer<typeof WorkSettingKeySchema>;
 
 /** 기준값 키별 단위(question-loop §1.1). 추천 검증의 unit 대조에 쓴다. */
 export const WORK_SETTING_UNITS: Record<WorkSettingKey, NonNullable<Recommendation['unit']>> = {

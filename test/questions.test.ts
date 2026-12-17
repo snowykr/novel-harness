@@ -481,44 +481,78 @@ describe('시점 추천과 작품 기준값', () => {
     expect(unit.errors.join(' ')).toMatch(/단위/);
   });
 
-  it('T15: timing 묶음 답(1건 고침, 2건 추천대로) → 결정 3건, 진행 기준.md에 3줄, 원고 불변', async () => {
+  it('T15: 첫 검수의 기준값 질문은 \'진행 기준\' 하나(추천 표) → 1줄 고침 + 나머지 추천대로 = 기준값마다 결정, 진행 기준.md 1줄, 원고 불변', async () => {
     const before = await manuscriptHashes();
     const rec = await recommendSettings(ws);
-    await raiseTimingQuestions(ws, rec);
-    const next = await nextBundles(ws, { criterion: 'same-setting', reason: '첫 검수 뒤 기준값을 한 번에 확인해요.' });
-    expect(next.bundles[0]!.criterion).toBe('same-setting');
+    const drafts = rec.settings.filter((s) => s.status === 'draft' && s.recommendation?.value !== undefined);
+    expect(drafts.length).toBeGreaterThan(3);
+    const raised = await raiseTimingQuestions(ws, rec);
+    expect(raised.raised).toHaveLength(1);
+    const tq = raised.raised[0]!;
+    expect(tq.kind).toBe('timing');
+    expect(tq.settingRows!.map((r) => r.key)).toEqual(drafts.map((s) => s.key));
+    expect(tq.question).toContain(`진행 기준 ${drafts.length}가지`);
+    // 다시 돌려도 같은 질문 하나(근거만 합침)
+    expect((await raiseTimingQuestions(ws, await recommendSettings(ws))).raised).toHaveLength(0);
+    expect((await loadQuestions(ws)).questions.filter((q) => q.kind === 'timing')).toHaveLength(1);
+
+    const next = await nextBundles(ws, {});
+    expect(next.bundles).toHaveLength(1);
     expect(next.text).toMatch(/확인되기 전에는 참고·질문에만/);
-    const file = await loadQuestions(ws);
-    const byItem = (k: string) => file.questions.find((q) => q.recommendation?.item === k)!;
-    const out = await answerQuestions(ws, {
-      userQuote: '방치 알림은 8화, 나머지 추천대로',
-      confirmText: CONFIRM,
-      entries: [
-        { questionId: byItem('staleGap').id, interpretation: { action: 'answer', text: '방치 알림 8화', value: 8 } },
-        { questionId: byItem('resurfaceGap').id, interpretation: { action: 'answer', text: '추천대로', useRecommendation: true, choice: 1 } },
-        { questionId: byItem('softTargetMargin').id, interpretation: { action: 'answer', text: '추천대로', useRecommendation: true, choice: 1 } },
-      ],
+    expect(next.text).toMatch(/\| 기준 \| AI 추천 \| 이유 \|/);
+    expect(next.text).toMatch(/\| 방치 알림 \| 3화 \|/);
+    expect(next.text).toContain('추천대로 좋아');
+
+    // 값이 틀리면 아무것도 기록하지 않고 되묻는다
+    const bad = await answerQuestions(ws, {
+      userQuote: '방치 알림 0화', confirmText: CONFIRM,
+      entries: [{ questionId: tq.id, interpretation: { action: 'answer', text: '방치 알림 0화', settings: [{ key: 'staleGap', value: 0 }] } }],
     });
-    expect(out.every((o) => o.status === 'recorded')).toBe(true);
+    expect(bad[0]!.status).toBe('clarify');
+    expect((await readDecisions(ws)).filter((d) => d.op === 'setting')).toHaveLength(0);
+
+    // 줄 하나만: 나머지는 표에 남는다
+    const one = await answerQuestions(ws, {
+      userQuote: '방치 알림은 8화', confirmText: CONFIRM,
+      entries: [{ questionId: tq.id, interpretation: { action: 'answer', text: '방치 알림 8화', settings: [{ key: 'staleGap', value: 8 }] } }],
+    });
+    expect(one[0]!.status).toBe('recorded');
+    expect(one[0]!.message).toMatch(/아직 정하지 않은 \d+가지는 표에/);
+    let saved = (await loadQuestions(ws)).questions.find((q) => q.id === tq.id)!;
+    expect(saved.status).toBe('open');
+    expect(saved.settingRows!.find((r) => r.key === 'staleGap')!.decided!.value).toBe(8);
+    expect((await nextBundles(ws, {})).text).not.toMatch(/\| 방치 알림 \|/);
+
+    // "추천대로 좋아": 남은 줄 전부
+    const rest = await answerQuestions(ws, {
+      userQuote: '나머지는 추천대로 좋아', confirmText: CONFIRM,
+      entries: [{ questionId: tq.id, interpretation: { action: 'answer', text: '나머지 추천대로', useRecommendation: true, choice: 1 } }],
+    });
+    expect(rest[0]!.status).toBe('recorded');
+    saved = (await loadQuestions(ws)).questions.find((q) => q.id === tq.id)!;
+    expect(saved.status).toBe('answered');
     const settingDecisions = (await readDecisions(ws)).filter((d) => d.op === 'setting');
-    expect(settingDecisions).toHaveLength(3);
+    expect(settingDecisions).toHaveLength(drafts.length);
+    expect(new Set(settingDecisions.map((d) => d.targets[0])).size).toBe(drafts.length);
     const staleD = settingDecisions.find((d) => d.targets[0] === 'staleGap')!;
     expect(staleD.payload).toMatchObject({ value: 8, recommendation: { value: 3, status: 'edited' } });
-    expect(settingDecisions.filter((d) => (d.payload?.recommendation as { status: string }).status === 'confirmed')).toHaveLength(2);
+    expect(settingDecisions.filter((d) => (d.payload?.recommendation as { status: string }).status === 'confirmed')).toHaveLength(drafts.length - 1);
     const settings = await loadWorkSettings(ws);
     expect(settings.staleGap).toMatchObject({ status: 'confirmed', value: 8 });
-    expect(settings.tensionWindow?.status).toBe('draft');
+    for (const s of drafts) expect(settings[s.key]?.status).toBe('confirmed');
+    // 모두 정했으니 다시 추천해도 질문 없음
+    expect((await raiseTimingQuestions(ws, await recommendSettings(ws))).raised).toHaveLength(0);
 
     const plans = await previewReflections(ws);
-    expect(plans).toHaveLength(3);
+    expect(plans).toHaveLength(1);
     expect(plans[0]!.state).toBe('create-doc');
     const r = await applyReflections(ws, plans.map((p) => ({ questionId: p.questionId, previewHash: p.previewHash! })));
-    expect(r.outcomes.map((o) => o.status)).toEqual(['reflected', 'reflected', 'reflected']);
+    expect(r.outcomes.map((o) => o.status)).toEqual(['reflected']);
     const doc = await fs.readFile(path.join(dir, '줄거리', '진행 기준.md'), 'utf8');
-    expect(doc.match(/^- /gm)).toHaveLength(3);
+    expect(doc.match(/^- /gm)).toHaveLength(1);
     expect(doc.match(/^# 진행 기준$/gm)).toHaveLength(1);
-    expect(doc).toMatch(/- 방치 알림: 8화 \(추천 3화에서 고침, 작가 답변, \d+\/\d+\)/);
-    expect(doc).toMatch(/- 보류한 질문 다시 묻기: \d+화 \(추천 확인, 작가 답변/);
+    expect(doc).toMatch(/- 진행 기준: 방치 알림 8화\(추천 3화에서 고침\) · 보류한 질문 다시 묻기 \d+화/);
+    expect(doc).toMatch(/\(작가 답변, \d+\/\d+\)/);
     expect(await manuscriptHashes()).toEqual(before);
   });
 });
@@ -526,14 +560,13 @@ describe('시점 추천과 작품 기준값', () => {
 describe('T16: 확인값 재확인', () => {
   beforeEach(() => setup());
 
-  it('아크 구성이 바뀌어 새 추천이 다르면 timing 재확인 1회, 무응답이면 확인값 유지', async () => {
-    await raiseTimingQuestions(ws, await recommendSettings(ws));
-    const staleQ = (await loadQuestions(ws)).questions.find((x) => x.recommendation?.item === 'staleGap')!;
-    await answerQuestions(ws, { userQuote: '추천대로', confirmText: CONFIRM, entries: [{ questionId: staleQ.id, interpretation: { action: 'answer', text: '추천대로', useRecommendation: true } }] });
+  it('아크 구성이 바뀌어 새 추천이 다르면 진행 기준 재확인 1회, 무응답이면 확인값 유지', async () => {
+    const [tq] = (await raiseTimingQuestions(ws, await recommendSettings(ws))).raised;
+    await answerQuestions(ws, { userQuote: '추천대로 좋아', confirmText: CONFIRM, entries: [{ questionId: tq!.id, interpretation: { action: 'answer', text: '추천대로', useRecommendation: true } }] });
     expect((await loadWorkSettings(ws)).staleGap).toMatchObject({ status: 'confirmed', value: 3 });
     // 다시 추천해도 근거가 같으면 재확인 없음
     const same = await raiseTimingQuestions(ws, await recommendSettings(ws));
-    expect(same.raised.filter((x) => x.recommendation?.item === 'staleGap')).toHaveLength(0);
+    expect(same.raised).toHaveLength(0);
 
     await fs.mkdir(path.join(dir, '줄거리', '아크'), { recursive: true });
     await fs.writeFile(path.join(dir, '줄거리', '아크', '2부 귀환.md'), '# 2부 귀환 (6~16화)\n## 전환점\n- 10화: 철문이 열린다.\n');
@@ -548,11 +581,18 @@ describe('T16: 확인값 재확인', () => {
     expect(row).toMatchObject({ status: 'confirmed', confirmedValue: 3, reconfirm: true });
     expect(row.recommendation!.value).toBe(6);
     const r1 = await raiseTimingQuestions(ws, rec);
-    const re = r1.raised.filter((x) => x.recommendation?.item === 'staleGap');
-    expect(re).toHaveLength(1);
-    expect(re[0]!.question).toMatch(/유지할까요\? 추천: 6화/);
+    expect(r1.raised).toHaveLength(1);
+    const re = r1.raised[0]!;
+    expect(re.id).not.toBe(tq!.id);
+    expect(re.settingRows!.find((x) => x.key === 'staleGap')).toMatchObject({ confirmedValue: 3, recommendation: { value: 6 } });
+    expect(re.question).toMatch(/다시 볼 것/);
+    expect((await nextBundles(ws, {})).text).toMatch(/\| 방치 알림 \| 3화 \| 6화 \|/);
     const r2 = await raiseTimingQuestions(ws, await recommendSettings(ws));
-    expect(r2.raised.filter((x) => x.recommendation?.item === 'staleGap')).toHaveLength(0);
+    expect(r2.raised).toHaveLength(0);
+    expect((await loadWorkSettings(ws)).staleGap).toMatchObject({ status: 'confirmed', value: 3 });
+    // "지금 값 유지"
+    const keep = await answerQuestions(ws, { userQuote: '방치 알림은 그대로', confirmText: CONFIRM, entries: [{ questionId: re.id, interpretation: { action: 'answer', text: '방치 알림 유지', settings: [{ key: 'staleGap', keepCurrent: true }] } }] });
+    expect(keep[0]!.status).toBe('recorded');
     expect((await loadWorkSettings(ws)).staleGap).toMatchObject({ status: 'confirmed', value: 3 });
     // 회수 창 추천은 다음 전환점(10화) 직전
     expect(rec.payoffWindows[0]!.recommendation.window).toEqual({ from: 9, to: 9 });

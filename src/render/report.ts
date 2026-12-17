@@ -1,5 +1,6 @@
 /** 작가용 검수 리포트 Markdown(architecture-plan §5 형식, structure-and-review-axes §3.4). ViewModel만 읽는 순수 함수. */
 import { settingCountsLine } from '../core/status.js';
+import { timingTableLines } from '../questions/timing.js';
 import type { Locator, ViewModel } from '../core/types.js';
 import { reviewSummary, skippedGroups } from './derive.js';
 import { checkTitle } from './util.js';
@@ -10,7 +11,7 @@ const SEV_ORDER = ['오류', '주의', '참고', '의심'] as const;
 const QUESTION_KIND_LABEL: Record<string, string> = {
   'payoff-plan': '복선 회수 계획',
   'stale-thread': '오래 쉰 복선',
-  timing: '시점 기준',
+  timing: '진행 기준',
   identity: '누구인지',
   'fact-status': '사실인지',
   'relation-reading': '관계 해석',
@@ -87,6 +88,8 @@ export function renderReport(vm: ViewModel, opts: { dashboardLink?: string } = {
     out.push(`- 종류: ${questionKindLabel(q.kind)}`);
     if (q.reason) out.push(`- 왜 묻나요: ${q.reason}`);
     for (const ev of q.evidence) out.push(`- 근거: ${where(ev)}`);
+    const table = timingTableLines(q);
+    if (table.length) out.push('', ...table, '');
     if (q.options.length) out.push(`- 고를 수 있는 답: ${q.options.map((o, n) => `${CIRCLED[n] ?? `${n + 1}.`} ${o}`).join(' ')}`);
     const r = q.recommendation;
     if (r) {

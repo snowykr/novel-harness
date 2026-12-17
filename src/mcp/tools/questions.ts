@@ -7,8 +7,8 @@ import { MODEL_CRITERIA, nextBundles } from '../../questions/bundle.js';
 import { comparePriority, placeLabel, primaryLocator, shortText, STATUS_KO } from '../../questions/common.js';
 import { expireQuestions } from '../../questions/raise.js';
 import { ackReflection, applyReflections, previewReflections } from '../../questions/reflect.js';
-import { formatSettingValue, recommendSettings, submitRecommendation } from '../../questions/settings.js';
-import { raiseTimingQuestions } from '../../questions/timing.js';
+import { formatSettingValue, recommendSettings, SETTING_NAMES, submitRecommendation } from '../../questions/settings.js';
+import { raiseTimingQuestions, timingTableLines } from '../../questions/timing.js';
 import { guarded, okResult, workspaceArg, type ToolContext } from '../context.js';
 
 const questionRef = z.union([z.string().min(1), z.number().int().positive()]).describe('질문 id(Q-0003) 또는 질문 번호(7) / Question id or display number');
@@ -24,6 +24,19 @@ function listRow(q: Question) {
     options: q.options,
     ...(loc ? { evidence: `${placeLabel(loc)} “${shortText(loc.quote, 60)}”` } : {}),
     ...(q.recommendation ? { recommendation: q.recommendation } : {}),
+    ...(q.settingRows
+      ? {
+          settingTable: timingTableLines(q).join('\n'),
+          settings: q.settingRows.map((r) => ({
+            key: r.key,
+            name: SETTING_NAMES[r.key],
+            recommended: r.recommendation.value,
+            reason: r.recommendation.reason,
+            ...(r.confirmedValue !== undefined ? { current: r.confirmedValue } : {}),
+            ...(r.decided ? { decided: r.decided.value } : {}),
+          })),
+        }
+      : {}),
     ...(q.createdAt ? { askedAt: q.createdAt } : {}),
     ...(q.resurfaceAt !== undefined ? { resurfaceAt: q.resurfaceAt } : {}),
     ...(q.answer ? { answer: q.answer.text } : {}),
@@ -118,6 +131,7 @@ export function register(server: McpServer, ctx: ToolContext): void {
       description:
         '작가 답을 확정 기록(decisions.jsonl)한다. 반드시 먼저 "이렇게 기록할게요: … 맞나요?"로 해석을 되읽어 주고 작가가 맞다고 한 뒤에만 부른다. ' +
         'userQuote는 작가 답 메시지 원문 그대로, confirmText는 보여 준 확인 문장. "1번 예, 2번은 9화에 회수, 3번 나중에" 같은 답은 entries 여러 개로 넣는다. ' +
+        '\'진행 기준\' 표 질문은 항목 하나로: "추천대로 좋아"는 useRecommendation=true, "방치 알림만 8화로, 나머지 추천대로"는 settings=[{key:"staleGap",value:8}] + useRecommendation=true, 바꿀 줄만 말하면 settings만(나머지는 표에 남음). 기준값마다 setting 결정 1건. ' +
         '선택지와 안 맞는 항목은 기록하지 않고 되물을 문장을 돌려준다. 호스트 승인 창(approval_mode=prompt)이 작가 증거가 된다. 문서 반영은 nh_reflect_preview → nh_reflect. ' +
         '/ Record confirmed author answers (one decision each). Call only after reading the interpretation back and getting a yes. Requires host approval prompt.',
       inputSchema: {
@@ -201,7 +215,7 @@ export function register(server: McpServer, ctx: ToolContext): void {
       description:
         '작품 흐름(아크 길이·전환점·화 카드·현재 화)으로 검수 기준값(방치 알림·회수 계획 여유·보류 재질문 간격 등)과 복선별 회수 창을 추천해 초안으로 저장한다. ' +
         '고정 기본값은 없다. 값마다 근거(reason)와 확신도(confidence)를 준다. 모델은 이 결과를 보고 다듬은 추천을 nh_recommendation_submit으로 낼 수 있다. ' +
-        '확인 전 값은 참고·질문에만 쓴다. raise=true면 확인 전 기준값을 timing 질문으로 질문함에 넣는다. ' +
+        '확인 전 값은 참고·질문에만 쓴다. raise=true면 확인 전·재확인 기준값을 \'진행 기준\' 질문 하나(추천 표)로 질문함에 넣는다. ' +
         '/ Compute draft recommendations for work settings and payoff windows from the index (no fixed defaults).',
       inputSchema: {
         workspace: workspaceArg,

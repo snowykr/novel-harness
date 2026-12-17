@@ -16,7 +16,6 @@ import { loadQuestions, saveQuestions } from '../core/questions-file.js';
 import { currentVersion, loadRegistry, readSource } from '../core/sources.js';
 import {
   WORK_SETTING_UNITS,
-  WorkSettingKeySchema,
   type Decision,
   type Observation,
   type Question,
@@ -154,16 +153,20 @@ export function reflectionLine(q: Question, it: Interpretation, decision: Decisi
   let body: string;
   switch (q.kind) {
     case 'timing': {
-      const key = WorkSettingKeySchema.safeParse(decision.payload?.key ?? rec?.item);
-      const value = typeof decision.payload?.value === 'number' ? decision.payload.value : it.value;
-      if (!key.success || value === undefined) {
+      // '진행 기준' 표: 정한 줄을 한 줄로(고친 줄은 추천값을 함께).
+      const rows = (q.settingRows ?? []).filter((r) => r.decided);
+      if (rows.length === 0) {
         body = it.text;
         break;
       }
-      const unit = WORK_SETTING_UNITS[key.data];
-      body = `${SETTING_NAMES[key.data]}: ${formatSettingValue(value, unit)}`;
-      if (rec?.value !== undefined && rec.value === value) tag = `추천 확인, 작가 답변, ${date}`;
-      else if (rec?.value !== undefined) tag = `추천 ${formatSettingValue(rec.value, unit)}에서 고침, 작가 답변, ${date}`;
+      const parts = rows.map((r) => {
+        const unit = WORK_SETTING_UNITS[r.key];
+        const v = r.decided!.value;
+        const recV = r.recommendation.value;
+        return `${SETTING_NAMES[r.key]} ${formatSettingValue(v, unit)}${recV !== undefined && recV !== v ? `(추천 ${formatSettingValue(recV, unit)}에서 고침)` : ''}`;
+      });
+      body = `진행 기준: ${parts.join(' · ')}`;
+      tag = rows.every((r) => r.recommendation.value === r.decided!.value) ? `추천 확인, 작가 답변, ${date}` : `작가 답변, ${date}`;
       break;
     }
     case 'payoff-plan': {
