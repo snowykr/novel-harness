@@ -137,6 +137,9 @@ describe('훅 처리기', () => {
 
   it('인용 속 트리거 단어는 무시한다', () => {
     expect(isReadOnlyTrigger('관계도 보여줘')).toBe(true);
+    // 확정·반영·답을 함께 말하면 읽기 전용 알림을 붙이지 않는다(nh 도구 기록을 막지 않게).
+    expect(isReadOnlyTrigger('전부 맞아. 확정해줘. 그리고 전체 검수해줘')).toBe(false);
+    expect(isReadOnlyTrigger('은빛 열쇠 복선은 7화쯤 회수할게')).toBe(false);
     expect(isReadOnlyTrigger('“검수관이 문을 열었다” 이 문장 어때?')).toBe(false);
     expect(isReadOnlyTrigger('> 타임라인이 꼬였다\n이건 원고 인용이야')).toBe(false);
   });

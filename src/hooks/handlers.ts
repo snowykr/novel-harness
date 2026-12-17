@@ -64,8 +64,12 @@ export function stripQuoted(prompt: string): string {
 
 const READONLY_TRIGGER = /(검수|검토|점검|관계도|인물\s*관계|타임라인|연표|시간\s*순서|흐름|구조도|복선|리포트|보고서|그림으로|시각화|대시보드|한눈에)/u;
 
+/** 작가가 nh 도구로 기록·반영을 함께 요청한 말("확정해줘", "반영해줘", "되돌려줘", 질문 답 등). 이때는 읽기 전용 알림을 붙이지 않는다. */
+const WRITE_INTENT = /(확정|반영|되돌|복구|기록해|저장해|등록|정리해|답할게|회수할게|회상이야|일부러|맞아)/u;
+
 export function isReadOnlyTrigger(prompt: string): boolean {
-  return READONLY_TRIGGER.test(stripQuoted(prompt));
+  const text = stripQuoted(prompt);
+  return READONLY_TRIGGER.test(text) && !WRITE_INTENT.test(text);
 }
 
 export const userPromptSubmit: HookHandler = async (input, ctx) => {
@@ -85,7 +89,7 @@ export const userPromptSubmit: HookHandler = async (input, ctx) => {
   if (!isReadOnlyTrigger(prompt)) return {};
   return context(
     'UserPromptSubmit',
-    `${TAG} 이번 요청은 읽기 전용 검수·보기예요. 원고/·설정집/·줄거리/·.nh/ 파일을 고치지 마세요. ` +
+    `${TAG} 이번 요청은 읽기 전용 검수·보기예요. 원고/·설정집/·줄거리/·.nh/ 파일을 직접 고치지 마세요(셸·패치 금지). ` +
       `결과는 nh_check·nh_view·nh_render 같은 nh 도구로 만들고, 실행하지 못한 검사는 '검사하지 않음'으로 보고하세요. ` +
       `workspace="${ws.root}"`,
   );
