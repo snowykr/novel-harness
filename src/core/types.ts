@@ -549,6 +549,30 @@ export const QuestionSchema = z.object({
   answerForm: z.enum(['choice', 'free-text']).optional(),
   closedBy: z.enum(['user', 'evidence-removed']).optional(),
   createdAt: z.string().optional(),
+  // 질문 레인 보조 필드(question-loop §2 우선순위·§2.1 의존·§3.4 반영 상태)
+  /** 우선순위 입력: ① 답에 따라 오류·확정 차단이 바뀜 ② 답 대기로 skipped된 check 수 ③ 열린 의심 수. */
+  priority: z.object({
+    impact: z.boolean().optional(),
+    skipped: z.number().int().nonnegative().optional(),
+    suspects: z.number().int().nonnegative().optional(),
+  }).optional(),
+  /** 선행 질문 id(그 답이 이 질문의 필요 여부·선택지를 바꿈). */
+  dependsOn: z.array(z.string()).optional(),
+  /** 다른 check id들이 같은 질문을 냈으면 합친 목록(raisedBy 포함). */
+  raisedByAll: z.array(z.string()).optional(),
+  answeredAt: z.string().optional(),
+  deferredAt: z.string().optional(),
+  closedAt: z.string().optional(),
+  /** 답의 문서 반영 상태. */
+  reflection: z.enum(['미반영', '반영됨', 'Docs에 반영 대기', '기록만', '재확인 필요']).optional(),
+  /** gdocs 반영 대기 중인 편집 계획. */
+  reflectionPending: z.object({
+    doc: z.string(),
+    anchorText: z.string().optional(),
+    insertText: z.string(),
+    requiredRevisionId: z.string().optional(),
+    namedRange: z.string().optional(),
+  }).optional(),
 });
 export type Question = z.infer<typeof QuestionSchema>;
 
@@ -660,6 +684,12 @@ export const ViewModelSchema = z.object({
     indexHash: z.string().optional(),
     /** 독자용 내보내기면 공개 범위 마지막 화. 작가용이면 없음. */
     revealedThrough: z.number().int().positive().optional(),
+    /** 마지막 검수 실행 상태(.nh/index/coverage.json). 없으면 '검수 전'. */
+    review: z.object({
+      state: z.enum(['완전', '완료(누락 있음)', '미완']),
+      runId: z.string().optional(),
+      ts: z.string().optional(),
+    }).optional(),
   }),
   entities: z.array(z.object({
     id: z.string(),

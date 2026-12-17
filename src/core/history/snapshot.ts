@@ -133,7 +133,13 @@ export class SnapshotStore implements HistoryStore {
     const id = `${opStamp(now)}-${randomBytes(3).toString('hex')}`;
     const paths = [...new Set(op.paths)];
     const befores: { path: string; before: string | null }[] = [];
-    for (const p of paths) befores.push({ path: p, before: await this.storeFile(p) });
+    if (op.nhOp === 'checkpoint') {
+      // 체크포인트는 쓰기 없이 "마지막 기록 이후 바뀐 것"을 남긴다. 이전본은 그 경로의 마지막 기록 after(없으면 null=추가).
+      const last = await this.lastRecordedAfter(paths);
+      for (const p of paths) befores.push({ path: p, before: last.get(p) ?? null });
+    } else {
+      for (const p of paths) befores.push({ path: p, before: await this.storeFile(p) });
+    }
     const pending: PendingFile = { id, ts: now.toISOString(), title: op.title, nhOp: op.nhOp, files: befores };
     if (op.trailers) pending.trailers = op.trailers;
     await writeJson(this.pendingFile, pending);
@@ -159,6 +165,19 @@ export class SnapshotStore implements HistoryStore {
     } catch (err) {
       return { entry: null, preserved: false, error: `이전본을 보관하지 못했어요: ${(err as Error).message}` };
     }
+  }
+
+  /** 경로별로 그 경로를 담은 가장 최근 manifest의 after sha. 한 번도 기록되지 않은 경로는 빠진다. */
+  private async lastRecordedAfter(paths: string[]): Promise<Map<string, string | null>> {
+    const want = new Set(paths);
+    const out = new Map<string, string | null>();
+    for (const n of await this.listOpNames()) {
+      if (out.size === want.size) break;
+      const m = await readJsonOr<Manifest | null>(path.join(this.opsDir, n), null);
+      if (!m) continue;
+      for (const f of m.files) if (want.has(f.path) && !out.has(f.path)) out.set(f.path, f.after);
+    }
+    return out;
   }
 
   private async loadManifest(opId: string): Promise<Manifest> {

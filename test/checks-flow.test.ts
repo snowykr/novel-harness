@@ -1,0 +1,103 @@
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { initWorkspace, type Workspace } from '../src/core/workspace.js';
+import { scanSources } from '../src/core/sources.js';
+import { ingestObservations } from '../src/core/observe.js';
+import { buildIndex } from '../src/core/index-build.js';
+import { confirmObservations, recordDecision } from '../src/core/ledger.js';
+import { loadQuestions, saveQuestions } from '../src/core/questions-file.js';
+import { buildContext } from '../src/checks/context.js';
+import { runChecks } from '../src/checks/engine.js';
+import { submitJudgment } from '../src/checks/judgments.js';
+import { copyFixture, rmTmp } from './helpers.js';
+
+const OBS_FILE = path.join(path.dirname(new URL(import.meta.url).pathname), 'fixtures', 'dalui-seong.observations.json');
+
+let dir: string | undefined;
+
+async function setup(opts: { confirm: boolean; widening?: number }): Promise<Workspace> {
+  dir = await copyFixture();
+  const ws = (await initWorkspace(dir, { mode: 'local-plain', title: '달의 성' })).workspace;
+  await scanSources(ws);
+  const raw = JSON.parse(await fs.readFile(OBS_FILE, 'utf8')) as { observations: unknown[] };
+  const res = await ingestObservations(ws, raw.observations, 'test');
+  expect(res.rejected).toEqual([]);
+  if (opts.confirm) await confirmObservations(ws, { ids: res.accepted.map((a) => a.id), op: 'confirm', approval: { via: 'cli', evidence: {} } });
+  if (opts.widening !== undefined) {
+    const idx = await buildIndex(ws);
+    await recordDecision(ws, {
+      op: 'setting',
+      targets: ['approxWidening'],
+      payload: { value: opts.widening },
+      docVersions: { '원고/4화.md': idx.docVersions['원고/4화.md']! },
+      approval: { via: 'cli', evidence: {} },
+      title: '작품 기준값: 대략 간격 여유',
+    });
+  }
+  return ws;
+}
+
+afterEach(async () => {
+  if (dir) await rmTmp(dir);
+  dir = undefined;
+});
+
+describe('검수 흐름', () => {
+  it('회상 질문에 ‘현재’라고 답하면 죽은 뒤 행동·끝난 관계가 오류로 판정된다', async () => {
+    const ws = await setup({ confirm: true, widening: 2 });
+    await runChecks(ws, { scope: { mode: 'whole' } });
+    const file = await loadQuestions(ws);
+    const q = file.questions.find((x) => x.kind === 'flashback')!;
+    expect(q.options[2]).toContain('현재');
+    q.status = 'answered';
+    q.answer = { text: '현재(지금 일어나는 일)', choice: 3 };
+    await saveQuestions(ws, file);
+    const run = await runChecks(ws, { scope: { mode: 'whole' } });
+    const death = run.findings.find((f) => f.checkId === 'timeline.death-then-act')!;
+    expect(death.severity).toBe('오류');
+    expect(death.chapter).toBe(5);
+    expect(death.why).toContain('하준의 숨이 멎었다.');
+    expect(run.findings.some((f) => f.checkId === 'relation.ended-still-active' && f.severity === '오류')).toBe(true);
+    const fb = run.cells.find((c) => c.checkId === 'timeline.flashback-marker' && c.unit.id === 'ch:5/s:1')!;
+    expect(fb.result).toBe('통과');
+  });
+
+  it('미확정 관찰만 있으면 오류 대신 의심', async () => {
+    const ws = await setup({ confirm: false, widening: 2 });
+    const run = await runChecks(ws, { scope: { mode: 'whole' } });
+    expect(run.findings.some((f) => f.severity === '오류')).toBe(false);
+    const p7 = run.findings.find((f) => f.checkId === 'rule.condition-violation')!;
+    expect(p7.severity).toBe('의심');
+    expect(p7.baseSeverity).toBe('오류');
+  });
+
+  it('대략 간격 여유가 확정 전이면 P1은 오류가 아니라 gap 질문', async () => {
+    const ws = await setup({ confirm: true });
+    const run = await runChecks(ws, { scope: { mode: 'whole' } });
+    expect(run.findings.some((f) => f.checkId === 'timeline.travel-time')).toBe(false);
+    const cell = run.cells.find((c) => c.checkId === 'timeline.travel-time' && c.unit.id === 'ch:4/s:1')!;
+    expect(cell.status).toBe('checked');
+    expect(cell.result).toMatch(/질문 1/);
+    const qs = (await loadQuestions(ws)).questions.filter((q) => q.kind === 'gap');
+    expect(qs.some((q) => q.raisedBy === 'timeline.travel-time')).toBe(true);
+  });
+
+  it('판 검사는 인용 대조를 통과한 판단 영수증이 있어야 확인함이 된다', async () => {
+    const ws = await setup({ confirm: true, widening: 2 });
+    const first = await runChecks(ws, { scope: { mode: 'axis', target: '구조' } });
+    const unit = { type: 'chapter' as const, id: 'ch:5' };
+    expect(first.cells.find((c) => c.checkId === 'structure.hook' && c.unit.id === 'ch:5')!.reason).toBe('needs-model-judgment');
+    const ctx = await buildContext(ws);
+    await expect(
+      submitJudgment(ws, { checkId: 'structure.hook', unit, verdict: 'pass', evidence: [{ doc: '원고/5화.md', quote: '원문에 없는 문장이다.' }], submittedBy: 'test' }, ctx),
+    ).rejects.toThrow(/인용/);
+    await submitJudgment(ws, { checkId: 'structure.hook', unit, verdict: 'pass', evidence: [{ doc: '원고/5화.md', quote: '철문 너머에서 아주 희미하게, 누군가 숨 쉬는 소리가 들려왔다.' }], submittedBy: 'test' }, ctx);
+    const second = await runChecks(ws, { scope: { mode: 'axis', target: '구조' } });
+    const cell = second.cells.find((c) => c.checkId === 'structure.hook' && c.unit.id === 'ch:5')!;
+    expect(cell.status).toBe('checked');
+    expect(cell.result).toContain('모델 판단');
+    // 다른 화는 여전히 영수증 대기
+    expect(second.cells.find((c) => c.checkId === 'structure.hook' && c.unit.id === 'ch:4')!.reason).toBe('needs-model-judgment');
+  });
+});

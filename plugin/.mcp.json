@@ -9,7 +9,9 @@
         "nh_confirm": { "approval_mode": "prompt" },
         "nh_restore": { "approval_mode": "prompt" },
         "nh_reflect": { "approval_mode": "prompt" },
-        "nh_answer": { "approval_mode": "prompt" }
+        "nh_answer": { "approval_mode": "prompt" },
+        "nh_question_dismiss": { "approval_mode": "prompt" },
+        "nh_reflect_ack": { "approval_mode": "prompt" }
       },
       "env_vars": [
         "PATH",

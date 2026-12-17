@@ -18,7 +18,7 @@
 | `CurrentIndex` | 관찰 + 결정 = 현재 상태(`candidate/confirmed/rejected/recheck`), `stale`, `indexHash` | `.nh/index/current.json`(재생성 가능) |
 | `CheckDef` / `Finding` / `CoverageCell` / `Receipt` | 검사 카탈로그 항목 / 지적 / 커버리지 셀 / 검수 영수증 | `.nh/receipts/<runId>.json` |
 | `Question` / `Bundle` / `QuestionsFile` | 질문(12 kind) / 묶음 / 질문함 | `.nh/questions.json` |
-| `Recommendation` / `WorkSettings` | 추천 객체 / 작품 기준값 9개(고정 기본값 없음) | 확정값은 `setting` 결정, 초안은 레인이 정함 |
+| `Recommendation` / `WorkSettings` | 추천 객체 / 작품 기준값 9개(고정 기본값 없음) | 확정값은 `setting` 결정, 초안은 `.nh/settings-drafts.json`(읽기는 `loadWorkSettings`) |
 | `ViewModel` | 렌더러 입력. 목업 `sample-index.json`의 상위 집합 + `coverage`·`questions`·`bundles`·`order`·근거 | 렌더러가 생성 |
 | `WorkspaceConfig` | `{version, title, mode, history, gdocs?, createdAt}` | `.nh/config.json` |
 | `POLICY_VERSION` | 확정 basis에 묶이는 정책 버전. 검증 규칙을 바꾸면 올린다 | — |
@@ -55,6 +55,8 @@ src/
 └── hooks/index.ts          훅 디스패처(HOOK_HANDLERS, fail-open)
 ```
 
+질문 레인(`src/questions/`, 정본 `question-loop.md`): `raise.ts`(`raiseQuestions(ws, drafts)`·`expireQuestions(ws)`, dedup·재질문·만료, 둘 다 작품 락을 직접 잡으니 락 안에서 부르지 않는다) · `settings.ts`(`loadWorkSettings`·`isDraft`·`capSeverityForDraft`, 시점 추천·검증) · `timing.ts`(기준값 확인 질문) · `bundle.ts`(묶음 G1–G7, 한국어 번호 질문) · `answer.ts`(답 기록, 보류·기각) · `reflect.ts`(미리보기·반영·앵커 찾기·gdocs 편집 계획). 도구는 `src/mcp/tools/questions.ts`.
+
 빌드: `npm run build` → `plugin/dist/nh.mjs` 한 파일(esbuild, 의존성 전부 포함, 런타임 의존은 `node:` 내장 모듈만). `plugin/dist/`는 커밋하지 않는다.
 
 ## 3. MCP 도구 추가하기
@@ -81,27 +83,34 @@ export function register(server: McpServer, ctx: ToolContext): void {
 ```
 
 2. `src/mcp/tools/index.ts`의 `TOOL_REGISTRARS`에 한 줄 추가한다.
-3. 쓰기 도구면 `plugin/.mcp.json`의 `tools.<이름>.approval_mode`를 `"prompt"`로 둔다(기본은 `approve`, 읽기 전용용). `nh_reflect`·`nh_answer`는 이미 prompt로 선언돼 있다.
+3. 쓰기 도구면 `plugin/.mcp.json`의 `tools.<이름>.approval_mode`를 `"prompt"`로 둔다(기본은 `approve`, 읽기 전용용). `nh_reflect`·`nh_answer`·`nh_question_dismiss`·`nh_reflect_ack`는 prompt로 선언돼 있다.
 4. 규칙: 설명은 한국어+영어, 입력은 zod, 모든 도구가 `workspace`(선택)를 받는다. 오류는 `NhError`(한국어 메시지)로 던지면 `guarded`가 도구 오류로 바꾼다. stdout에는 아무것도 직접 쓰지 않는다(stdio JSON-RPC 전용).
 
 ## 4. 검사(checks) 추가하기
 
 - 카탈로그 항목은 `CheckDef`(`id`, `version`, `axes`, `unit`, `method`, `defaultSeverity?`, `questionKind?`, `title`)로 정의한다. id는 `structure-and-review-axes.md`·`relative-order-gate.md`의 것을 그대로 쓴다.
 - 입력은 `computeIndex(ws)`/`buildIndex(ws)`의 `CurrentIndex`(상태가 반영된 관찰)와 `readSource`로 읽은 원문이다. 판정 결과는 `Finding`, 칸은 `CoverageCell`(`inputHash`는 `stableHash`로), 실행 단위는 `Receipt`로 `.nh/receipts/`에 쓴다(`writeJson`).
-- 질문은 `Question`으로 만들어 `loadQuestions`/`saveQuestions`(작품 락 `withLock(ws.abs(NH_PATHS.lock), …)` 안에서)로 질문함에 넣는다.
+- 질문은 `QuestionDraft`로 만들어 질문 레인의 `raiseQuestions(ws, drafts)`(중복 합치기·재질문 정책 포함, 스스로 작품 락을 잡으므로 락 밖에서)로 넣는다.
 - 작가 답·작품 기준값 확정은 `recordDecision(ws, {op: 'answer' | 'setting', targets, payload, docVersions, approval, title})`. `docVersions`가 지금 문서와 다르면 core가 거부한다. 작가 문서에 되돌려 쓸 때는 `readAuthorFile` → 수정 → `writeAuthorFile`(BOM·CRLF·NFD 보존)을 `applyWithHistory` 안에서 한다.
 - 근거 문장 확인은 반드시 `verifyQuote` → `makeLocator`. 퍼지 결과(`fuzzy-only`)는 통과가 아니다.
+- 구현 위치: 카탈로그 `src/checks/catalog.ts`(`CHECK_CATALOG`·`CHECK_BY_ID`·`SKIP_REASON_LABELS`), 축별 구현 `src/checks/<축>.ts`가 `CheckSpec {id, evaluate(ctx) → CellOutcome[]}` 배열을 내보낸다. 새 검사는 카탈로그 항목 + 구현을 함께 넣고 `src/checks/engine.ts`의 `CHECK_SPECS`에 묶는다(`assertRegistry`가 1:1을 확인). 셀 결과는 `util.ts`의 `checked`/`skipped`/`na`, 등급은 `severityFor`(모두 확정이면 기본 등급, 후보가 끼면 의심, recheck면 `skipped(recheck-pending)`), 셀 입력은 `deps`(관찰은 `obsDeps`)로 넘기면 엔진이 `inputHash`를 만든다. 판(모델 판단) 검사는 `judgmentCheck(id, units)`로 만들고, 영수증(`.nh/receipts/judgments.json`, `nh_judgment_submit`)이 없으면 `skipped(needs-model-judgment)`이다.
+- 상대 순서 계산은 `src/order/`(`OrderGate`: 기본망·순환·STN·템플릿 T1~T7)이고, `src/checks/timeline.ts`가 13개 `timeline.*` 칸으로 옮긴다. 게이트가 읽는 사실 관례(이동 `이동:<도착>`, 주기 `주기`, 과정 `…기간`, 사망 `상태`+validFrom, 선행 `선행 조건`, 지식 사용 `사용 지식`, 회상 `회상`, 기준 미상 `기준 미상`)는 `src/order/gate.ts` 주석에 있다.
+- 실행은 `runChecks(ws, {scope})`(범위 whole·chapter·axis·entity). 결과: `.nh/index/findings.json` `{version, runId, ts, indexHash, scope, state, findings}`, `.nh/index/coverage.json` `{…, cells}`(부분 실행은 같은 검사·단위 칸만 교체), `.nh/receipts/<runId>.json`(`Receipt`). 질문은 `raiseQuestions`(질문 레인, 락 밖)로 넣고 끝에 `expireQuestions`를 한 번 부른다. 도구는 `src/mcp/tools/check.ts`(`nh_check`·`nh_findings`·`nh_coverage`·`nh_judgment_submit`, 작가 문서·원장을 쓰지 않아 자동 승인).
 
 ## 5. 렌더러 추가하기
 
 - 렌더러는 `ViewModel` 하나만 입력으로 받는 순수 함수로 만든다(`(vm: ViewModel) => string`). 원문·원장을 직접 읽지 않는다.
 - 뷰 모델 생성기는 `CurrentIndex` + 영수증 + 질문함에서 `ViewModel`을 만들고 `ViewModelSchema.parse`로 검증한다. 독자용 내보내기는 직렬화 전에 `revealedThrough`까지 자른다.
 - 생성물은 `검수/` 아래(`REVIEW_DIR`)에 `atomicWrite`로 쓴다. 파일명은 W-05 규칙으로 만든다.
+- `src/render/` 구성: `view-model.ts`(생성기 `buildViewModel`·순수 `viewModelFromInputs`·독자용 `cutToReveal`), `derive.ts`(그래프 배치·상대 순서 Kahn 층·히트맵·검사하지 않음 묶음), `svg.ts`(인라인 SVG), `mermaid.ts`, `report.ts`, `dashboard.ts` + `dashboard.template.html`(esbuild `loader: {'.html': 'text'}`, vitest는 같은 변환 플러그인), `visualize.ts`(Codex `$visualize` 조각), `index.ts`(파일 쓰기). 도구는 `src/mcp/tools/render.ts`(`nh_render`·`nh_view`·`nh_export_reader`·`nh_visualize`, 모두 `검수/`에만 쓰므로 자동 승인).
+- 검수 결과 입력은 `.nh/index/findings.json`·`coverage.json`(checks 레인 형식, 감싼 객체나 배열). 없으면 빈 목록이고 `ViewModel.project.review`가 없어 화면에 '검수 전'으로 나온다. ‘전부 통과’는 `review.state === '완전'`이고 지적·질문이 0일 때만.
 
 ## 6. 훅 추가하기
 
 - `src/hooks/index.ts`의 `HOOK_HANDLERS['<event>']`에 처리기를 넣는다. 이벤트 이름은 kebab-case(`session-start`, `user-prompt-submit`, `pre-tool-use`, `subagent-stop`, `stop`).
 - 처리기는 stdin JSON 객체를 받고 JSON 객체를 돌려준다. 예외는 fail-open(`{}` + stderr 한 줄)으로 처리된다. 체크포인트는 `checkpoint(ws, title, paths)`.
+- 기본 처리기는 `src/hooks/handlers.ts`(SessionStart·UserPromptSubmit·PreToolUse·Stop), 쓰기 가드 휴리스틱은 `src/hooks/guard.ts`, 작가 입력 턴 기록은 `src/hooks/turns.ts`(`readTurns(ws)`).
+- Codex는 `plugin/hooks/hooks.json`의 `mcp_tool` 훅으로 MCP 도구 `nh_hook`(`src/mcp/tools/hooks.ts`)을 부르고, 다른 호스트는 `nh hook <event>`를 부른다. 둘 다 `dispatchHook`을 쓴다. 자세한 형식과 실측은 `docs/dev/install.md`.
 
 ## 7. 지켜야 할 것
 

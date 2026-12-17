@@ -1,0 +1,71 @@
+{
+  "description": "novel-harness 훅: 세션 시작 상태 주입, 작가 입력 기록·읽기 전용 알림, 보호 폴더 쓰기 거부, 턴 끝 체크포인트. mcp_tool 훅이라 Codex 0.174 이상이 필요해요.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "mcp_tool",
+            "server": "novel-harness",
+            "tool": "nh_hook",
+            "input": { "event": "SessionStart", "cwd": "${cwd}" },
+            "timeout": 15,
+            "statusMessage": "작품 상태 확인 중"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "mcp_tool",
+            "server": "novel-harness",
+            "tool": "nh_hook",
+            "input": {
+              "event": "UserPromptSubmit",
+              "cwd": "${cwd}",
+              "prompt": "${prompt}",
+              "turn_id": "${turn_id}",
+              "session_id": "${session_id}"
+            },
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "^(Bash|apply_patch)$",
+        "hooks": [
+          {
+            "type": "mcp_tool",
+            "server": "novel-harness",
+            "tool": "nh_hook",
+            "input": {
+              "event": "PreToolUse",
+              "cwd": "${cwd}",
+              "tool_name": "${tool_name}",
+              "tool_input": "${tool_input}"
+            },
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "mcp_tool",
+            "server": "novel-harness",
+            "tool": "nh_hook",
+            "input": { "event": "Stop", "cwd": "${cwd}" },
+            "timeout": 30,
+            "statusMessage": "바뀐 파일 보존 중"
+          }
+        ]
+      }
+    ]
+  }
+}
