@@ -1,2 +1,4 @@
 .gjc/
 artifacts/
+node_modules/
+plugin/dist/

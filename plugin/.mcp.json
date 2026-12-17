@@ -1,0 +1,31 @@
+{
+  "mcpServers": {
+    "novel-harness": {
+      "command": "./bin/nh",
+      "args": ["mcp"],
+      "cwd": ".",
+      "default_tools_approval_mode": "approve",
+      "tools": {
+        "nh_confirm": { "approval_mode": "prompt" },
+        "nh_restore": { "approval_mode": "prompt" },
+        "nh_reflect": { "approval_mode": "prompt" },
+        "nh_answer": { "approval_mode": "prompt" }
+      },
+      "env_vars": [
+        "PATH",
+        "HOME",
+        "CODEX_MCP_NODE_PATH",
+        "CODEX_ELECTRON_RESOURCES_PATH",
+        "CODEX_CLI_PATH",
+        "XDG_CACHE_HOME",
+        "LOCALAPPDATA",
+        "USERPROFILE",
+        "PLUGIN_ROOT",
+        "PLUGIN_DATA",
+        "NH_NODE",
+        "NH_WORKSPACE"
+      ],
+      "startup_timeout_sec": 20
+    }
+  }
+}

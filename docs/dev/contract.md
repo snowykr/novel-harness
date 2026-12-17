@@ -1,0 +1,112 @@
+# 개발자 안내: core 계약과 레인 확장
+
+> 대상: checks·순서 게이트·질문 레인, 렌더링·시각화 레인, 플러그인·스킬·훅 레인.
+> 정본 설계는 `docs/design/*.md`다. 이 문서는 코드가 어디에 있고 어떻게 붙이는지만 적는다.
+
+## 1. 계약 = `src/core/types.ts`
+
+모든 레인이 공유하는 데이터 모양은 `src/core/types.ts`의 zod 스키마와 그 `z.infer` 타입뿐이다. 다른 파일에 같은 모양을 다시 정의하지 않는다. 필드를 바꾸면 이 파일, 소비자, 이 문서를 함께 고친다.
+
+| 이름 | 무엇 | 저장 위치 |
+|---|---|---|
+| `Locator` | 근거 위치 `{doc, version, chapter?, scene?, paragraph?, charStart, charEnd, quote, normSha}`. 오프셋은 정규화 텍스트(BOM 제거·LF·NFC) 기준. `version`은 로컬 문서 normSha 또는 gdocs revisionId, `normSha`는 인용문의 sha256 | 관찰·결정·지적 안 |
+| `EvidenceInput` | 에이전트가 내는 근거 `{doc, quote, paragraph?}`. core가 대조해 `Locator`로 바꾼다 | 입력 전용 |
+| `SourceDoc` / `SourceDocMeta` / `SourceRegistry` | 원문(본문 포함) / 등록 정보(본문 제외) | `.nh/index/sources.json` |
+| `Observation` (12축 판별 유니언: `entity` `fact` `relation` `event` `orderConstraint` `knowledge` `promise` `chapterCard` `arc` `premise` `honorific` `styleSample`) | 인용 대조를 통과한 관찰. 공통 `{id, axis, evidence[], status, extractedBy, extractedAt, note?}` | `.nh/index/observations.json` (`ObservationStore`) |
+| `ObservationInput` | 같은 12축이지만 위치 필드가 `EvidenceInput`, `id`는 선택 | `nh_observe_submit` 입력 |
+| `Decision` | 승인 원장 한 줄 `{id: D-0001…, ts, op, targets[], payload?, basis{docVersions, policyVersion}, approval{via, evidence}, supersedes?}` | `.nh/decisions.jsonl`(추가만) |
+| `CurrentIndex` | 관찰 + 결정 = 현재 상태(`candidate/confirmed/rejected/recheck`), `stale`, `indexHash` | `.nh/index/current.json`(재생성 가능) |
+| `CheckDef` / `Finding` / `CoverageCell` / `Receipt` | 검사 카탈로그 항목 / 지적 / 커버리지 셀 / 검수 영수증 | `.nh/receipts/<runId>.json` |
+| `Question` / `Bundle` / `QuestionsFile` | 질문(12 kind) / 묶음 / 질문함 | `.nh/questions.json` |
+| `Recommendation` / `WorkSettings` | 추천 객체 / 작품 기준값 9개(고정 기본값 없음) | 확정값은 `setting` 결정, 초안은 레인이 정함 |
+| `ViewModel` | 렌더러 입력. 목업 `sample-index.json`의 상위 집합 + `coverage`·`questions`·`bundles`·`order`·근거 | 렌더러가 생성 |
+| `WorkspaceConfig` | `{version, title, mode, history, gdocs?, createdAt}` | `.nh/config.json` |
+| `POLICY_VERSION` | 확정 basis에 묶이는 정책 버전. 검증 규칙을 바꾸면 올린다 | — |
+
+상태 결정 규칙(`src/core/index-build.ts`): 원장의 마지막 결정이 상태를 정한다(`confirm·revise·keep`→confirmed, `reject·withdraw`→rejected). 확정의 basis 문서 version이 지금과 다르면 `recheck`. 미확정 관찰의 근거 문서가 바뀌면 `stale=true`.
+
+## 2. 모듈 지도
+
+```
+src/
+├── cli.ts                  nh 명령(init·status·scan·confirm·history·mcp·hook·--version)
+├── version.ts              빌드 때 package.json 버전 주입
+├── core/
+│   ├── types.ts            계약
+│   ├── index.ts            공개 진입점(레인은 여기서 import)
+│   ├── errors.ts           NhError(code + 한국어 메시지)
+│   ├── hash.ts             rawSha·normSha·normalizeText·quoteSha·stableHash
+│   ├── paths.ts            '/' 상대경로 ↔ OS 경로, NFC doc id(W-01·W-02)
+│   ├── fsx.ts              원자적 쓰기(임시본→fsync→rename, EPERM/EBUSY 재시도), BOM·EOL·NFD 보존, 한 줄 추가, .nh/lock
+│   ├── workspace.ts        init/open/discover, 폴더 레이아웃, NH_PATHS, applyWithHistory(미보존 기록)
+│   ├── sources.ts          로컬 스캔, 화 번호 감지, gdocs 본문 등록, readSource/currentVersion
+│   ├── locator.ts          문단·장면 분할, verifyQuote(정확 일치만 통과, 퍼지는 closest 보고), chunkParagraphs
+│   ├── observe.ts          관찰 수집: 형식 검증 → 모든 위치 대조 → 축+키 중복 합치기 → 저장
+│   ├── ledger.ts           원장 읽기·접기, recordDecision, confirmObservations(basis 대조)
+│   ├── index-build.ts      현재 색인 계산·저장
+│   ├── external.ts         마지막 확정 manifest 대 지금 문서(외부 변경 감지)
+│   ├── status.ts           작품 요약
+│   ├── questions-file.ts   .nh/questions.json 읽기·쓰기
+│   └── history/            store.ts(계약) · git.ts(GitStore) · snapshot.ts(SnapshotStore) · index.ts(미리보기·되돌리기·체크포인트)
+├── mcp/
+│   ├── server.ts           stdio 서버, TOOL_REGISTRARS를 차례로 등록
+│   ├── context.ts          ToolContext, workspaceArg, okResult/errorResult/guarded
+│   └── tools/*.ts          도구 파일마다 register(server, ctx)
+└── hooks/index.ts          훅 디스패처(HOOK_HANDLERS, fail-open)
+```
+
+빌드: `npm run build` → `plugin/dist/nh.mjs` 한 파일(esbuild, 의존성 전부 포함, 런타임 의존은 `node:` 내장 모듈만). `plugin/dist/`는 커밋하지 않는다.
+
+## 3. MCP 도구 추가하기
+
+1. `src/mcp/tools/<이름>.ts`를 만든다.
+
+```ts
+import { z } from 'zod';
+import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { guarded, okResult, workspaceArg, type ToolContext } from '../context.js';
+
+export function register(server: McpServer, ctx: ToolContext): void {
+  server.registerTool('nh_check_run', {
+    title: '검수 실행 / Run checks',
+    description: '한국어 설명. / English description.',
+    inputSchema: { workspace: workspaceArg, chapter: z.number().int().positive().optional() },
+    annotations: { readOnlyHint: true },
+  }, guarded(async ({ workspace, chapter }) => {
+    const ws = await ctx.resolveWorkspace(workspace);
+    // … core 함수 호출 …
+    return okResult('작가에게 보일 한국어 요약 한 줄', { /* JSON 데이터 */ });
+  }));
+}
+```
+
+2. `src/mcp/tools/index.ts`의 `TOOL_REGISTRARS`에 한 줄 추가한다.
+3. 쓰기 도구면 `plugin/.mcp.json`의 `tools.<이름>.approval_mode`를 `"prompt"`로 둔다(기본은 `approve`, 읽기 전용용). `nh_reflect`·`nh_answer`는 이미 prompt로 선언돼 있다.
+4. 규칙: 설명은 한국어+영어, 입력은 zod, 모든 도구가 `workspace`(선택)를 받는다. 오류는 `NhError`(한국어 메시지)로 던지면 `guarded`가 도구 오류로 바꾼다. stdout에는 아무것도 직접 쓰지 않는다(stdio JSON-RPC 전용).
+
+## 4. 검사(checks) 추가하기
+
+- 카탈로그 항목은 `CheckDef`(`id`, `version`, `axes`, `unit`, `method`, `defaultSeverity?`, `questionKind?`, `title`)로 정의한다. id는 `structure-and-review-axes.md`·`relative-order-gate.md`의 것을 그대로 쓴다.
+- 입력은 `computeIndex(ws)`/`buildIndex(ws)`의 `CurrentIndex`(상태가 반영된 관찰)와 `readSource`로 읽은 원문이다. 판정 결과는 `Finding`, 칸은 `CoverageCell`(`inputHash`는 `stableHash`로), 실행 단위는 `Receipt`로 `.nh/receipts/`에 쓴다(`writeJson`).
+- 질문은 `Question`으로 만들어 `loadQuestions`/`saveQuestions`(작품 락 `withLock(ws.abs(NH_PATHS.lock), …)` 안에서)로 질문함에 넣는다.
+- 작가 답·작품 기준값 확정은 `recordDecision(ws, {op: 'answer' | 'setting', targets, payload, docVersions, approval, title})`. `docVersions`가 지금 문서와 다르면 core가 거부한다. 작가 문서에 되돌려 쓸 때는 `readAuthorFile` → 수정 → `writeAuthorFile`(BOM·CRLF·NFD 보존)을 `applyWithHistory` 안에서 한다.
+- 근거 문장 확인은 반드시 `verifyQuote` → `makeLocator`. 퍼지 결과(`fuzzy-only`)는 통과가 아니다.
+
+## 5. 렌더러 추가하기
+
+- 렌더러는 `ViewModel` 하나만 입력으로 받는 순수 함수로 만든다(`(vm: ViewModel) => string`). 원문·원장을 직접 읽지 않는다.
+- 뷰 모델 생성기는 `CurrentIndex` + 영수증 + 질문함에서 `ViewModel`을 만들고 `ViewModelSchema.parse`로 검증한다. 독자용 내보내기는 직렬화 전에 `revealedThrough`까지 자른다.
+- 생성물은 `검수/` 아래(`REVIEW_DIR`)에 `atomicWrite`로 쓴다. 파일명은 W-05 규칙으로 만든다.
+
+## 6. 훅 추가하기
+
+- `src/hooks/index.ts`의 `HOOK_HANDLERS['<event>']`에 처리기를 넣는다. 이벤트 이름은 kebab-case(`session-start`, `user-prompt-submit`, `pre-tool-use`, `subagent-stop`, `stop`).
+- 처리기는 stdin JSON 객체를 받고 JSON 객체를 돌려준다. 예외는 fail-open(`{}` + stderr 한 줄)으로 처리된다. 체크포인트는 `checkpoint(ws, title, paths)`.
+
+## 7. 지켜야 할 것
+
+- 경로는 `node:path`와 `fromPosixRel`/`toPosixRel`만 쓴다. 저장 경로는 '/' 구분, doc id는 NFC.
+- 셸 스크립트·`shell: true` 금지. 외부 프로그램은 `execFile` + 인자 배열(Git은 `GitStore` 안에서만).
+- Git 커밋은 지정 경로만(`git add -A`·`git add .` 금지). 되돌리기는 새 커밋. 무관한 staged 파일은 건드리지 않는다.
+- 승인 원장(`decisions.jsonl`)은 추가만 한다. 되돌리기 대상에서 막혀 있다.
+- 작가에게 보이는 문자열은 한국어. ID·해시·YAML을 작가 문장에 넣지 않는다.

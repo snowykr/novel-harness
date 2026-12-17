@@ -1,0 +1,235 @@
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
+import { randomBytes } from 'node:crypto';
+import { sha256 } from '../hash.js';
+import { atomicWrite, ensureDir, exists, readJsonOr, writeJson } from '../fsx.js';
+import { fromPosixRel } from '../paths.js';
+import { NhError } from '../errors.js';
+import type {
+  HistoryApplyResult,
+  HistoryEntry,
+  HistoryOpRequest,
+  HistoryStore,
+  RestorePreview,
+} from './store.js';
+
+interface ManifestFile {
+  path: string;
+  before: string | null;
+  after: string | null;
+}
+
+interface Manifest {
+  id: string;
+  ts: string;
+  title: string;
+  nhOp: string;
+  trailers?: Record<string, string>;
+  files: ManifestFile[];
+  /** 쓰는 도중 중단돼 다음 작업에서 복구한 기록. */
+  interrupted?: boolean;
+}
+
+interface PendingFile {
+  id: string;
+  ts: string;
+  title: string;
+  nhOp: string;
+  trailers?: Record<string, string>;
+  files: { path: string; before: string | null }[];
+}
+
+/** op id: `YYYYMMDDTHHMMSSmmmZ-<hex>`. 이름순 = 시간순이 되도록 직전 op보다 항상 뒤 시각을 쓴다. */
+function opStamp(d: Date): string {
+  return d.toISOString().replace(/[-:.]/g, '');
+}
+
+function stampToMs(stamp: string): number {
+  const m = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(\d{3})Z$/.exec(stamp);
+  return m ? Date.UTC(+m[1]!, +m[2]! - 1, +m[3]!, +m[4]!, +m[5]!, +m[6]!, +m[7]!) : 0;
+}
+
+/**
+ * Git 끔 모드 이력(local-plain, gdocs ③-b). 이전본·이후본을 `.nh/s/objects/<sha256>`에 내용 주소로 두고
+ * 작업마다 `.nh/s/ops/<op>.json` manifest(상대경로, 전후 해시, 작업명)를 남긴다(W-06).
+ */
+export class SnapshotStore implements HistoryStore {
+  readonly kind = 'snapshot' as const;
+  private readonly sDir: string;
+
+  constructor(private readonly root: string) {
+    this.sDir = path.join(root, '.nh', 's');
+  }
+
+  private get objectsDir(): string {
+    return path.join(this.sDir, 'objects');
+  }
+
+  private get opsDir(): string {
+    return path.join(this.sDir, 'ops');
+  }
+
+  private get pendingFile(): string {
+    return path.join(this.sDir, 'pending.json');
+  }
+
+  async ensureReady(): Promise<void> {
+    await ensureDir(this.objectsDir);
+    await ensureDir(this.opsDir);
+  }
+
+  /** 파일 내용을 객체로 보관하고 sha를 돌려준다. 파일이 없으면 null. */
+  private async storeFile(rel: string): Promise<string | null> {
+    let bytes: Buffer;
+    try {
+      bytes = await fs.readFile(fromPosixRel(this.root, rel));
+    } catch (err) {
+      if ((err as { code?: string }).code === 'ENOENT') return null;
+      throw err;
+    }
+    const sha = sha256(bytes);
+    const obj = path.join(this.objectsDir, sha);
+    if (!(await exists(obj))) await atomicWrite(obj, bytes);
+    return sha;
+  }
+
+  private async currentSha(rel: string): Promise<string | null> {
+    try {
+      return sha256(await fs.readFile(fromPosixRel(this.root, rel)));
+    } catch (err) {
+      if ((err as { code?: string }).code === 'ENOENT') return null;
+      throw err;
+    }
+  }
+
+  /** 객체를 읽고 내용 해시가 이름과 같은지 확인한다. */
+  private async readObject(sha: string): Promise<Buffer> {
+    const bytes = await fs.readFile(path.join(this.objectsDir, sha)).catch(() => {
+      throw new NhError('snapshot-missing', '보관된 이전본을 찾지 못했어요. 되돌릴 수 없어요.', { sha });
+    });
+    if (sha256(bytes) !== sha) {
+      throw new NhError('snapshot-corrupt', '보관된 이전본이 손상됐어요. 되돌릴 수 없어요.', { sha });
+    }
+    return bytes;
+  }
+
+  /** 지난 작업이 쓰는 도중 중단됐으면 그 시점 상태를 기록으로 남긴다. */
+  private async recoverPending(): Promise<void> {
+    const pending = await readJsonOr<PendingFile | null>(this.pendingFile, null);
+    if (!pending) return;
+    const files: ManifestFile[] = [];
+    for (const f of pending.files) files.push({ path: f.path, before: f.before, after: await this.storeFile(f.path) });
+    const manifest: Manifest = { ...pending, files, interrupted: true };
+    await writeJson(path.join(this.opsDir, `${pending.id}.json`), manifest);
+    await fs.rm(this.pendingFile, { force: true });
+  }
+
+  async apply(op: HistoryOpRequest, write: () => Promise<void>): Promise<HistoryApplyResult> {
+    await this.ensureReady();
+    await this.recoverPending();
+    const latest = (await this.listOpNames())[0];
+    const latestMs = latest ? stampToMs(latest.split('-')[0]!) : 0;
+    const now = new Date(Math.max(Date.now(), latestMs + 1));
+    const id = `${opStamp(now)}-${randomBytes(3).toString('hex')}`;
+    const paths = [...new Set(op.paths)];
+    const befores: { path: string; before: string | null }[] = [];
+    for (const p of paths) befores.push({ path: p, before: await this.storeFile(p) });
+    const pending: PendingFile = { id, ts: now.toISOString(), title: op.title, nhOp: op.nhOp, files: befores };
+    if (op.trailers) pending.trailers = op.trailers;
+    await writeJson(this.pendingFile, pending);
+    try {
+      await write();
+    } catch (err) {
+      await fs.rm(this.pendingFile, { force: true });
+      throw err;
+    }
+    try {
+      const files: ManifestFile[] = [];
+      for (const b of befores) files.push({ path: b.path, before: b.before, after: await this.storeFile(b.path) });
+      const changed = files.filter((f) => f.before !== f.after);
+      if (changed.length === 0) {
+        await fs.rm(this.pendingFile, { force: true });
+        return { entry: null, preserved: true };
+      }
+      const manifest: Manifest = { id, ts: pending.ts, title: op.title, nhOp: op.nhOp, files: changed };
+      if (op.trailers) manifest.trailers = op.trailers;
+      await writeJson(path.join(this.opsDir, `${id}.json`), manifest);
+      await fs.rm(this.pendingFile, { force: true });
+      return { entry: toEntry(manifest), preserved: true };
+    } catch (err) {
+      return { entry: null, preserved: false, error: `이전본을 보관하지 못했어요: ${(err as Error).message}` };
+    }
+  }
+
+  private async loadManifest(opId: string): Promise<Manifest> {
+    if (!/^[0-9TZ]+-[0-9a-f]+$/.test(opId)) throw new NhError('op-not-found', `기록을 찾지 못했어요: ${opId}`);
+    const m = await readJsonOr<Manifest | null>(path.join(this.opsDir, `${opId}.json`), null);
+    if (!m) throw new NhError('op-not-found', `기록을 찾지 못했어요: ${opId}`);
+    return m;
+  }
+
+  /** op manifest 파일 이름, 최신 순. */
+  private async listOpNames(): Promise<string[]> {
+    try {
+      return (await fs.readdir(this.opsDir)).filter((n) => n.endsWith('.json')).sort().reverse();
+    } catch {
+      return [];
+    }
+  }
+
+  async history(limit = 20): Promise<HistoryEntry[]> {
+    const names = await this.listOpNames();
+    const out: HistoryEntry[] = [];
+    for (const n of names.slice(0, limit)) {
+      const m = await readJsonOr<Manifest | null>(path.join(this.opsDir, n), null);
+      if (m) out.push(toEntry(m));
+    }
+    return out;
+  }
+
+  async previewRestore(opId: string): Promise<RestorePreview> {
+    const m = await this.loadManifest(opId);
+    const files = [];
+    for (const f of m.files) {
+      const currentSha = await this.currentSha(f.path);
+      files.push({
+        path: f.path,
+        currentSha,
+        afterSha: f.after,
+        restoreToSha: f.before,
+        changedSinceOp: currentSha !== f.after,
+      });
+    }
+    return { opId, title: m.title, files };
+  }
+
+  async restore(opId: string, expected: Record<string, string | null>): Promise<HistoryApplyResult> {
+    const m = await this.loadManifest(opId);
+    for (const f of m.files) {
+      if (!(f.path in expected)) {
+        throw new NhError('restore-expected-missing', `되돌리기 확인값이 빠졌어요: ${f.path}. 미리보기부터 다시 해 주세요.`);
+      }
+      const cur = await this.currentSha(f.path);
+      if (cur !== expected[f.path]) {
+        throw new NhError('restore-stale', `미리보기 뒤에 파일이 바뀌어 되돌리기를 멈췄어요: ${f.path}. 미리보기부터 다시 해 주세요.`, { path: f.path });
+      }
+    }
+    // 쓰기 전에 모든 이전본을 검증한다(일부만 되돌리는 일을 막는다).
+    const contents = new Map<string, Buffer | null>();
+    for (const f of m.files) contents.set(f.path, f.before ? await this.readObject(f.before) : null);
+    return this.apply(
+      { title: `되돌리기: ${m.title}`, nhOp: 'restore', paths: m.files.map((f) => f.path), trailers: { 'Nh-Restores': opId } },
+      async () => {
+        for (const [rel, bytes] of contents) {
+          const abs = fromPosixRel(this.root, rel);
+          if (bytes === null) await fs.rm(abs, { force: true });
+          else await atomicWrite(abs, bytes);
+        }
+      },
+    );
+  }
+}
+
+function toEntry(m: Manifest): HistoryEntry {
+  return { id: m.id, ts: m.ts, title: m.title, nhOp: m.nhOp, paths: m.files.map((f) => f.path) };
+}

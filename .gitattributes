@@ -1,0 +1,5 @@
+# 픽스처는 BOM·CRLF를 바이트 그대로 보존한다.
+fixtures/** -text
+# 런처: sh는 LF, cmd는 CRLF
+plugin/bin/nh text eol=lf
+plugin/bin/nh.cmd -text

@@ -1,0 +1,7 @@
+{
+  "name": "novel-harness",
+  "version": "0.1.0",
+  "description": "소설 원고를 읽고 근거를 붙여 검수하고, 관계도·타임라인·화 흐름으로 보여 주고, 작가가 고른 설정만 확정하는 하네스. 원고는 바꾸지 않아요.",
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json"
+}
