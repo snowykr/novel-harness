@@ -17,5 +17,8 @@ export default defineConfig({
     include: ['test/**/*.test.ts'],
     testTimeout: 30_000,
     hookTimeout: 30_000,
+    // git commit은 끝난 뒤 `git maintenance run --auto --detach`를 띄워 .git/objects에 잠금 파일을 쓴다.
+    // 테스트가 임시 폴더를 바로 지우면 그 프로세스와 겹쳐 ENOTEMPTY가 난다. 테스트에서만 자동 유지보수를 끈다.
+    env: { GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_0: 'maintenance.auto', GIT_CONFIG_VALUE_0: 'false', GIT_CONFIG_KEY_1: 'gc.auto', GIT_CONFIG_VALUE_1: '0' },
   },
 });
