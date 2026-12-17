@@ -10,6 +10,8 @@ import { loadQuestions, saveQuestions } from '../src/core/questions-file.js';
 import { buildContext } from '../src/checks/context.js';
 import { runChecks } from '../src/checks/engine.js';
 import { submitJudgment } from '../src/checks/judgments.js';
+import { answerQuestions } from '../src/questions/answer.js';
+import { buildViewModel, relativeTimeline, renderDashboard, renderVisualizeFragment, timelineMermaid } from '../src/render/index.js';
 import { copyFixture, rmTmp } from './helpers.js';
 
 const OBS_FILE = path.join(path.dirname(new URL(import.meta.url).pathname), 'fixtures', 'dalui-seong.observations.json');
@@ -61,6 +63,44 @@ describe('검수 흐름', () => {
     expect(run.findings.some((f) => f.checkId === 'relation.ended-still-active' && f.severity === '오류')).toBe(true);
     const fb = run.cells.find((c) => c.checkId === 'timeline.flashback-marker' && c.unit.id === 'ch:5/s:1')!;
     expect(fb.result).toBe('통과');
+  });
+
+  it('회상 질문에 ‘회상’이라고 답하면 검사·타임라인·Mermaid·visualize가 작중 순서로 놓는다', async () => {
+    const ws = await setup({ confirm: true, widening: 2 });
+    await runChecks(ws, { scope: { mode: 'whole' } });
+    const before = await buildViewModel(ws);
+    expect(before.vm.order.some((o) => o.id === 'OC-wake-hajun')).toBe(true);
+    const q = (await loadQuestions(ws)).questions.find((x) => x.kind === 'flashback')!;
+    const out = await answerQuestions(ws, {
+      userQuote: '그건 회상이야',
+      confirmText: '이렇게 기록할게요: 5화 하준 장면은 회상. 맞나요?',
+      confirmQuote: '맞아',
+      entries: [{ questionId: q.id, interpretation: { action: 'answer', text: '5화 하준 장면은 회상', choice: 1 } }],
+    });
+    expect(out[0]!.status).toBe('recorded');
+
+    const run = await runChecks(ws, { scope: { mode: 'whole' } });
+    expect(run.findings.some((f) => f.checkId === 'timeline.death-then-act')).toBe(false);
+    expect(run.findings.some((f) => f.checkId === 'relation.ended-still-active')).toBe(false);
+    expect(run.findings.some((f) => f.refs.includes('E5-hajun') && f.checkId.startsWith('timeline.'))).toBe(false);
+
+    const { vm } = await buildViewModel(ws);
+    expect(vm.events.find((e) => e.id === 'E5-hajun')!.flashback).toBe(true);
+    expect(vm.events.find((e) => e.id === 'E5-key')!.flashback).toBeUndefined();
+    // 서술 흐름으로 이어 붙인 제약(4화 각성 → 5화 하준)은 빠지고, 하준 사망 앞에 놓인다
+    expect(vm.order.some((o) => o.id === 'OC-wake-hajun')).toBe(false);
+    expect(vm.order.some((o) => o.a === 'E5-hajun' && o.b === 'E3-death' && o.relation === 'before')).toBe(true);
+    const tl = relativeTimeline(vm);
+    const ev = (id: string) => tl.events.find((e) => e.id === id)!;
+    expect(ev('E5-hajun').flashback).toBe(true);
+    expect(ev('E5-hajun').layer).toBeLessThan(ev('E3-death').layer);
+    expect(ev('E5-hajun').layer).toBeLessThan(ev('E4-wake').layer);
+    const mm = timelineMermaid(vm);
+    expect(mm.code).toMatch(/\["회상 · 하준이 리안의 검/);
+    expect(mm.code).toContain('class ');
+    expect(mm.caption).toContain('회상');
+    expect(renderDashboard(vm)).toMatch(/class="nh-event [^"]*flashback[^"]*" data-event="E5-hajun"/);
+    expect(renderVisualizeFragment(vm, 'timeline')).toContain('(회상) 하준이 리안의 검 자세를 고쳐 줌');
   });
 
   it('미확정 관찰만 있으면 오류 대신 의심', async () => {

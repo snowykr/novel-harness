@@ -15,6 +15,7 @@ import type {
   QuestionStatus,
 } from '../core/types.js';
 import { findOrderCycles, type OrderCycle } from './cycle.js';
+import { planFlashbacks, type FlashbackPlan } from './flashback.js';
 import { formatMinutes, gapToRange, MINUTES, normalizeExpression, parseAge, type Range } from './gap.js';
 import { Network, OrderQuery, type BfResult, type NetConstraint } from './stn.js';
 
@@ -145,6 +146,8 @@ export class OrderGate {
   readonly cycles: CycleResult[];
   /** approx-tension 질문이 걸린 사건 쌍(a|b 정렬) → 판정. */
   readonly approxQuestions = new Map<string, Extract<Verdict, { type: 'question-gap' }>>();
+  /** 작가가 회상으로 정한 장면의 작중 배치(빼는 서술 제약·사망 앞 고정). */
+  readonly flashbacks: FlashbackPlan;
   private readonly pos = new Map<string, PosInfo>();
   private readonly eventByLabel = new Map<string, string>();
 
@@ -156,9 +159,16 @@ export class OrderGate {
       const p = eventPos(e);
       if (p) this.pos.set(e.id, p);
     }
+    this.flashbacks = planFlashbacks({
+      events: input.events,
+      constraints: input.constraints,
+      facts: input.facts,
+      resolve: (n) => input.resolve(n),
+      answer: (loc) => input.answer('flashback', loc),
+    });
     const netCons: NetConstraint[] = [];
     for (const c of input.constraints) {
-      if (c.status === 'rejected') continue;
+      if (c.status === 'rejected' || this.flashbacks.dropped.has(c.id)) continue;
       const missing = [c.a, c.b].filter((x) => !this.events.has(x));
       if (missing.length > 0) {
         this.anchorIssues.push({
@@ -183,6 +193,10 @@ export class OrderGate {
         a: nc.a,
         b: nc.b,
       });
+    }
+    for (const an of this.flashbacks.anchors) {
+      netCons.push({ key: an.key, a: an.a, b: an.b, relation: 'before', lo: 0, hi: Infinity, approx: false, strict: true });
+      this.metas.set(an.key, this.settingMeta(an.key, [an.fact], `설정: “${an.fact.evidence[0]?.quote ?? an.fact.value}” (회상 장면은 이보다 앞이에요)`));
     }
     for (const f of input.facts) {
       if (f.status === 'rejected' || f.predicate.trim() !== '기준 미상') continue;

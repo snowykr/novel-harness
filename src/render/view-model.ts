@@ -8,6 +8,8 @@ import { computeIndex } from '../core/index-build.js';
 import { loadQuestions } from '../core/questions-file.js';
 import { loadRegistry } from '../core/sources.js';
 import { settingCounts } from '../core/status.js';
+import { planFlashbacks } from '../order/flashback.js';
+import { questionDedupKey } from '../questions/raise.js';
 import {
   BundleSchema,
   CoverageCellSchema,
@@ -158,6 +160,19 @@ export function viewModelFromInputs(input: ViewModelInputs): ViewModel {
   for (const ev of eventObs) eventByKey.set(norm(ev.id), ev.id);
   const resolveEvent = (ref: string) => eventByKey.get(norm(ref));
   const eventChapter = new Map<string, number>();
+  // 작가가 회상으로 정한 장면: 서술 흐름으로 잇는 제약을 빼고 작중 순서(등장인물 사망 앞)로 놓는다(검사 게이트와 같은 계획).
+  const questionList = input.questions ?? [];
+  const flash = planFlashbacks({
+    events: eventObs,
+    constraints: of('orderConstraint'),
+    facts: of('fact'),
+    resolve,
+    answer: (loc) => {
+      const key = questionDedupKey({ kind: 'flashback', target: { locator: loc } });
+      const q = [...questionList].reverse().find((x) => (x.dedupKey ?? questionDedupKey(x)) === key);
+      return q ? { status: q.status, ...(q.answer?.choice !== undefined ? { choice: q.answer.choice } : {}) } : undefined;
+    },
+  });
   const events: VM['events'] = eventObs.map((ev) => {
     const chapter = ev.chapter ?? minDefined(ev.evidence.map((l) => manuscriptChapter(l, manuscript)));
     if (chapter) eventChapter.set(ev.id, chapter);
@@ -172,6 +187,7 @@ export function viewModelFromInputs(input: ViewModelInputs): ViewModel {
       ...(ev.note ? { summary: ev.note } : {}),
       causes: [],
       status: ev.status,
+      ...(flash.events.has(ev.id) ? { flashback: true } : {}),
       evidence: ev.evidence,
     };
   });
@@ -246,6 +262,7 @@ export function viewModelFromInputs(input: ViewModelInputs): ViewModel {
   // 순서 제약
   const order: VM['order'] = [];
   for (const c of of('orderConstraint')) {
+    if (flash.dropped.has(c.id)) continue;
     const a = resolveEvent(c.a);
     const b = resolveEvent(c.b);
     if (!a || !b) continue;
@@ -260,6 +277,7 @@ export function viewModelFromInputs(input: ViewModelInputs): ViewModel {
       status: c.status,
     });
   }
+  for (const an of flash.anchors) order.push({ id: an.key, a: an.a, b: an.b, relation: 'before', label: an.label, source: an.source, status: an.status });
 
   // 아크
   const arcObs = of('arc');
@@ -464,6 +482,7 @@ export function cutToReveal(vm: ViewModel, upto: number, ctx: RevealContext): Vi
     if (ev.location && kept.has(ev.location)) out.location = ev.location;
     if (ev.summary && allVisible(ev.evidence)) out.summary = ev.summary;
     if (ev.status) out.status = ev.status;
+    if (ev.flashback) out.flashback = true;
     return [out];
   });
   const keptEvents = new Set(events.map((e) => e.id));

@@ -270,6 +270,8 @@ export interface TimelineEvent {
   isolated: boolean;
   /** 순환에 걸려 층을 정하지 못함. */
   cycle: boolean;
+  /** 작가가 회상으로 정한 장면(서술 순서가 아니라 작중 순서로 놓임). */
+  flashback: boolean;
 }
 export interface TimelineEdge {
   id: string;
@@ -363,6 +365,7 @@ export function relativeTimeline(vm: VM): RelativeTimeline {
       unordered: false,
       isolated,
       cycle: cyc,
+      flashback: e.flashback === true,
     };
   });
   // 같은 층에서 서로 다른 묶음 = 순서 미정

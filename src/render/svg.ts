@@ -199,15 +199,15 @@ export function svgTimeline(tl: RelativeTimeline, vm: ViewModel, opts: { width?:
     const lanes = lanesOfEvent(ev, tl.lanes);
     lanes.forEach((lane, i) => {
       const p = pos(ev.id, lane);
-      const cls = `nh-event s-${ev.status ?? 'candidate'}${ev.unordered ? ' unordered' : ''}${ev.cycle ? ' cycle' : ''}${i > 0 ? ' echo' : ''}`;
-      const sub = [ev.chapter ? `${ev.chapter}화` : '', ev.location ? nameOf(ev.location) : ''].filter(Boolean).join(' · ');
+      const cls = `nh-event s-${ev.status ?? 'candidate'}${ev.unordered ? ' unordered' : ''}${ev.cycle ? ' cycle' : ''}${ev.flashback ? ' flashback' : ''}${i > 0 ? ' echo' : ''}`;
+      const sub = [ev.chapter ? `${ev.chapter}화${ev.flashback ? ' 회상' : ''}` : ev.flashback ? '회상' : '', ev.location ? nameOf(ev.location) : ''].filter(Boolean).join(' · ');
       parts.push(
         `<g class="${cls}" data-event="${esc(ev.id)}" tabindex="0" role="button" aria-label="${esc(ev.title)}">` +
-          `<title>${esc(`${ev.title}${sub ? ` (${sub})` : ''}${ev.unordered ? ' · 순서 미정' : ''}`)}</title>` +
+          `<title>${esc(`${ev.title}${sub ? ` (${sub})` : ''}${ev.flashback ? ' · 회상(작중 순서로 놓음)' : ''}${ev.unordered ? ' · 순서 미정' : ''}`)}</title>` +
           `<rect x="${r1(p.x)}" y="${r1(p.y)}" width="${r1(boxW)}" height="${boxH}" rx="8"/>` +
           `<text class="nh-etitle" x="${r1(p.x + 8)}" y="${r1(p.y + 17)}">${esc(clip(ev.title, Math.max(4, Math.floor(boxW / 13))))}</text>` +
           `<text class="nh-esub" x="${r1(p.x + 8)}" y="${r1(p.y + 32)}">${esc(clip(sub, Math.floor(boxW / 11)))}</text>` +
-          (ev.unordered && i === 0 ? `<text class="nh-ebadge" x="${r1(p.x + boxW - 4)}" y="${r1(p.y - 3)}" text-anchor="end">순서 미정</text>` : '') +
+          (i === 0 && (ev.unordered || ev.flashback) ? `<text class="nh-ebadge" x="${r1(p.x + boxW - 4)}" y="${r1(p.y - 3)}" text-anchor="end">${[ev.flashback ? '회상' : '', ev.unordered ? '순서 미정' : ''].filter(Boolean).join(' · ')}</text>` : '') +
           '</g>',
       );
     });

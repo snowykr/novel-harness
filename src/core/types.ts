@@ -733,6 +733,8 @@ export const ViewModelSchema = z.object({
     summary: z.string().optional(),
     causes: z.array(z.string()).default([]),
     status: VMStatusSchema.optional(),
+    /** 작가가 회상(또는 꿈)으로 정한 장면. 작중 순서로 놓는다. */
+    flashback: z.boolean().optional(),
     evidence: z.array(LocatorSchema).default([]),
   })),
   order: z.array(z.object({

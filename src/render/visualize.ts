@@ -55,7 +55,7 @@ ${r} .nh-badge circle{fill:var(--red)} ${r} .nh-badge.q circle{fill:var(--purple
 ${r} .nh-lane{fill:transparent;stroke:var(--border)} ${r} .nh-lanelabel{font-weight:600}
 ${r} .nh-same{stroke:var(--muted-foreground);stroke-dasharray:2 3}
 ${r} .nh-oedge path{fill:none;stroke:var(--muted-foreground);stroke-width:1.6} ${r} .nh-oedge.conflict path{stroke:var(--red);stroke-width:2.4}
-${r} .nh-event rect{fill:var(--card);stroke:var(--foreground);stroke-width:1.4} ${r} .nh-event.unordered rect,${r} .nh-event.s-candidate rect{stroke-dasharray:4 3} ${r} .nh-event.cycle rect{stroke:var(--red)} ${r} .nh-event.echo rect{fill:var(--muted)}
+${r} .nh-event rect{fill:var(--card);stroke:var(--foreground);stroke-width:1.4} ${r} .nh-event.unordered rect,${r} .nh-event.s-candidate rect{stroke-dasharray:4 3} ${r} .nh-event.cycle rect{stroke:var(--red)} ${r} .nh-event.echo rect{fill:var(--muted)} ${r} .nh-event.flashback rect{stroke-dasharray:2 2;stroke-width:2}
 ${r} .nh-etitle{font-weight:600} ${r} .nh-ebadge{fill:var(--purple)!important;font-size:10.5px}
 ${r} .nh-arc rect{fill:color-mix(in srgb,var(--viz-series-2) 18%,transparent)}
 ${r} .nh-bar{fill:color-mix(in srgb,var(--viz-series-1) 35%,transparent)} ${r} .nh-tension{fill:none;stroke:var(--viz-series-1);stroke-width:2.2} ${r} .nh-tdot{fill:var(--viz-series-1)} ${r} .nh-flow-issue{fill:var(--red)}
@@ -118,8 +118,11 @@ export function renderVisualizeFragment(vm: ViewModel, view: VisualizeView, opts
     case 'timeline': {
       const tl = relativeTimeline(vm);
       svg = svgTimeline(tl, vm, { width });
-      legend = '<span>왼쪽 → 오른쪽 = 작중 순서(간격 비례 아님)</span><span>점선 상자 = 순서 미정</span><span style="color:var(--red)">빨간 선 = 순서 충돌</span>';
-      const evName = (id: string) => vm.events.find((e) => e.id === id)?.title ?? id;
+      legend = '<span>왼쪽 → 오른쪽 = 작중 순서(간격 비례 아님)</span><span>점선 상자 = 순서 미정</span><span style="color:var(--red)">빨간 선 = 순서 충돌</span>' + (tl.events.some((e) => e.flashback) ? '<span>‘회상’ = 서술한 화가 아니라 작중 시점에 놓음</span>' : '');
+      const evName = (id: string) => {
+        const ev = vm.events.find((e) => e.id === id);
+        return ev ? `${ev.flashback ? '(회상) ' : ''}${ev.title}` : id;
+      };
       table = tableHtml('사건 순서', ['앞', '뒤', '간격', '상태'], tl.edges.map((e) => [evName(e.from), evName(e.to), e.label, STATUS_LABEL[e.status]]));
       break;
     }

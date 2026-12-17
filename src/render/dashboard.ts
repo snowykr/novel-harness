@@ -121,12 +121,12 @@ function timelineTab(vm: ViewModel): string {
   const tl = relativeTimeline(vm);
   const byChapter = vm.chapters.map((c) => {
     const evs = vm.events.filter((e) => e.chapter === c.no);
-    return `<tr><th>${c.no}화</th><td>${evs.length ? evs.map((e) => `<button class="ref" data-event="${esc(e.id)}">${esc(e.title)}</button>`).join('') : '<span class="hint">—</span>'}</td><td>${c.reveals.map((r) => `<span class="chip">${esc(r)}</span>`).join(' ')}</td></tr>`;
+    return `<tr><th>${c.no}화</th><td>${evs.length ? evs.map((e) => `<button class="ref" data-event="${esc(e.id)}">${e.flashback ? '회상 · ' : ''}${esc(e.title)}</button>`).join('') : '<span class="hint">—</span>'}</td><td>${c.reveals.map((r) => `<span class="chip">${esc(r)}</span>`).join(' ')}</td></tr>`;
   }).join('');
   return `<h2 class="sec-title">작중 상대 순서 <span class="hint">날짜 없이 앞뒤 관계만으로 단계를 나눴어요. 같은 단계는 서로 순서를 모르거나 동시예요. 간격은 비례하지 않아요.</span></h2>
 ${tl.hasCycle ? '<div class="banner partial">순서가 돌고 도는 곳이 있어요. 빨간 선을 확인해 주세요.</div>' : ''}
 <div class="card scroll">${svgTimeline(tl, vm, { width: 1000 })}</div>
-<div class="legend"><span><i class="lg ev"></i>확정 사건</span><span><i class="lg ev dashed"></i>미확정·순서 미정</span><span><i class="ll conflict"></i>순서 충돌</span><span><i class="ll same"></i>같은 사건(여러 인물)</span></div>
+<div class="legend"><span><i class="lg ev"></i>확정 사건</span><span><i class="lg ev dashed"></i>미확정·순서 미정</span><span><i class="ll conflict"></i>순서 충돌</span><span><i class="ll same"></i>같은 사건(여러 인물)</span>${tl.events.some((e) => e.flashback) ? '<span><i class="lg ev flashback"></i>회상(서술한 화가 아니라 작중 시점에 놓음)</span>' : ''}</div>
 <div id="tl-detail" class="card" aria-live="polite"><p class="hint">사건을 누르면 앞뒤 순서와 근거가 나와요.</p></div>
 <h2 class="sec-title">서술 순서상 공개 <span class="hint">화별로 나오는 사건과 독자에게 드러나는 것이에요.</span></h2>
 <div class="card scroll"><table class="tbl"><thead><tr><th>화</th><th>사건</th><th>드러나는 것</th></tr></thead><tbody>${byChapter || '<tr><td colspan="3" class="hint">화 정보가 없어요.</td></tr>'}</tbody></table></div>`;

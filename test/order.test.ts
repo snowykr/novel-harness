@@ -224,8 +224,19 @@ describe('죽은 뒤 행동과 회상 표지', () => {
 
   it('작가가 ‘현재’라고 답하면(선택 3) present, 답 대기면 pending', () => {
     expect(deathWorld(undefined, { status: 'answered', choice: 3 }).g.deathThenAct()[0]!.flashback).toBe('present');
-    expect(deathWorld(undefined, { status: 'answered', choice: 1 }).g.deathThenAct()[0]!.flashback).toBe('marked');
     expect(deathWorld(undefined, { status: 'open' }).g.deathThenAct()[0]!.flashback).toBe('pending');
+  });
+
+  it('작가가 ‘회상’이라고 답하면(선택 1) 서술 흐름 제약을 빼고 사망 앞에 놓아 판정하지 않는다', () => {
+    const { g, act } = deathWorld(undefined, { status: 'answered', choice: 1 });
+    expect(g.flashbackState(act)).toBe('marked');
+    expect([...g.flashbacks.events]).toEqual(['E5']);
+    expect([...g.flashbacks.dropped]).toEqual(['o2']);
+    expect(g.flashbacks.anchors.map((a) => [a.a, a.b])).toEqual([['E5', 'D']]);
+    expect(g.deathThenAct()).toEqual([]);
+    expect(g.query!.forcedBefore('E5', 'D')).toBe(true);
+    // 원문 표지만 있고 작가가 정하지 않았으면 배치는 그대로
+    expect(deathWorld('그때 하준이 리안의 어깨를 두드렸다.').g.flashbacks.dropped.size).toBe(0);
   });
 
   it('서술은 먼저인데 작중으로 뒤인 사건(순서 역전)을 찾는다', () => {

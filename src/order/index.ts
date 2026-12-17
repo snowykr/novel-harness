@@ -3,3 +3,4 @@ export * from './gap.js';
 export * from './stn.js';
 export * from './cycle.js';
 export * from './gate.js';
+export * from './flashback.js';

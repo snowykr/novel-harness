@@ -104,7 +104,7 @@ export function timelineMermaid(vm: ViewModel, opts: { maxNodes?: number; tl?: R
   if (!shown.length) lines.push('  empty["아직 확인된 사건이 없어요"]');
   for (const ev of shown) {
     const sub = [ev.location ? nameOf(ev.location) : '', ev.participants.slice(0, 2).map(nameOf).join('·')].filter(Boolean).join(' · ');
-    lines.push(`  ${id(ev.id)}["${mt(ev.title, 30)}${sub ? `<br/>${mt(sub, 30)}` : ''}"]`);
+    lines.push(`  ${id(ev.id)}["${ev.flashback ? '회상 · ' : ''}${mt(ev.title, 30)}${sub ? `<br/>${mt(sub, 30)}` : ''}"]`);
   }
   const edgeLines: { line: string; conflict: boolean }[] = [];
   for (const e of tl.edges) {
@@ -122,12 +122,15 @@ export function timelineMermaid(vm: ViewModel, opts: { maxNodes?: number; tl?: R
   if (unk.length) lines.push(`  class ${unk.join(',')} unknown`);
   const cyc = shown.filter((e) => e.cycle).map((e) => id(e.id));
   if (cyc.length) lines.push(`  class ${cyc.join(',')} cycle`);
+  const fb = shown.filter((e) => e.flashback).map((e) => id(e.id));
+  if (fb.length) lines.push('  classDef flashback fill:#f3eefb,stroke:#7d5ba6', `  class ${fb.join(',')} flashback`);
   const conflictIdx = edgeLines.map((x, i) => (x.conflict ? i : -1)).filter((i) => i >= 0);
   if (conflictIdx.length) lines.push(`  linkStyle ${conflictIdx.join(',')} stroke:#c0392b,stroke-width:2px`);
   const omittedN = ordered.length - shown.length;
   const caption = [
     '왼쪽에서 오른쪽으로 작중 순서예요. 간격은 비례하지 않아요.',
     unk.length ? '점선 테두리는 서로 순서를 모르는 사건이에요.' : '',
+    fb.length ? '‘회상’ 사건은 서술한 화가 아니라 작중 시점에 놓았어요.' : '',
     conflictIdx.length ? '빨간 선은 순서가 서로 맞지 않는 곳이에요.' : '',
     omittedN ? `사건 ${omittedN}개는 생략했어요.${opts.dashboardLink ? ` 전체판: ${opts.dashboardLink}` : ''}` : '',
   ].filter(Boolean).join(' ');
