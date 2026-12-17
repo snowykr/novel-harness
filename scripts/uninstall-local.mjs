@@ -2,9 +2,9 @@
 // install-local.mjs로 설치한 novel-harness를 Codex에서 제거한다. 작품 폴더(.nh/ 포함)는 건드리지 않는다.
 //
 //   node scripts/uninstall-local.mjs [--codex <codex 경로>] [--keep-marketplace]
-import path from 'node:path';
 import {
-  MARKETPLACE, PLUGIN_ID, REPO_ROOT, backupConfig, codexHome, findCodex, log, missingLines, parseFlags, runCodex, runCodexJson,
+  MARKETPLACE, PLUGIN_ID, REPO_ROOT, assertPluginCommands, backupConfig, codexHome, findCodex, log, missingLines, parseFlags, runCodex,
+  runCodexJson, samePath,
 } from './lib/codex-cli.mjs';
 
 const flags = parseFlags(process.argv.slice(2));
@@ -12,8 +12,10 @@ const flags = parseFlags(process.argv.slice(2));
 async function main() {
   const codex = await findCodex(typeof flags.get('codex') === 'string' ? flags.get('codex') : undefined);
   const home = codexHome();
-  log(`Codex: ${codex}`);
+  const version = (await runCodex(codex, ['--version'])).stdout.trim();
+  log(`Codex: ${codex} (${version})`);
   log(`CODEX_HOME: ${home}`);
+  await assertPluginCommands(codex, version);
   const backup = await backupConfig(home);
   if (backup) log(`config.toml 백업: ${backup}`);
 
@@ -26,7 +28,7 @@ async function main() {
   if (!flags.has('keep-marketplace')) {
     const ms = await runCodexJson(codex, ['plugin', 'marketplace', 'list']);
     const m = (ms.marketplaces ?? []).find((x) => x.name === MARKETPLACE);
-    if (m && path.resolve(m.marketplaceSource?.source ?? m.root ?? '') === REPO_ROOT) {
+    if (m && samePath(m.marketplaceSource?.source ?? m.root, REPO_ROOT)) {
       await runCodex(codex, ['plugin', 'marketplace', 'remove', MARKETPLACE]);
       log('마켓플레이스를 제거했어요.');
     } else if (m) log(`'${MARKETPLACE}' 마켓플레이스가 다른 위치(${m.root})를 가리켜 그대로 뒀어요.`);

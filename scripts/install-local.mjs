@@ -10,7 +10,8 @@ import { execFile } from 'node:child_process';
 import { access, chmod, constants, readdir, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import {
-  MARKETPLACE, PLUGIN_ID, REPO_ROOT, backupConfig, codexHome, findCodex, log, missingLines, parseFlags, runCodex, runCodexJson,
+  MARKETPLACE, PLUGIN_ID, REPO_ROOT, assertPluginCommands, backupConfig, codexHome, findCodex, log, missingLines, parseFlags, runCodex,
+  runCodexJson, samePath,
 } from './lib/codex-cli.mjs';
 
 const flags = parseFlags(process.argv.slice(2));
@@ -39,6 +40,9 @@ async function checkPackage() {
   if (manifest.name !== 'novel-harness' || market.name !== MARKETPLACE) throw new Error('플러그인·마켓플레이스 이름이 예상과 달라요.');
   const launcher = path.join(pluginDir, 'bin', 'nh');
   if ((await readFile(launcher, 'utf8')).includes('\r')) throw new Error('bin/nh에 CRLF가 있어요(LF여야 해요).');
+  const cmd = await readFile(path.join(pluginDir, 'bin', 'nh.cmd'));
+  if (cmd.some((b) => b > 0x7f)) throw new Error('bin/nh.cmd에 ASCII가 아닌 글자가 있어요.');
+  if (cmd.toString('latin1').replace(/\r\n/g, '').includes('\n')) throw new Error('bin/nh.cmd 줄 끝이 CRLF가 아니에요.');
   if (process.platform !== 'win32') {
     const mode = (await stat(launcher)).mode;
     if ((mode & 0o111) === 0) await chmod(launcher, 0o755);
@@ -55,6 +59,8 @@ async function main() {
   const version = (await runCodex(codex, ['--version'])).stdout.trim();
   log(`Codex: ${codex} (${version})`);
   log(`CODEX_HOME: ${home}`);
+  await assertPluginCommands(codex, version);
+  log('플러그인 명령 지원 확인');
 
   if (!flags.has('skip-build')) log(await build());
   const pkg = await checkPackage();
@@ -69,7 +75,7 @@ async function main() {
 
   const before = await runCodexJson(codex, ['plugin', 'marketplace', 'list']);
   const existing = (before.marketplaces ?? []).find((m) => m.name === MARKETPLACE);
-  const sameRoot = existing && path.resolve(existing.marketplaceSource?.source ?? existing.root ?? '') === REPO_ROOT;
+  const sameRoot = existing && samePath(existing.marketplaceSource?.source ?? existing.root, REPO_ROOT);
   if (existing && !sameRoot) {
     log(`다른 위치의 '${MARKETPLACE}' 마켓플레이스(${existing.root})를 이 저장소로 바꿔요.`);
     await runCodex(codex, ['plugin', 'remove', PLUGIN_ID], { allowFail: true });
