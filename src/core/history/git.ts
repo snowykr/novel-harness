@@ -11,8 +11,10 @@ import type {
   HistoryQuery,
   HistoryStore,
   RestoreFilePlan,
+  RestoreLabel,
   RestorePreview,
 } from './store.js';
+import { restoreDiff } from './diff.js';
 
 export interface GitInfo {
   path: string;
@@ -197,13 +199,13 @@ export class GitStore implements HistoryStore {
     }
   }
 
-  async history({ limit = 20, hideOps }: HistoryQuery = {}): Promise<HistoryEntry[]> {
+  async history({ limit = 20, hideOps, until }: HistoryQuery = {}): Promise<HistoryEntry[]> {
     await this.ensureReady();
     const head = await this.run(['rev-parse', '--verify', '-q', 'HEAD'], { allowFail: true });
     if (head.code !== 0) return [];
     // 걸러낼 작업이 있으면 -n으로 자르지 않고 걸러낸 뒤 limit건만 파일 목록을 읽는다.
     const r = await this.run([
-      'log', ...(hideOps?.size ? [] : [`-n${limit}`]), '--grep=^Nh-Op:', '-E',
+      'log', ...(hideOps?.size || until ? [] : [`-n${limit}`]), '--grep=^Nh-Op:', '-E',
       '--format=%H%x1f%aI%x1f%s%x1f%(trailers:key=Nh-Op,valueonly,separator=%x2c)%x1e', '--', '.',
     ]);
     const out: HistoryEntry[] = [];
@@ -213,6 +215,7 @@ export class GitStore implements HistoryStore {
       if (!line) continue;
       const [sha = '', ts = '', title = '', rawOp = ''] = line.split('\x1f');
       const nhOp = rawOp.trim();
+      if (until && sha.startsWith(until)) break;
       if (hideOps?.has(nhOp)) continue;
       out.push({ id: sha.slice(0, 12), ts, title, nhOp, paths: await this.commitFiles(sha) });
     }
@@ -239,13 +242,18 @@ export class GitStore implements HistoryStore {
     return r.code === 0 ? r.stdoutBuf : null;
   }
 
-  private async currentSha(rel: string): Promise<string | null> {
+  private async currentBytes(rel: string): Promise<Buffer | null> {
     try {
-      return sha256(await fs.readFile(fromPosixRel(this.root, rel)));
+      return await fs.readFile(fromPosixRel(this.root, rel));
     } catch (err) {
       if ((err as { code?: string }).code === 'ENOENT') return null;
       throw err;
     }
+  }
+
+  private async currentSha(rel: string): Promise<string | null> {
+    const bytes = await this.currentBytes(rel);
+    return bytes ? sha256(bytes) : null;
   }
 
   async previewRestore(opId: string): Promise<RestorePreview> {
@@ -256,13 +264,21 @@ export class GitStore implements HistoryStore {
       const after = await this.blob(sha, rel);
       const before = hasParent ? await this.blob(`${sha}^`, rel) : null;
       const afterSha = after ? sha256(after) : null;
-      const currentSha = await this.currentSha(rel);
-      files.push({ path: rel, currentSha, afterSha, restoreToSha: before ? sha256(before) : null, changedSinceOp: currentSha !== afterSha });
+      const current = await this.currentBytes(rel);
+      const currentSha = current ? sha256(current) : null;
+      files.push({
+        path: rel,
+        currentSha,
+        afterSha,
+        restoreToSha: before ? sha256(before) : null,
+        changedSinceOp: currentSha !== afterSha,
+        diff: restoreDiff(current, before),
+      });
     }
     return { opId: sha.slice(0, 12), title, files };
   }
 
-  async restore(opId: string, expected: Record<string, string | null>, only?: Set<string>): Promise<HistoryApplyResult> {
+  async restore(opId: string, expected: Record<string, string | null>, only?: Set<string>, label: RestoreLabel = {}): Promise<HistoryApplyResult> {
     await this.ensureReady();
     const { sha, title, hasParent } = await this.resolveOp(opId);
     const rels = (await this.commitFiles(sha)).filter((rel) => !only || only.has(rel));
@@ -277,7 +293,7 @@ export class GitStore implements HistoryStore {
       contents.set(rel, hasParent ? await this.blob(`${sha}^`, rel) : null);
     }
     return this.apply(
-      { title: `되돌리기: ${title}`, nhOp: 'restore', paths: rels, trailers: { 'Nh-Restores': sha } },
+      { title: label.title ?? `되돌리기: ${title}`, nhOp: 'restore', paths: rels, trailers: { 'Nh-Restores': sha, ...(label.trailers ?? {}) } },
       async () => {
         for (const [rel, bytes] of contents) {
           const abs = fromPosixRel(this.root, rel);

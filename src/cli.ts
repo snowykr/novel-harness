@@ -162,7 +162,9 @@ async function cmdHistory(p: Parsed): Promise<number> {
   const limit = Number(flagStr(p, 'limit') ?? '20');
   const entries = await listHistory(ws, Number.isFinite(limit) && limit > 0 ? limit : 20);
   if (entries.length === 0) out('아직 기록이 없어요.');
-  for (const e of entries) out(`${e.id}  ${e.ts.slice(0, 16).replace('T', ' ')}  ${e.title}`);
+  for (const e of entries) {
+    out(`${e.id}  ${e.ts.slice(0, 16).replace('T', ' ')}  ${e.title}${e.docs.length > 0 ? `  [${e.docs.join(', ')}]` : ''}`);
+  }
   return 0;
 }
 

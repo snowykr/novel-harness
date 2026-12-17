@@ -26,6 +26,8 @@ export interface HistoryQuery {
   limit?: number;
   /** 빼고 볼 작업 종류(nhOp). */
   hideOps?: ReadonlySet<string>;
+  /** 이 id의 기록에 닿으면 멈춘다(그 기록은 빼고). 어떤 기록 뒤에 쌓인 기록만 볼 때 쓴다. */
+  until?: string;
 }
 
 export interface HistoryEntry {
@@ -58,6 +60,25 @@ export interface RestoreFilePlan {
   restoreToSha: string | null;
   /** 작업 이후에 파일이 또 바뀌었는지. */
   changedSinceOp: boolean;
+  /** 지금 내용 → 되돌릴 내용의 줄 요약. 이전본을 읽지 못하면 없다. */
+  diff?: RestoreDiff;
+}
+
+export interface RestoreDiff {
+  /** 되돌리면 사라지는 줄 수(빈 줄 제외). */
+  removedLines: number;
+  /** 되돌리면 다시 생기는 줄 수(빈 줄 제외). */
+  addedLines: number;
+  /** 사라지는 줄 보기(앞의 몇 줄, 잘라서). */
+  removedSample: string[];
+  /** 다시 생기는 줄 보기. */
+  addedSample: string[];
+}
+
+/** 되돌리기 기록의 제목·추가 트레일러(일부 되돌리기 등). 없으면 `되돌리기: <제목>`. */
+export interface RestoreLabel {
+  title?: string;
+  trailers?: Record<string, string>;
 }
 
 export interface RestorePreview {
@@ -78,5 +99,5 @@ export interface HistoryStore {
   history(query?: HistoryQuery): Promise<HistoryEntry[]>;
   previewRestore(opId: string): Promise<RestorePreview>;
   /** expected: path → previewRestore가 돌려준 currentSha. 하나라도 다르면 거부한다. */
-  restore(opId: string, expected: Record<string, string | null>, only?: Set<string>): Promise<HistoryApplyResult>;
+  restore(opId: string, expected: Record<string, string | null>, only?: Set<string>, label?: RestoreLabel): Promise<HistoryApplyResult>;
 }

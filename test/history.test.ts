@@ -115,7 +115,13 @@ describe('SnapshotStore', () => {
     await expect(restoreOp(ws, op.entry!.id, expected)).rejects.toThrow('미리보기 뒤에 파일이 바뀌어');
     const preview2 = await previewRestore(ws, op.entry!.id);
     expect(preview2.files[0]!.changedSinceOp).toBe(true);
-    const res = await restoreOp(ws, op.entry!.id, Object.fromEntries(preview2.files.map((f) => [f.path, f.currentSha])));
+    expect(preview2.conflicts).toEqual([settingFile]);
+    expect(preview2.files[0]!.laterOps).toEqual([]);
+    expect(preview2.notes.join('\n')).toContain('직접 또 고친 내용');
+    const expected2 = Object.fromEntries(preview2.files.map((f) => [f.path, f.currentSha]));
+    // 그 뒤 변경도 사라지므로 작가가 다시 확인해야 한다.
+    await expect(restoreOp(ws, op.entry!.id, expected2)).rejects.toThrow('이 기록 뒤에 또 바뀐 문서가 있어');
+    const res = await restoreOp(ws, op.entry!.id, expected2, { confirmLater: true });
     expect(res.preserved).toBe(true);
     expect(await fs.readFile(ws.abs(settingFile))).toEqual(original);
     expect((await listHistory(ws))[0]!.nhOp).toBe('restore');

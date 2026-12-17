@@ -3,10 +3,10 @@ import path from 'node:path';
 import { NhError } from '../errors.js';
 import { sha256 } from '../hash.js';
 import { AUTHOR_DIRS, NH_PATHS, applyWithHistory, createHistoryStore, readUnsaved, type Workspace } from '../workspace.js';
-import { STATE_OP, type HistoryApplyResult, type HistoryEntry, type RestorePreview } from './store.js';
+import { STATE_OP, type HistoryApplyResult, type HistoryEntry, type RestoreFilePlan, type RestoreLabel, type RestorePreview } from './store.js';
 import { readJsonOr, withLock, writeJson } from '../fsx.js';
 
-export type { HistoryApplyResult, HistoryEntry, HistoryOpRequest, HistoryStore, RestorePreview, RestoreFilePlan } from './store.js';
+export type { HistoryApplyResult, HistoryEntry, HistoryOpRequest, HistoryStore, RestoreDiff, RestorePreview, RestoreFilePlan } from './store.js';
 export { CHECKPOINT_OPS, STATE_OP } from './store.js';
 export { GitStore, findGit, gitInstallGuidance } from './git.js';
 export { SnapshotStore } from './snapshot.js';
@@ -19,46 +19,151 @@ const RESTORE_FORBIDDEN = new Set<string>([NH_PATHS.decisions, NH_PATHS.config])
  */
 const isNhState = (rel: string) => rel === '.nh' || rel.startsWith('.nh/');
 
+/** 이 기록 뒤에 같은 파일을 또 바꾼 기록(최근 순). */
+export interface LaterOp {
+  id: string;
+  ts: string;
+  title: string;
+}
+
+export interface RestoreFileView extends RestoreFilePlan {
+  /** 이 기록 뒤에 이 파일을 또 바꾼 기록. 비었는데 changedSinceOp이면 기록 없이(직접) 고친 것이다. */
+  laterOps: LaterOp[];
+}
+
 export interface RestorePreviewWithNotes extends RestorePreview {
+  /** 이번에 되돌릴 문서(질문함·확정 기록 제외, paths를 줬으면 그 문서만). */
+  files: RestoreFileView[];
+  /** 이 기록이 바꾼 작품 문서 전체. paths는 이 안에서 고른다. */
+  opDocs: string[];
+  /** 이 기록의 문서 중 이번에 그대로 두는 것(일부 되돌리기). */
+  untouched: string[];
+  /** 이 기록 뒤에 또 바뀐 문서. 하나라도 있으면 작가가 다시 확인해야(confirmLater) 되돌린다. */
+  conflicts: string[];
   /** 되돌릴 수 없는 이유(있으면 restore가 거부된다). */
   blocked: string[];
   /** 작가에게 보여 줄 주의(작업 뒤에 또 바뀐 파일 등). */
   notes: string[];
 }
 
-/** 작가용 이력 목록. `.nh/` 상태만 담은 기록(`state`)은 되돌릴 문서가 없으므로 빼고 보여 준다. */
-export async function listHistory(ws: Workspace, limit?: number): Promise<HistoryEntry[]> {
-  return createHistoryStore(ws).history({ ...(limit ? { limit } : {}), hideOps: new Set([STATE_OP]) });
+export interface HistoryListEntry extends HistoryEntry {
+  /** 이 기록이 바꾼 작품 문서(`.nh/` 상태 제외). 일부 되돌리기의 paths 후보. */
+  docs: string[];
 }
 
-/** 미리보기의 files는 실제로 되돌릴 파일만 담는다(질문함·확정 기록 제외). */
-export async function previewRestore(ws: Workspace, opId: string): Promise<RestorePreviewWithNotes> {
-  const preview = await createHistoryStore(ws).previewRestore(opId);
+const docsOf = (paths: string[]) => paths.filter((p) => !isNhState(p));
+
+/** 작가용 이력 목록. `.nh/` 상태만 담은 기록(`state`)은 되돌릴 문서가 없으므로 빼고 보여 준다. */
+export async function listHistory(ws: Workspace, limit?: number): Promise<HistoryListEntry[]> {
+  const entries = await createHistoryStore(ws).history({ ...(limit ? { limit } : {}), hideOps: new Set([STATE_OP]) });
+  return entries.map((e) => ({ ...e, docs: docsOf(e.paths) }));
+}
+
+/** 작가가 말한 문서 경로를 저장 형식('/' 구분, NFC)으로 맞춘다. */
+const normalizeDocPath = (p: string) => p.trim().replace(/\\/g, '/').replace(/^\.\//, '').normalize('NFC');
+
+/** 문서 이름 목록(확장자 뜐 파일 이름). 기록 제목에 쓴다. */
+const docNames = (paths: string[]) => paths.map((p) => path.posix.basename(p).replace(/\.md$/i, '')).join(', ');
+
+const MAX_LATER_SCAN = 500;
+
+/**
+ * 미리보기의 files는 실제로 되돌릴 파일만 담는다(질문함·확정 기록 제외).
+ * paths를 주면 그 기록의 문서 중 그것만 되돌린다(기록에 없는 문서면 거부). 파일마다 줄 요약과, 이 기록 뒤에 그 파일을 또 바꾼 기록을 담는다.
+ */
+export async function previewRestore(ws: Workspace, opId: string, paths?: string[]): Promise<RestorePreviewWithNotes> {
+  const store = createHistoryStore(ws);
+  const preview = await store.previewRestore(opId);
   const blocked: string[] = [];
   const notes: string[] = [];
-  const files = preview.files.filter((f) => !isNhState(f.path));
-  if (files.length === 0 && preview.files.some((f) => RESTORE_FORBIDDEN.has(f.path))) {
+  const docFiles = preview.files.filter((f) => !isNhState(f.path));
+  const opDocs = docFiles.map((f) => f.path);
+  let selected = docFiles;
+  if (paths && paths.length > 0) {
+    const want = [...new Set(paths.map(normalizeDocPath))];
+    const missing = want.filter((p) => !opDocs.includes(p));
+    if (missing.length > 0) {
+      const have = opDocs.length > 0 ? ` 이 기록이 바꾼 문서: ${opDocs.join(', ')}` : ' 이 기록에는 되돌릴 작품 문서가 없어요.';
+      throw new NhError('restore-path-not-in-op', `이 기록에서 바뀐 문서가 아니에요: ${missing.join(', ')}.${have}`, { missing, opDocs });
+    }
+    selected = docFiles.filter((f) => want.includes(f.path));
+  }
+  const untouched = opDocs.filter((p) => !selected.some((f) => f.path === p));
+
+  const later = new Map<string, LaterOp[]>();
+  if (selected.some((f) => f.changedSinceOp)) {
+    const after = await store.history({ until: preview.opId, limit: MAX_LATER_SCAN, hideOps: new Set([STATE_OP]) });
+    for (const e of after) {
+      for (const p of e.paths) {
+        if (!later.has(p)) later.set(p, []);
+        later.get(p)!.push({ id: e.id, ts: e.ts, title: e.title });
+      }
+    }
+  }
+  const files: RestoreFileView[] = selected.map((f) => ({ ...f, laterOps: f.changedSinceOp ? later.get(f.path) ?? [] : [] }));
+
+  if (docFiles.length === 0 && preview.files.some((f) => RESTORE_FORBIDDEN.has(f.path))) {
     blocked.push(`확정 기록은 되돌리지 않아요. 확정을 취소하려면 '철회'로 새 결정을 남겨 주세요.`);
   }
-  if (files.length === 0 && blocked.length === 0) blocked.push('이 기록에는 되돌릴 작품 문서가 없어요.');
-  if (files.length < preview.files.length && files.length > 0) notes.push('확정 기록과 질문함 답은 그대로 두고 문서만 되돌려요.');
+  if (docFiles.length === 0 && blocked.length === 0) blocked.push('이 기록에는 되돌릴 작품 문서가 없어요.');
+  if (docFiles.length < preview.files.length && docFiles.length > 0) notes.push('확정 기록과 질문함 답은 그대로 두고 문서만 되돌려요.');
+  if (untouched.length > 0 && files.length > 0) notes.push(`이 기록의 다른 문서(${untouched.join(', ')})는 그대로 둬요.`);
   for (const f of files) {
-    if (f.changedSinceOp) notes.push(`${f.path}: 이 기록 뒤에 또 바뀌었어요. 되돌리면 그 뒤 변경도 사라져요.`);
+    if (f.changedSinceOp) {
+      const by = f.laterOps.length > 0
+        ? `이 기록 뒤 ${f.laterOps.map((o) => `‘${o.title}’`).join(', ')}에서 또 바뀌었어요`
+        : '이 기록 뒤에 직접 또 고친 내용이 있어요';
+      notes.push(`${f.path}: ${by}. 되돌리면 그 뒤 변경도 사라져요.`);
+    }
     if (f.restoreToSha === null) notes.push(`${f.path}: 이 기록에서 새로 만든 파일이라 되돌리면 지워져요.`);
   }
-  return { ...preview, files, blocked, notes };
+  const conflicts = files.filter((f) => f.changedSinceOp).map((f) => f.path);
+  return { ...preview, files, opDocs, untouched, conflicts, blocked, notes };
 }
 
-/** 미리보기의 currentSha를 expected로 받아 문서만 되돌린다. 되돌릴 문서가 없으면(확정 기록만 있는 기록 등) 거부한다. */
-export async function restoreOp(ws: Workspace, opId: string, expected: Record<string, string | null>): Promise<HistoryApplyResult & { paths: string[] }> {
-  const preview = await previewRestore(ws, opId);
+export interface RestoreOptions {
+  /** 이 기록의 작품 문서 중 되돌릴 것만(없으면 전부). */
+  paths?: string[];
+  /** 이 기록 뒤에 또 바뀐 문서를 덮어쓰는 것을 작가가 다시 확인했는지. */
+  confirmLater?: boolean;
+}
+
+/**
+ * 미리보기의 currentSha를 expected로 받아 문서만 되돌린다. 되돌릴 문서가 없으면(확정 기록만 있는 기록 등) 거부한다.
+ * 이 기록 뒤에 또 바뀐 문서가 있으면 confirmLater 없이는 거부한다. 일부만 되돌리면 제목에 문서 이름을, 트레일러에 경로를 남긴다.
+ */
+export async function restoreOp(
+  ws: Workspace,
+  opId: string,
+  expected: Record<string, string | null>,
+  opts: RestoreOptions = {},
+): Promise<HistoryApplyResult & { paths: string[] }> {
+  const preview = await previewRestore(ws, opId, opts.paths);
   if (preview.blocked.length > 0) throw new NhError('restore-blocked', preview.blocked.join('\n'));
+  // 미리보기 뒤 바뀐 파일은 충돌 확인보다 먼저 거부한다(작가가 본 미리보기가 낡았다). 저장소도 쓰기 전에 다시 확인한다.
+  for (const f of preview.files) {
+    if (!(f.path in expected)) {
+      throw new NhError('restore-expected-missing', `되돌리기 확인값이 빠졌어요: ${f.path}. 미리보기부터 다시 해 주세요.`);
+    }
+    if (expected[f.path] !== f.currentSha) {
+      throw new NhError('restore-stale', `미리보기 뒤에 파일이 바뀌어 되돌리기를 멈췄어요: ${f.path}. 미리보기부터 다시 해 주세요.`, { path: f.path });
+    }
+  }
+  if (preview.conflicts.length > 0 && !opts.confirmLater) {
+    throw new NhError(
+      'restore-conflict',
+      `이 기록 뒤에 또 바뀐 문서가 있어 되돌리기를 멈췄어요: ${preview.conflicts.join(', ')}. 되돌리면 그 뒤 변경도 사라져요. 작가가 그래도 되돌리겠다고 다시 확인하면 그때 진행해 주세요.`,
+      { conflicts: preview.conflicts },
+    );
+  }
   const paths = preview.files.map((f) => f.path);
-  const store = createHistoryStore(ws);
-  const result = await store.restore(opId, expected, new Set(paths));
+  const label: RestoreLabel = preview.untouched.length > 0
+    ? { title: `되돌리기: ${preview.title} — ${docNames(paths)} 문서만`, trailers: { 'Nh-Restore-Paths': paths.join(', ') } }
+    : {};
+  const result = await createHistoryStore(ws).restore(opId, expected, new Set(paths), label);
   if (!result.preserved) {
     const unsaved = await readUnsaved(ws);
-    unsaved.push({ ts: new Date().toISOString(), title: `되돌리기: ${preview.title}`, paths, error: result.error ?? '' });
+    unsaved.push({ ts: new Date().toISOString(), title: label.title ?? `되돌리기: ${preview.title}`, paths, error: result.error ?? '' });
     await writeJson(ws.abs(NH_PATHS.unsaved), unsaved);
   }
   return { ...result, paths };

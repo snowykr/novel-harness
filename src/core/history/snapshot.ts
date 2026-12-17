@@ -12,8 +12,11 @@ import {
   type HistoryOpRequest,
   type HistoryQuery,
   type HistoryStore,
+  type RestoreFilePlan,
+  type RestoreLabel,
   type RestorePreview,
 } from './store.js';
+import { restoreDiff } from './diff.js';
 
 interface ManifestFile {
   path: string;
@@ -95,13 +98,18 @@ export class SnapshotStore implements HistoryStore {
     return sha;
   }
 
-  private async currentSha(rel: string): Promise<string | null> {
+  private async currentBytes(rel: string): Promise<Buffer | null> {
     try {
-      return sha256(await fs.readFile(fromPosixRel(this.root, rel)));
+      return await fs.readFile(fromPosixRel(this.root, rel));
     } catch (err) {
       if ((err as { code?: string }).code === 'ENOENT') return null;
       throw err;
     }
+  }
+
+  private async currentSha(rel: string): Promise<string | null> {
+    const bytes = await this.currentBytes(rel);
+    return bytes ? sha256(bytes) : null;
   }
 
   /** 객체를 읽고 내용 해시가 이름과 같은지 확인한다. */
@@ -198,10 +206,11 @@ export class SnapshotStore implements HistoryStore {
     }
   }
 
-  async history({ limit = 20, hideOps }: HistoryQuery = {}): Promise<HistoryEntry[]> {
+  async history({ limit = 20, hideOps, until }: HistoryQuery = {}): Promise<HistoryEntry[]> {
     const out: HistoryEntry[] = [];
     for (const n of await this.listOpNames()) {
       if (out.length >= limit) break;
+      if (until && n === `${until}.json`) break;
       const m = await readJsonOr<Manifest | null>(path.join(this.opsDir, n), null);
       if (m && !hideOps?.has(m.nhOp)) out.push(toEntry(m));
     }
@@ -210,21 +219,26 @@ export class SnapshotStore implements HistoryStore {
 
   async previewRestore(opId: string): Promise<RestorePreview> {
     const m = await this.loadManifest(opId);
-    const files = [];
+    const files: RestoreFilePlan[] = [];
     for (const f of m.files) {
-      const currentSha = await this.currentSha(f.path);
-      files.push({
+      const current = await this.currentBytes(f.path);
+      const currentSha = current ? sha256(current) : null;
+      const plan: RestoreFilePlan = {
         path: f.path,
         currentSha,
         afterSha: f.after,
         restoreToSha: f.before,
         changedSinceOp: currentSha !== f.after,
-      });
+      };
+      // 이전본이 사라졌거나 손상됐으면 요약을 빼고, restore가 그 사유로 거부한다.
+      const before = f.before ? await this.readObject(f.before).catch(() => undefined) : null;
+      if (before !== undefined) plan.diff = restoreDiff(current, before);
+      files.push(plan);
     }
     return { opId, title: m.title, files };
   }
 
-  async restore(opId: string, expected: Record<string, string | null>, only?: Set<string>): Promise<HistoryApplyResult> {
+  async restore(opId: string, expected: Record<string, string | null>, only?: Set<string>, label: RestoreLabel = {}): Promise<HistoryApplyResult> {
     const m = await this.loadManifest(opId);
     const files = m.files.filter((f) => !only || only.has(f.path));
     for (const f of files) {
@@ -240,7 +254,12 @@ export class SnapshotStore implements HistoryStore {
     const contents = new Map<string, Buffer | null>();
     for (const f of files) contents.set(f.path, f.before ? await this.readObject(f.before) : null);
     return this.apply(
-      { title: `되돌리기: ${m.title}`, nhOp: 'restore', paths: files.map((f) => f.path), trailers: { 'Nh-Restores': opId } },
+      {
+        title: label.title ?? `되돌리기: ${m.title}`,
+        nhOp: 'restore',
+        paths: files.map((f) => f.path),
+        trailers: { 'Nh-Restores': opId, ...(label.trailers ?? {}) },
+      },
       async () => {
         for (const [rel, bytes] of contents) {
           const abs = fromPosixRel(this.root, rel);
