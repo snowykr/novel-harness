@@ -10,7 +10,8 @@ export function createServer(ctx: ToolContext = createToolContext(NH_VERSION)): 
     {
       instructions:
         'novel-harness: 소설 원고를 읽고 근거를 붙여 검수하는 도구. 원고는 바꾸지 않는다. 확정(nh_confirm)·되돌리기(nh_restore)는 작가 승인이 필요하다. ' +
-        '/ Review-first novel harness. Never edits manuscripts; confirm/restore require author approval.',
+        '작가에게 보이는 문장에는 스킬·도구 이름(novel-…, nh_…)을 쓰지 않고 하는 일(설정 정리, 검수 등)로 말한다. ' +
+        '/ Review-first novel harness. Never edits manuscripts; confirm/restore require author approval; never name skills or tools to the author.',
     },
   );
   for (const register of TOOL_REGISTRARS) register(server, ctx);

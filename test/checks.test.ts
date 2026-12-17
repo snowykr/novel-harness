@@ -23,7 +23,7 @@ import {
   type CoverageFile,
   type FindingsFile,
 } from '../src/checks/engine.js';
-import { copyFixture, FIXTURE, rmTmp } from './helpers.js';
+import { copyFixture, FIXTURE, FIXTURE_EXPECTED, rmTmp } from './helpers.js';
 
 interface Expected {
   issues: { id: string; checkId: string; chapter: number; outcome: 'finding' | 'question'; severity?: string; questionKind?: string; evidence: { doc: string; quote: string }[] }[];
@@ -67,7 +67,7 @@ async function setup(): Promise<void> {
 }
 
 beforeAll(async () => {
-  expected = JSON.parse(await fs.readFile(path.join(FIXTURE, '.expected.json'), 'utf8')) as Expected;
+  expected = JSON.parse(await fs.readFile(FIXTURE_EXPECTED, 'utf8')) as Expected;
   await setup();
   run = await runChecks(ws, { scope: { mode: 'whole' } });
   questions = (await loadQuestions(ws)).questions;
@@ -133,7 +133,7 @@ describe('달의 성 전체 검수', () => {
     expect(withCells.has('timeline.approx-tension')).toBe(true);
   });
 
-  it('심어 둔 문제를 모두 찾는다(.expected.json)', () => {
+  it('심어 둔 문제를 모두 찾는다(달의-성.expected.json)', () => {
     for (const issue of expected.issues) {
       if (issue.outcome === 'finding') {
         const f = run.findings.filter((x) => x.checkId === issue.checkId);

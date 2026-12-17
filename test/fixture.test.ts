@@ -4,15 +4,15 @@ import { describe, expect, it } from 'vitest';
 import { normalizeText } from '../src/core/hash.js';
 import { verifyQuote } from '../src/core/locator.js';
 import { CheckDefSchema, QuestionKindSchema } from '../src/core/types.js';
-import { FIXTURE } from './helpers.js';
+import { FIXTURE, FIXTURE_EXPECTED } from './helpers.js';
 
 interface Expected {
   issues: { id: string; checkId: string; chapter: number; outcome: string; questionKind?: string; evidence: { doc: string; quote: string }[] }[];
 }
 
-describe('fixtures/달의-성/.expected.json', () => {
+describe('fixtures/달의-성.expected.json', () => {
   it('심은 문제 8가지가 모두 있고, 모든 근거 인용이 원문에 글자 그대로 있다', async () => {
-    const expected = JSON.parse(await fs.readFile(path.join(FIXTURE, '.expected.json'), 'utf8')) as Expected;
+    const expected = JSON.parse(await fs.readFile(FIXTURE_EXPECTED, 'utf8')) as Expected;
     const checks = expected.issues.map((i) => i.checkId).sort();
     expect(checks).toEqual([
       'entity.alias-collision',

@@ -5,6 +5,8 @@ import { fileURLToPath } from 'node:url';
 
 export const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const FIXTURE = path.join(REPO_ROOT, 'fixtures', '달의-성');
+/** 심어 둔 문제의 정답지. 작품 폴더를 통째로 복사해 실험할 때 모델이 보지 않도록 폴더 밖에 둔다. */
+export const FIXTURE_EXPECTED = path.join(REPO_ROOT, 'fixtures', '달의-성.expected.json');
 export const DIST = path.join(REPO_ROOT, 'plugin', 'dist', 'nh.mjs');
 export const LAUNCHER = path.join(REPO_ROOT, 'plugin', 'bin', 'nh');
 
