@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { NhError } from '../../core/errors.js';
+import { josa } from '../../core/josa.js';
 import { initWorkspace } from '../../core/workspace.js';
 import { checkpointAuthorFiles } from '../../core/history/index.js';
 import { modeLabel } from '../../core/status.js';
@@ -44,7 +45,7 @@ export function register(server: McpServer, ctx: ToolContext): void {
           : base.result?.preserved
             ? ` 이미 있던 문서 ${base.changed.length}개를 첫 버전으로 기록했어요(따로 저장할 필요 없어요).`
             : ` 이미 있던 문서 ${base.changed.length}개의 첫 기록은 남기지 못했어요(대화가 끝날 때 다시 시도해요).`;
-        return okResult(`《${cfg.title}》을(를) ${modeLabel(cfg.mode)} 방식으로 등록했어요. 원고는 바꾸지 않았어요.${baseLine}`, {
+        return okResult(`《${cfg.title}》${josa(cfg.title, '을/를')} ${modeLabel(cfg.mode)} 방식으로 등록했어요. 원고는 바꾸지 않았어요.${baseLine}`, {
           ok: true,
           root: res.workspace.root,
           config: cfg,

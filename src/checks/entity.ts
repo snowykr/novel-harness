@@ -1,4 +1,5 @@
 /** entity.* 검사(동명·별칭 충돌·미등록·없는 대상 참조). */
+import { josa } from '../core/josa.js';
 import type { CoverageUnit, Locator } from '../core/types.js';
 import type { CheckContext } from './context.js';
 import { norm } from './context.js';
@@ -81,7 +82,7 @@ const aliasCollision: CheckSpec = {
         questions.push({
           kind: 'identity',
           target: { locator: first },
-          question: `‘${r.alias}’가 ${names.join('·')}를 모두 가리켜요. ${first.chapter ?? '?'}화 “${first.quote}” 같은 ${r.ambiguous.length}곳의 ‘${r.alias}’는 누구인가요?`,
+          question: `‘${r.alias}’${josa(r.alias, '이/가')} ${names.join('·')}${josa(names.join('·'), '을/를')} 모두 가리켜요. ${first.chapter ?? '?'}화 “${first.quote.replace(/^[“"]+|[”"]+$/gu, '')}” 같은 ${r.ambiguous.length}곳의 ‘${r.alias}’${josa(r.alias, '은/는')} 누구인가요?`,
           options: [...names, '곳마다 달라요(직접 알려 주기)'],
           reason: '별칭 하나가 둘 이상을 가리키는데 문맥으로 가를 수 없는 문장이 있어요.',
           raisedBy: 'entity.alias-collision',
@@ -135,7 +136,7 @@ const danglingRef: CheckSpec = {
         if (ctx.lookup(other).length > 0) continue;
         const sev = severityFor([r], '주의');
         if (!sev) continue;
-        findings.push({ ...sev, title: `없는 대상을 가리키는 관계: ${e.name}–${other}`, why: `‘${other}’는 설정집·색인에 없는 대상이에요.`, evidence: r.evidence, refs: [r.id], fixOptions: [`‘${other}’ 설정을 만들기`, '이름 표기를 고치기'] });
+        findings.push({ ...sev, title: `없는 대상을 가리키는 관계: ${e.name}–${other}`, why: `‘${other}’${josa(other, '은/는')} 설정집·색인에 없는 대상이에요.`, evidence: r.evidence, refs: [r.id], fixOptions: [`‘${other}’ 설정을 만들기`, '이름 표기를 고치기'] });
       }
       for (const f of ctx.facts) {
         if (ctx.resolve(f.subject) !== e.id || !/^(소속|소유자|상관|수장)$/.test(f.predicate.trim())) continue;
@@ -143,7 +144,7 @@ const danglingRef: CheckSpec = {
         if (ctx.lookup(f.value).length > 0) continue;
         const sev = severityFor([f], '주의');
         if (!sev) continue;
-        findings.push({ ...sev, title: `없는 대상을 가리키는 설정: ${e.name}의 ${f.predicate}`, why: `‘${f.value}’는 설정집·색인에 없는 대상이에요.`, evidence: f.evidence, refs: [f.id] });
+        findings.push({ ...sev, title: `없는 대상을 가리키는 설정: ${e.name}의 ${f.predicate}`, why: `‘${f.value}’${josa(f.value, '은/는')} 설정집·색인에 없는 대상이에요.`, evidence: f.evidence, refs: [f.id] });
       }
       return checked(u, obsDeps(ctx, [e, ...used]), findings);
     });

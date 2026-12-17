@@ -1,4 +1,5 @@
 /** term.* 검사(표기 변형, 호칭 허용·변화, 말투 등급, 처음 나오는 용어[판]). */
+import { josa } from '../core/josa.js';
 import type { CoverageUnit, FactObs, HonorificObs, Locator, RelationObs } from '../core/types.js';
 import type { CheckContext } from './context.js';
 import { norm } from './context.js';
@@ -37,12 +38,12 @@ const spellingVariant: CheckSpec = {
         const sev = severityFor([d.fact], '참고') ?? { severity: '의심' as const, baseSeverity: '참고' as const };
         findings.push({
           ...sev,
-          title: `‘${d.wrong}’는 ‘${d.correct}’의 틀린 표기예요`,
-          why: `표기 사전에 바른 표기는 ‘${d.correct}’로 적혀 있어요. 이 장면에 ‘${d.wrong}’가 ${hits.length}번 나와요. 일부러 바꾼 표기라면 사전을 고쳐 주세요.`,
+          title: `‘${d.wrong}’${josa(d.wrong, '은/는')} ‘${d.correct}’의 틀린 표기예요`,
+          why: `표기 사전에 바른 표기는 ‘${d.correct}’${josa(d.correct, '으로/로')} 적혀 있어요. 이 장면에 ‘${d.wrong}’${josa(d.wrong, '이/가')} ${hits.length}번 나와요. 일부러 바꾼 표기라면 사전을 고쳐 주세요.`,
           evidence: dedupeLocators([...hits.map((h) => h.loc), ...d.fact.evidence]),
           refs: [d.fact.id],
           chapter: s.chapter,
-          fixOptions: [`‘${d.correct}’로 고치기`, '새 표기가 의도라면 표기 사전을 고치기'],
+          fixOptions: [`‘${d.correct}’${josa(d.correct, '으로/로')} 고치기`, '새 표기가 의도라면 표기 사전을 고치기'],
         });
       }
       return checked(u, { text: s.text, dict: obsDeps(ctx, dict.map((d) => d.fact)) }, findings);
@@ -147,7 +148,7 @@ const honorificAllowed: CheckSpec = {
         if (!sev) continue;
         findings.push({
           ...sev,
-          title: `${ctx.label(d.from)}이(가) ${ctx.label(d.to)}을(를) 허용 목록에 없는 ‘${first.h.term}’로 불러요`,
+          title: `${ctx.label(d.from)}${josa(ctx.label(d.from), '이/가')} ${ctx.label(d.to)}${josa(ctx.label(d.to), '을/를')} 허용 목록에 없는 ‘${first.h.term}’${josa(first.h.term, '으로/로')} 불러요`,
           why: `설정된 호칭은 ${d.allowed.map((a) => `‘${a.h.term}’`).join(', ')}예요.`,
           evidence: dedupeLocators([first.loc, ...d.allowed.flatMap((a) => a.locs)]),
           refs: [...new Set([first.h.id, ...d.allowed.map((a) => a.h.id)])],
@@ -185,7 +186,7 @@ const honorificChange: CheckSpec = {
           questions.push({
             kind: 'intent',
             target: { locator: cur.loc },
-            question: `${ctx.label(d.from)}이(가) ${ctx.label(d.to)}을(를) ${fromCh}화까지 ‘${prev.h.term}’라고 부르다 ${toCh}화에서 ‘${cur.h.term}’라고 불러요. 일부러 바꾼 건가요?`,
+            question: `${ctx.label(d.from)}${josa(ctx.label(d.from), '이/가')} ${ctx.label(d.to)}${josa(ctx.label(d.to), '을/를')} ${fromCh}화까지 ‘${prev.h.term}’${josa(prev.h.term, '이라고/라고')} 부르다 ${toCh}화에서 ‘${cur.h.term}’${josa(cur.h.term, '이라고/라고')} 불러요. 일부러 바꾼 건가요?`,
             options: ['의도한 변화예요(관계가 바뀜)', '실수예요(원래 호칭으로 고칠게요)', '상황에 따라 섞어 써요'],
             reason: '호칭이 바뀌었는데 그 사이에 두 사람의 관계가 바뀐 기록이 없어요.',
             raisedBy: 'term.honorific-change',
@@ -228,7 +229,7 @@ const speechLevel: CheckSpec = {
         if (!sev) continue;
         findings.push({
           ...sev,
-          title: `${e.name}이(가) ${ctx.label(listener(o))}에게 ${o.value}을(를) 써요`,
+          title: `${e.name}${josa(e.name, '이/가')} ${ctx.label(listener(o))}에게 ${o.value}${josa(o.value, '을/를')} 써요`,
           why: `설정된 말투는 ${want.value}예요. 관계가 바뀐 기록도 없어요.`,
           evidence: dedupeLocators([...o.evidence, ...want.evidence]),
           refs: [o.id, want.id],

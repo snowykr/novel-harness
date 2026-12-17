@@ -2,6 +2,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { NhError, errorMessage } from './core/errors.js';
+import { josa } from './core/josa.js';
 import { buildIndex } from './core/index-build.js';
 import { confirmObservations, labelOf } from './core/ledger.js';
 import { checkpointAuthorFiles, listHistory } from './core/history/index.js';
@@ -99,7 +100,7 @@ async function cmdInit(p: Parsed): Promise<number> {
     ...(history ? { history } : {}),
     ...(home ? { gdocsHomeDocId: home } : {}),
   });
-  out(`《${res.workspace.config.title}》을(를) ${modeLabel(mode.data)} 방식으로 등록했어요: ${res.workspace.root}`);
+  out(`《${res.workspace.config.title}》${josa(res.workspace.config.title, '을/를')} ${modeLabel(mode.data)} 방식으로 등록했어요: ${res.workspace.root}`);
   await flushPendingTurns(res.workspace);
   const base = await checkpointAuthorFiles(res.workspace);
   if (base.changed.length > 0) {

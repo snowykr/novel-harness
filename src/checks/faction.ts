@@ -1,4 +1,5 @@
 /** faction.* 검사(소속 충돌, 위계, 세력 관계 변화, 영토 사건[판]). */
+import { josa } from '../core/josa.js';
 import type { CoverageUnit, FactObs } from '../core/types.js';
 import type { CheckContext } from './context.js';
 import { norm } from './context.js';
@@ -35,8 +36,8 @@ const membershipConflict: CheckSpec = {
         }
         findings.push({
           ...sev,
-          title: `${e.name}이(가) 적대하는 두 세력에 동시에 속해요`,
-          why: `‘${a.value}’와 ‘${b.value}’는 “${rel.type}” 관계인데 같은 때 둘 다 소속이에요. 이중첩자 설정이라면 설정집에 적어 주세요.`,
+          title: `${e.name}${josa(e.name, '이/가')} 적대하는 두 세력에 동시에 속해요`,
+          why: `‘${a.value}’${josa(a.value, '과/와')} ‘${b.value}’${josa(b.value, '은/는')} “${rel.type}” 관계인데 같은 때 둘 다 소속이에요. 이중첩자 설정이라면 설정집에 적어 주세요.`,
           evidence: [...a.evidence, ...b.evidence, ...rel.evidence],
           refs: [a.id, b.id, rel.id],
           fixOptions: ['소속이 바뀐 계기를 적기', '이중첩자라는 설정을 적기'],

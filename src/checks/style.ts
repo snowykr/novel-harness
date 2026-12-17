@@ -1,4 +1,5 @@
 /** style.* 검사(문체 지표, 설명 문단, 피하고 싶은 표현, 문체 가이드[판], 맞춤법[판]). */
+import { josa } from '../core/josa.js';
 import type { CoverageUnit, Locator } from '../core/types.js';
 import { capSeverityForDraft } from '../questions/settings.js';
 import type { CheckContext } from './context.js';
@@ -122,7 +123,7 @@ const bannedPhrase: CheckSpec = {
         if (hits.length === 0) continue;
         findings.push({
           severity: '참고',
-          title: `피하고 싶은 표현 ‘${b.value.trim()}’이(가) ${ch.no}화에 ${hits.length}번 나와요`,
+          title: `피하고 싶은 표현 ‘${b.value.trim()}’${josa(b.value.trim(), '이/가')} ${ch.no}화에 ${hits.length}번 나와요`,
           why: `문체 설정에 피하고 싶은 표현으로 적혀 있어요.`,
           evidence: [...hits.slice(0, 5), ...b.evidence],
           refs: [b.id],

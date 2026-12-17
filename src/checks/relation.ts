@@ -1,4 +1,5 @@
 /** relation.* 검사. 단위는 관계가 기록된 인물 쌍. */
+import { josa } from '../core/josa.js';
 import type { CoverageUnit, RelationObs } from '../core/types.js';
 import type { CheckContext } from './context.js';
 import { norm } from './context.js';
@@ -92,7 +93,7 @@ const symmetryUnclear: CheckSpec = {
         questions.push({
           kind: 'relation-reading',
           target: loc ? { locator: loc } : { entity: p.id },
-          question: `${ctx.label(r.a)} → ${ctx.label(r.b)}는 ‘${r.type}’이에요. ${ctx.label(r.b)} 쪽은요?`,
+          question: `${ctx.label(r.a)} → ${ctx.label(r.b)}${josa(ctx.label(r.b), '은/는')} ‘${r.type}’이에요. ${ctx.label(r.b)} 쪽은요?`,
           options: ['한쪽만(짝사랑·일방)', '서로 같은 마음', '아직 정하지 않음'],
           reason: '관계의 방향·대칭이 정해지지 않아 호칭·관계 검사가 어느 쪽으로도 판정할 수 없어요.',
           raisedBy: 'relation.symmetry-unclear',
@@ -145,7 +146,7 @@ const exclusiveOverlap: CheckSpec = {
         }
         findings.push({
           ...sev,
-          title: `${ctx.label(p.a)}–${ctx.label(p.b)}: ‘${r1.type}’와 ‘${r2.type}’가 같은 때 겹쳐요`,
+          title: `${ctx.label(p.a)}–${ctx.label(p.b)}: ‘${r1.type}’${josa(r1.type, '과/와')} ‘${r2.type}’${josa(r2.type, '이/가')} 같은 때 겹쳐요`,
           why: '함께 성립할 수 없는 관계가 같은 구간에 기록돼 있어요.',
           evidence: [...r1.evidence, ...r2.evidence],
           refs: [r1.id, r2.id],
@@ -171,7 +172,7 @@ export function changeUnsupported(ctx: CheckContext, checkId: string, groups: Pa
         if (!ref || gate.eventRef(ref)) continue;
         const sev = severityFor([r], '주의');
         if (!sev) continue;
-        findings.push({ ...sev, title: `${ctx.label(p.a)}–${ctx.label(p.b)} 관계 변화의 계기 장면이 없어요`, why: `계기로 적힌 사건 ‘${ref}’를 원고·사건 기록에서 찾지 못했어요.`, evidence: r.evidence, refs: [r.id] });
+        findings.push({ ...sev, title: `${ctx.label(p.a)}–${ctx.label(p.b)} 관계 변화의 계기 장면이 없어요`, why: `계기로 적힌 사건 ‘${ref}’${josa(ref, '을/를')} 원고·사건 기록에서 찾지 못했어요.`, evidence: r.evidence, refs: [r.id] });
       }
     }
     const unanchored = p.relations.filter((r) => !r.validFrom);
@@ -180,7 +181,7 @@ export function changeUnsupported(ctx: CheckContext, checkId: string, groups: Pa
       questions.push({
         kind: 'intent',
         target: loc ? { locator: loc } : { entity: p.id },
-        question: `${ctx.label(p.a)}–${ctx.label(p.b)} 사이가 ‘${unanchored.map((r) => r.type).join('’, ‘')}’로 달라요. 바뀐 계기가 화면 밖에서 있었던 건가요?`,
+        question: `${ctx.label(p.a)}–${ctx.label(p.b)} 사이가 ‘${unanchored.map((r) => r.type).join('’, ‘')}’${josa(unanchored.map((r) => r.type).join('’, ‘'), '으로/로')} 달라요. 바뀐 계기가 화면 밖에서 있었던 건가요?`,
         options: ['화면 밖 계기(그대로 둠)', '계기 장면을 쓸 예정', '실수(하나로 고칠게요)'],
         reason: '관계가 바뀌었는데 언제·무엇으로 바뀌었는지 기록이 없어요.',
         raisedBy: checkId,

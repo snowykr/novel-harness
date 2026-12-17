@@ -1,4 +1,5 @@
 /** knowledge.* 검사(독자 공개 선행, 시점 누설[판], 사실/소문, 습득 경로, 재습득, 내보내기 누설). */
+import { josa } from '../core/josa.js';
 import { promises as fs } from 'node:fs';
 import { ViewModelSchema, type CoverageUnit, type KnowledgeObs } from '../core/types.js';
 import { REVIEW_DIR } from '../core/workspace.js';
@@ -32,7 +33,7 @@ const readerEarlyReveal: CheckSpec = {
         findings.push({
           ...sev,
           title: `${reveal.revealedAt!.chapter}화에 밝힐 정보가 ${at}화에 먼저 나와요`,
-          why: `“${k.learnedIn.quote}”에서 ‘${reveal.fact}’가 드러나요. 독자 공개는 ${reveal.revealedAt!.chapter}화로 정해져 있어요.`,
+          why: `“${k.learnedIn.quote}”에서 ‘${reveal.fact}’${josa(reveal.fact, '이/가')} 드러나요. 독자 공개는 ${reveal.revealedAt!.chapter}화로 정해져 있어요.`,
           evidence: [k.learnedIn, ...reveal.evidence],
           refs: [k.id, reveal.id],
           chapter: at,
@@ -78,9 +79,9 @@ const rumorVsFact: CheckSpec = {
         questions.push({
           kind: 'fact-status',
           target: loc ? { locator: loc } : { entity: e.id },
-          question: `‘${e.name} ${g[0]!.predicate} ${g[0]!.value}’는 작중 사실인가요, 소문·믿음인가요?`,
+          question: `‘${e.name} ${g[0]!.predicate} ${g[0]!.value}’${josa(g[0]!.value, '은/는')} 작중 사실인가요, 소문·믿음인가요?`,
           options: ['작중 사실', '전설·소문', '인물의 믿음', '아직 정하지 않음'],
-          reason: `같은 내용이 ${[...kinds].join('·')}로 다르게 기록돼 있어요.`,
+          reason: `같은 내용이 ${[...kinds].join('·')}${josa([...kinds].join('·'), '으로/로')} 다르게 기록돼 있어요.`,
           raisedBy: 'knowledge.rumor-vs-fact',
           evidence: g.flatMap((f) => f.evidence).slice(0, 6),
           answerForm: 'choice',
@@ -104,7 +105,7 @@ const learnSourceMissing: CheckSpec = {
         questions.push({
           kind: 'intent',
           target: { locator: k.learnedIn },
-          question: `${e.name}은(는) ‘${k.fact}’를 어떻게 알게 됐나요? 원고에 알게 되는 장면이 없어요.`,
+          question: `${e.name}${josa(e.name, '은/는')} ‘${k.fact}’${josa(k.fact, '을/를')} 어떻게 알게 됐나요? 원고에 알게 되는 장면이 없어요.`,
           options: ['화면 밖에서 알게 됐어요(그대로 둠)', '알게 되는 장면을 쓸 예정', '원래 알던 거예요'],
           reason: '인물이 아는 사실에 습득 장면·경로가 기록돼 있지 않아요.',
           raisedBy: 'knowledge.learn-source-missing',

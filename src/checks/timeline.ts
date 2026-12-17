@@ -2,6 +2,7 @@
  * timeline.* 13개 검사(relative-order-gate §4.1). 계산은 src/order/의 OrderGate가 하고, 여기서는 셀·지적·질문으로 옮긴다.
  * 모르는 순서는 보고하지 않는다. approx 충돌은 넓혀 보고 질문(gap), recheck가 끼면 skipped(recheck-pending).
  */
+import { josa } from '../core/josa.js';
 import type { CoverageUnit, EventObs, Locator, Observation } from '../core/types.js';
 import { manuscriptLoc, type ConflictInfo, type OrderGate, type Verdict } from '../order/gate.js';
 import type { CheckContext } from './context.js';
@@ -185,7 +186,7 @@ const travelTime: CheckSpec = {
         const later = gate.events.get(r.later)!;
         const earlier = gate.events.get(r.later === r.x ? r.y : r.x)!;
         merge(m, mapVerdict('timeline.travel-time', r.verdict, {
-          title: `${ctx.label(r.entity)}이(가) ${earlier.place}에서 ${later.place}까지 너무 빨리 이동해요`,
+          title: `${ctx.label(r.entity)}${josa(ctx.label(r.entity), '이/가')} ${earlier.place}에서 ${later.place}까지 너무 빨리 이동해요`,
           at: manuscriptLoc(later),
           evidence: [...earlier.evidence, ...later.evidence],
           refs: [earlier.id, later.id, ...r.facts.map((f) => f.id)],
@@ -207,7 +208,7 @@ const travelTime: CheckSpec = {
           target: { locator: at },
           question: `${x.from}에서 ${x.to}까지는 얼마나 걸리나요? (예: 말로 사흘)`,
           options: [],
-          reason: `${ctx.label(x.entity)}이(가) 두 곳을 오가는데 이동 시간 설정이 없어 이동 시간 검사를 못 했어요.`,
+          reason: `${ctx.label(x.entity)}${josa(ctx.label(x.entity), '이/가')} 두 곳을 오가는데 이동 시간 설정이 없어 이동 시간 검사를 못 했어요.`,
           raisedBy: 'timeline.travel-time',
           evidence: dedupeLocators([...gate.events.get(x.x)!.evidence, ...gate.events.get(x.y)!.evidence]).slice(0, 4),
           answerForm: 'free-text',
@@ -238,7 +239,7 @@ const coPresence: CheckSpec = {
         const x = gate.events.get(r.x)!;
         const y = gate.events.get(r.y)!;
         merge(m, mapVerdict('timeline.co-presence', r.verdict, {
-          title: `${e.name}이(가) 같은 때 두 곳(${x.place}, ${y.place})에 있어요`,
+          title: `${e.name}${josa(e.name, '이/가')} 같은 때 두 곳(${x.place}, ${y.place})에 있어요`,
           at: manuscriptLoc(gate.events.get(r.later)!),
           evidence: [...x.evidence, ...y.evidence],
           refs: [x.id, y.id],
@@ -268,7 +269,7 @@ const ruleCooldown: CheckSpec = {
       for (const r of res.results) {
         if (sceneOfEvent(gate, r.later) !== s.key) continue;
         merge(m, mapVerdict('timeline.rule-cooldown', r.verdict, {
-          title: `${ctx.label(r.user)}이(가) ${ctx.label(r.rule)}을(를) 주기보다 빨리 다시 써요`,
+          title: `${ctx.label(r.user)}${josa(ctx.label(r.user), '이/가')} ${ctx.label(r.rule)}${josa(ctx.label(r.rule), '을/를')} 주기보다 빨리 다시 써요`,
           at: manuscriptLoc(gate.events.get(r.later)!),
           evidence: [...gate.events.get(r.x)!.evidence, ...gate.events.get(r.y)!.evidence],
           refs: [r.x, r.y],
@@ -347,7 +348,7 @@ const causalPrereq: CheckSpec = {
             m.questions.push({
               kind: 'missing-setting',
               target: { locator: at },
-              question: `‘${ev.label}’보다 먼저 있어야 하는 ‘${r.fact.value}’는 어느 장면인가요?`,
+              question: `‘${ev.label}’보다 먼저 있어야 하는 ‘${r.fact.value}’${josa(r.fact.value, '은/는')} 어느 장면인가요?`,
               options: [],
               reason: '선행 조건으로 적힌 사건을 원고·사건 기록에서 찾지 못해 인과 순서를 못 봤어요.',
               raisedBy: 'timeline.causal-prereq',
@@ -358,7 +359,7 @@ const causalPrereq: CheckSpec = {
           continue;
         }
         merge(m, mapVerdict('timeline.causal-prereq', r.verdict, {
-          title: `‘${ev.label}’이(가) 선행 조건 ‘${gate.events.get(r.prereq)!.label}’보다 먼저 일어나요`,
+          title: `‘${ev.label}’${josa(ev.label, '이/가')} 선행 조건 ‘${gate.events.get(r.prereq)!.label}’보다 먼저 일어나요`,
           at: manuscriptLoc(ev),
           evidence: [...ev.evidence, ...gate.events.get(r.prereq)!.evidence],
           refs: [r.fact.id, ev.id, r.prereq],
@@ -391,7 +392,7 @@ const deathThenAct: CheckSpec = {
       const m = empty();
       for (const c of live) {
         merge(m, mapVerdict('timeline.death-then-act', c.verdict, {
-          title: `${e.name}이(가) 죽은 뒤에 행동해요`,
+          title: `${e.name}${josa(e.name, '이/가')} 죽은 뒤에 행동해요`,
           at: manuscriptLoc(c.event),
           evidence: c.evidence,
           refs: c.related.map((o) => o.id),
@@ -418,7 +419,7 @@ const knowledgeBeforeUse: CheckSpec = {
       const m = empty();
       for (const r of mine) {
         merge(m, mapVerdict('timeline.knowledge-before-use', r.verdict, {
-          title: `${ctx.label(r.knowledge.who)}이(가) 알기 전에 ‘${r.knowledge.fact}’를 써요`,
+          title: `${ctx.label(r.knowledge.who)}${josa(ctx.label(r.knowledge.who), '이/가')} 알기 전에 ‘${r.knowledge.fact}’${josa(r.knowledge.fact, '을/를')} 써요`,
           at: manuscriptLoc(r.use),
           evidence: [...r.useFact.evidence, ...r.use.evidence, r.knowledge.learnedIn],
           refs: [r.knowledge.id, r.useFact.id, r.use.id],
@@ -482,7 +483,7 @@ const anchorUnresolved: CheckSpec = {
         questions.push({
           kind: 'order-anchor',
           target: { locator: at },
-          question: `“${at.quote.slice(0, 60)}”${i.expression ? `의 ‘${i.expression}’` : ''}은(는) 어느 사건을 기준으로 한 시간인가요?`,
+          question: `“${at.quote.slice(0, 60)}”${i.expression ? `의 ‘${i.expression}’${josa(i.expression, '은/는')}` : josa(at.quote.slice(0, 60), '은/는')} 어느 사건을 기준으로 한 시간인가요?`,
           options: [],
           reason: i.missing.length ? '기준이 되는 사건을 찾지 못해 순서 계산에서 뺐어요.' : '기준 사건이 분명하지 않은 시간 표현이에요.',
           raisedBy: 'timeline.anchor-unresolved',

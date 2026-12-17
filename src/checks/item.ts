@@ -1,4 +1,5 @@
 /** item.* 검사(소유 이력, 같은 때 두 곳, 파괴 뒤 재사용, 성질 위반). */
+import { josa } from '../core/josa.js';
 import type { CoverageUnit, FactObs } from '../core/types.js';
 import type { CheckContext } from './context.js';
 import { norm } from './context.js';
@@ -23,7 +24,7 @@ const ownerChain: CheckSpec = {
       for (const o of owners) {
         if (o.validFrom && !gate.eventRef(o.validFrom)) {
           const sev = severityFor([o], '주의');
-          if (sev) findings.push({ ...sev, title: `${it.name}을(를) 넘겨받은 장면이 없어요`, why: `${o.value}에게 넘어간 계기로 적힌 사건 ‘${o.validFrom}’을 찾지 못했어요.`, evidence: o.evidence, refs: [o.id] });
+          if (sev) findings.push({ ...sev, title: `${it.name}${josa(it.name, '을/를')} 넘겨받은 장면이 없어요`, why: `${o.value}에게 넘어간 계기로 적힌 사건 ‘${o.validFrom}’${josa(o.validFrom, '을/를')} 찾지 못했어요.`, evidence: o.evidence, refs: [o.id] });
         }
       }
       const unanchored = owners.filter((o) => !o.validFrom);
@@ -32,7 +33,7 @@ const ownerChain: CheckSpec = {
         questions.push({
           kind: 'intent',
           target: loc ? { locator: loc } : { entity: it.id },
-          question: `${it.name}의 주인이 ${[...distinct].map((k) => ctx.label(k)).join(' → ')}로 바뀌는데 넘겨준 장면이 없어요. 화면 밖에서 전달된 건가요?`,
+          question: `${it.name}의 주인이 ${[...distinct].map((k) => ctx.label(k)).join(' → ')}${josa([...distinct].map((k) => ctx.label(k)).join(' → '), '으로/로')} 바뀌는데 넘겨준 장면이 없어요. 화면 밖에서 전달된 건가요?`,
           options: ['화면 밖 전달(그대로 둠)', '전달 장면을 쓸 예정', '실수예요'],
           reason: '소유 이력이 끊겨 있어요.',
           raisedBy: 'item.owner-chain',
@@ -64,7 +65,7 @@ const duplicateLocation: CheckSpec = {
         return [{
           severity: r.verdict.severity,
           ...(r.verdict.severity === '의심' ? { baseSeverity: '오류' as const } : {}),
-          title: `${it.name}이(가) 같은 때 두 곳에 있어요`,
+          title: `${it.name}${josa(it.name, '이/가')} 같은 때 두 곳에 있어요`,
           why: `${x.label}(${x.place})과 ${y.label}(${y.place})이 같은 때로 묶여 있어요.\n${r.verdict.conflict.chain}`,
           evidence: [...x.evidence, ...y.evidence, ...r.verdict.conflict.evidence],
           refs: [it.id, x.id, y.id, ...r.verdict.conflict.obsIds],
@@ -98,7 +99,7 @@ const destroyedReuse: CheckSpec = {
           if (!v || gate.flashbackState(e) === 'marked') continue;
           const sev = severityFor([d, e], '오류');
           if (!sev) continue;
-          findings.push({ ...sev, title: `${norm(d.value) ? `‘${d.value}’` : '파괴된'} ${it.name}을(를) 다시 써요`, why: `“${d.evidence[0]?.quote ?? d.value}” 뒤인 ${e.label} 장면에 다시 나와요.`, evidence: [...d.evidence, ...e.evidence], refs: [d.id, e.id] });
+          findings.push({ ...sev, title: `${norm(d.value) ? `‘${d.value}’` : '파괴된'} ${it.name}${josa(it.name, '을/를')} 다시 써요`, why: `“${d.evidence[0]?.quote ?? d.value}” 뒤인 ${e.label} 장면에 다시 나와요.`, evidence: [...d.evidence, ...e.evidence], refs: [d.id, e.id] });
         }
       }
       return checked(u, deps, findings);

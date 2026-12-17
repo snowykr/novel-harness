@@ -1,4 +1,5 @@
 /** character.* 검사(배타 속성, 상태 연속성, 동기 변화[판]). */
+import { josa } from '../core/josa.js';
 import type { CoverageUnit, FactObs } from '../core/types.js';
 import type { CheckContext } from './context.js';
 import { norm } from './context.js';
@@ -36,8 +37,8 @@ const attributeExclusive: CheckSpec = {
         }
         findings.push({
           ...sev,
-          title: `${e.name}의 ${a.predicate}이(가) 두 가지로 적혀 있어요`,
-          why: `“${a.value}”와 “${b.value}”는 함께 성립할 수 없어요.`,
+          title: `${e.name}의 ${a.predicate}${josa(a.predicate, '이/가')} 두 가지로 적혀 있어요`,
+          why: `“${a.value}”${josa(a.value, '과/와')} “${b.value}”${josa(b.value, '은/는')} 함께 성립할 수 없어요.`,
           evidence: [...a.evidence, ...b.evidence],
           refs: [a.id, b.id],
           fixOptions: ['둘 중 맞는 쪽으로 문서를 고치기', '시기에 따라 바뀐 것이면 바뀐 계기를 적기'],
@@ -75,7 +76,7 @@ const stateContinuity: CheckSpec = {
           findings.push({
             ...sev,
             title: `${e.name}의 ‘${p.value}’ 상태가 이유 없이 풀렸어요`,
-            why: `“${p.evidence[0]?.quote ?? p.value}” 뒤에 회복 장면이나 끝난 계기 없이 “${s.evidence[0]?.quote ?? s.value}”가 나와요.`,
+            why: `“${p.evidence[0]?.quote ?? p.value}” 뒤에 회복 장면이나 끝난 계기 없이 “${s.evidence[0]?.quote ?? s.value}”${josa(s.evidence[0]?.quote ?? s.value, '이/가')} 나와요.`,
             evidence: [...p.evidence, ...s.evidence],
             refs: [p.id, s.id],
             fixOptions: ['회복·석방 장면이나 계기를 넣기', '화면 밖에서 회복했다면 한 줄 언급하기'],

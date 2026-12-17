@@ -1,4 +1,5 @@
 /** place.* 검사(경로 시간 상충, 방위·포함 모순, 파괴된 장소 재등장). */
+import { josa } from '../core/josa.js';
 import type { CoverageUnit, FactObs } from '../core/types.js';
 import { expressionRange } from '../order/gate.js';
 import type { CheckContext } from './context.js';
@@ -58,7 +59,7 @@ const routeConflict: CheckSpec = {
           findings.push({
             ...sev,
             title: `같은 길의 이동 시간이 다르게 적혀 있어요: ${ctx.label(a.from)}–${ctx.label(a.to)}`,
-            why: `“${a.fact.value}”와 “${b.fact.value}”는 같은 수단(${a.mode})인데 범위가 겹치지 않아요.`,
+            why: `“${a.fact.value}”${josa(a.fact.value, '과/와')} “${b.fact.value}”${josa(b.fact.value, '은/는')} 같은 수단(${a.mode})인데 범위가 겹치지 않아요.`,
             evidence: [...a.fact.evidence, ...b.fact.evidence],
             refs: [a.fact.id, b.fact.id],
             fixOptions: ['둘 중 맞는 쪽으로 고치기', '수단이 다르면 수단을 적기'],
@@ -68,7 +69,7 @@ const routeConflict: CheckSpec = {
           questions.push({
             kind: 'intent',
             target: loc ? { locator: loc } : { entity: id },
-            question: `${ctx.label(a.from)}–${ctx.label(a.to)}이 “${a.fact.value}”와 “${b.fact.value}”로 달라요. 이동 수단이 다른 건가요?`,
+            question: `${ctx.label(a.from)}–${ctx.label(a.to)}${josa(ctx.label(a.to), '이/가')} “${a.fact.value}”${josa(a.fact.value, '과/와')} “${b.fact.value}”${josa(b.fact.value, '으로/로')} 달라요. 이동 수단이 다른 건가요?`,
             options: ['수단이 달라요(직접 알려 주기)', '하나가 실수예요'],
             reason: '같은 길의 이동 시간이 겹치지 않는데 수단이 적혀 있지 않아요.',
             raisedBy: 'place.route-conflict',
@@ -104,7 +105,7 @@ const direction: CheckSpec = {
           const got = g.value.replace(/쪽|방향/g, '').trim();
           if (got === want || !OPPOSITE[got]) continue;
           const sev = severityFor([f, g], '오류');
-          if (sev) findings.push({ ...sev, title: `${p.name}와 ${ctx.label(other)}의 방위가 맞지 않아요`, why: `${p.name}은(는) ${ctx.label(other)}의 ${f.value}인데, 반대 기록은 ${got}이에요(${want}이어야 해요).`, evidence: [...f.evidence, ...g.evidence], refs: [f.id, g.id] });
+          if (sev) findings.push({ ...sev, title: `${p.name}${josa(p.name, '과/와')} ${ctx.label(other)}의 방위가 맞지 않아요`, why: `${p.name}${josa(p.name, '은/는')} ${ctx.label(other)}의 ${f.value}인데, 반대 기록은 ${got}이에요(${want}이어야 해요).`, evidence: [...f.evidence, ...g.evidence], refs: [f.id, g.id] });
         }
       }
       // 포함 관계 순환
@@ -155,7 +156,7 @@ const state: CheckSpec = {
           if (!v || gate.flashbackState(e) === 'marked') continue;
           const sev = severityFor([d, e], '오류');
           if (!sev) continue;
-          findings.push({ ...sev, title: `${norm(d.value) ? `‘${d.value}’된` : '파괴된'} ${p.name}이(가) 다시 나와요`, why: `“${d.evidence[0]?.quote ?? d.value}” 뒤인 ${e.label} 장면에서 그대로 쓰여요. 재건을 생략했다면 설정집에 적어 주세요.`, evidence: [...d.evidence, ...e.evidence], refs: [d.id, e.id], fixOptions: ['재건·복구 장면이나 설정을 넣기', '장면 장소를 바꾸기'] });
+          findings.push({ ...sev, title: `${norm(d.value) ? `‘${d.value}’된` : '파괴된'} ${p.name}${josa(p.name, '이/가')} 다시 나와요`, why: `“${d.evidence[0]?.quote ?? d.value}” 뒤인 ${e.label} 장면에서 그대로 쓰여요. 재건을 생략했다면 설정집에 적어 주세요.`, evidence: [...d.evidence, ...e.evidence], refs: [d.id, e.id], fixOptions: ['재건·복구 장면이나 설정을 넣기', '장면 장소를 바꾸기'] });
         }
       }
       return checked(u, deps, findings);

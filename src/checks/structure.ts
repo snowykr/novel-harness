@@ -1,5 +1,6 @@
 /** structure.* 검사(전제·아크·화 카드·긴장도·분량·작품 기준값). */
 import type { ChapterCardObs, CoverageUnit, TextOrNone } from '../core/types.js';
+import { josa } from '../core/josa.js';
 import type { RecommendSettingsResult } from '../questions/settings.js';
 import { capSeverityForDraft } from '../questions/settings.js';
 import { timingDrafts } from '../questions/timing.js';
@@ -35,7 +36,7 @@ const premiseGap: CheckSpec = {
     return [checked(u, obsDeps(ctx, ctx.premises), [{
       severity: '참고',
       title: `전제에 빈 칸이 있어요: ${empty.map((k) => labels[k]).join(', ')}`,
-      why: ctx.premises.length === 0 ? '전제 문서에서 네 요소(주인공·바라는 것·막는 것·잃을 것)를 찾지 못했어요.' : `전제 문서에 ${empty.map((k) => `‘${labels[k]}’`).join(', ')}이(가) 적혀 있지 않아요. 일부러 비웠다면 “없음”이라고 적어 주세요.`,
+      why: ctx.premises.length === 0 ? '전제 문서에서 네 요소(주인공·바라는 것·막는 것·잃을 것)를 찾지 못했어요.' : `전제 문서에 ${empty.map((k) => `‘${labels[k]}’`).join(', ')}${josa(labels[empty[empty.length - 1]!], '이/가')} 적혀 있지 않아요. 일부러 비웠다면 “없음”이라고 적어 주세요.`,
       evidence: ctx.premises.flatMap((p) => p.evidence).slice(0, 3),
       refs: ctx.premises.map((p) => p.id),
     }])];

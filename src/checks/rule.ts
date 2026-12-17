@@ -1,4 +1,5 @@
 /** rule.* 검사(조건 위반, 대가, 적용 대상, 규칙끼리 상충, 제도[판]). 규칙 사용 = 사건 참여자에 규칙 엔티티. */
+import { josa } from '../core/josa.js';
 import type { CoverageUnit, EventObs, FactObs, Observation } from '../core/types.js';
 import type { CheckContext } from './context.js';
 import { norm } from './context.js';
@@ -79,7 +80,7 @@ export function conditionViolations(ctx: CheckContext, checkId: string, type: 'r
             questions.push({
               kind: 'intent',
               target: loc ? { locator: loc } : { entity: m.target },
-              question: `‘${ent.name}’은(는) ${c.value}에만 되는데, 이 장면은 ${ef.value}이에요. 정해 두지 않은 예외인가요?`,
+              question: `‘${ent.name}’${josa(ent.name, '은/는')} ${c.value}에만 되는데, 이 장면은 ${ef.value}이에요. 정해 두지 않은 예외인가요?`,
               options: ['의도한 예외예요(설정에 적을게요)', '실수예요'],
               reason: '규칙의 예외가 정의되지 않은 채 조건 밖에서 쓰였어요.',
               raisedBy: checkId,
@@ -146,7 +147,7 @@ const costMissing: CheckSpec = {
         if (!sev) continue;
         findings.push({
           ...sev,
-          title: `${ent.name}을(를) 대가 없이 썼어요`,
+          title: `${ent.name}${josa(ent.name, '을/를')} 대가 없이 썼어요`,
           why: `설정: “${costs[0]!.evidence[0]?.quote ?? costs[0]!.value}” — 이 장면에서 대가가 드러나지 않아요.`,
           evidence: dedupeLocators([...m.event.evidence, ...costs[0]!.evidence]),
           refs: [m.event.id, ...costs.map((c) => c.id)],
@@ -193,7 +194,7 @@ const applicationScope: CheckSpec = {
               questions.push({
                 kind: 'fact-status',
                 target: { locator: at },
-                question: `${ctx.label(user)}(“${determinable[0]!.value}”)은(는) ${ent.name}의 적용 대상 “${scope[0]!.value}”에 해당하나요?`,
+                question: `${ctx.label(user)}(“${determinable[0]!.value}”)${josa(ctx.label(user), '은/는')} ${ent.name}의 적용 대상 “${scope[0]!.value}”에 해당하나요?`,
                 options: ['해당해요', '해당하지 않아요(이 장면은 설정 위반)'],
                 reason: '자격을 적은 말이 설정과 글자가 달라 같은 뜻인지 판단하지 못했어요.',
                 raisedBy: 'rule.application-scope',
@@ -211,8 +212,8 @@ const applicationScope: CheckSpec = {
           }
           findings.push({
             ...sev,
-            title: `${ctx.label(user)}은(는) ${ent.name}을(를) 쓸 수 없는 인물이에요`,
-            why: `설정: “${scope[0]!.evidence[0]?.quote ?? scope[0]!.value}” — ${ctx.label(user)}은(는) “${determinable[0]!.value}”예요.`,
+            title: `${ctx.label(user)}${josa(ctx.label(user), '은/는')} ${ent.name}${josa(ent.name, '을/를')} 쓸 수 없는 인물이에요`,
+            why: `설정: “${scope[0]!.evidence[0]?.quote ?? scope[0]!.value}” — ${ctx.label(user)}${josa(ctx.label(user), '은/는')} “${determinable[0]!.value}”예요.`,
             evidence: dedupeLocators([...m.event.evidence, ...scope.flatMap((x) => x.evidence), ...determinable.flatMap((x) => x.evidence)]),
             refs: involved.map((o) => o.id),
           });
@@ -240,7 +241,7 @@ const selfContradiction: CheckSpec = {
         if (norm(a.predicate) !== norm(b.predicate) || norm(a.value) === norm(b.value)) continue;
         const sev = severityFor([a, b], '오류');
         if (!sev) continue;
-        findings.push({ ...sev, title: `${r.name}의 ${a.predicate}이(가) 서로 달라요`, why: `“${a.value}”와 “${b.value}”가 함께 적혀 있어요.`, evidence: [...a.evidence, ...b.evidence], refs: [a.id, b.id] });
+        findings.push({ ...sev, title: `${r.name}의 ${a.predicate}${josa(a.predicate, '이/가')} 서로 달라요`, why: `“${a.value}”${josa(a.value, '과/와')} “${b.value}”${josa(b.value, '이/가')} 함께 적혀 있어요.`, evidence: [...a.evidence, ...b.evidence], refs: [a.id, b.id] });
       }
       return checked(u, obsDeps(ctx, [r, ...facts]), findings);
     });

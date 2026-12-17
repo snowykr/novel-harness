@@ -1,4 +1,5 @@
 /** source.* 검사(문서 읽기·인용 대조·분류·동기화 사본·이름 충돌·설정 변경). */
+import { josa } from '../core/josa.js';
 import path from 'node:path';
 import type { CoverageUnit, Observation } from '../core/types.js';
 import { observationLocators } from '../core/ledger.js';
@@ -72,7 +73,7 @@ const unclassified: CheckSpec = {
       const q: QuestionDraft = {
         kind: 'classify',
         target: loc ? { locator: loc } : { work: true },
-        question: `‘${d.meta.path ?? d.meta.id}’는 어떤 내용으로 읽을까요? 아직 이 문서에서 뽑은 설정이 없어요.`,
+        question: `‘${d.meta.path ?? d.meta.id}’${josa(d.meta.path ?? d.meta.id, '은/는')} 어떤 내용으로 읽을까요? 아직 이 문서에서 뽑은 설정이 없어요.`,
         options: ['확정 설정(설정집)', '줄거리 계획', '아이디어(검수 제외)', '추출을 다시 해 주세요'],
         reason: '어느 축에도 반영되지 않은 문서는 조용히 빠지지 않도록 물어봐요.',
         raisedBy: 'source.unclassified',
@@ -104,8 +105,8 @@ const syncConflictCopy: CheckSpec = {
       return checked(u, deps, [], [{
         kind: 'identity',
         target: loc ? { locator: loc } : { entity: `doc:${d.meta.id}` },
-        question: `‘${rel}’는 ‘${original}’의 동기화 충돌 사본 같아요. 어느 쪽이 최신인가요?`,
-        options: [`${original}이 최신`, `${rel}이 최신`, '둘 다 따로 쓰는 문서'],
+        question: `‘${rel}’${josa(rel, '은/는')} ‘${original}’의 동기화 충돌 사본 같아요. 어느 쪽이 최신인가요?`,
+        options: [`${original}${josa(original, '이/가')} 최신`, `${rel}${josa(rel, '이/가')} 최신`, '둘 다 따로 쓰는 문서'],
         reason: '동기화 충돌 사본이 원본과 나란히 있으면 어느 쪽을 검수할지 정해야 해요.',
         raisedBy: 'source.sync-conflict-copy',
         ...(loc ? { evidence: [loc] } : {}),
@@ -141,7 +142,7 @@ const nameCollision: CheckSpec = {
       }], [{
         kind: 'identity',
         target: { entity: `doc:${[d.meta.id, ...same].sort()[0]}` },
-        question: `‘${rel}’와 ‘${same[0]}’는 같은 문서인가요?`,
+        question: `‘${rel}’${josa(rel, '과/와')} ‘${same[0]}’${josa(same[0] ?? '', '은/는')} 같은 문서인가요?`,
         options: ['같은 문서', '다른 문서'],
         reason: '정규화하면 같아지는 파일 이름이에요.',
         raisedBy: 'source.name-collision',

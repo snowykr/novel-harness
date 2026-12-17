@@ -1,4 +1,5 @@
 /** promise.* 검사. 복선 회수 기한은 묻지 않는다(회수 계획·방치만 질문). */
+import { josa } from '../core/josa.js';
 import type { CoverageUnit, Locator, PromiseObs } from '../core/types.js';
 import type { CheckContext } from './context.js';
 import type { CellOutcome, CheckSpec, FindingDraft, QuestionDraft } from './types.js';
@@ -59,7 +60,7 @@ const staleThread: CheckSpec = {
       return checked(unit(p), deps, [], [{
         kind: 'stale-thread',
         target: { entity: p.id },
-        question: `‘${p.label}’가 ${last}화 뒤로 ${gap}화째 안 나와요(방치 알림 ${s.value}화 기준${s.status === 'draft' ? ', 추천값' : ''}). 계획대로인가요?`,
+        question: `‘${p.label}’${josa(p.label, '이/가')} ${last}화 뒤로 ${gap}화째 안 나와요(방치 알림 ${s.value}화 기준${s.status === 'draft' ? ', 추천값' : ''}). 계획대로인가요?`,
         options: ['계획대로(다시 나올 화를 알려 줄게요)', '잊고 있었어요', '접을게요'],
         reason: '열린 복선이 방치 간격 동안 언급되지 않았어요.',
         raisedBy: 'promise.stale-thread',
@@ -111,7 +112,7 @@ const overPayoff: CheckSpec = {
       if (after.length === 0) return checked(unit(p), deps);
       return checked(unit(p), deps, [{
         severity: '참고',
-        title: `회수된 ‘${p.label}’를 다시 회수해요`,
+        title: `회수된 ‘${p.label}’${josa(p.label, '을/를')} 다시 회수해요`,
         why: `${p.paidIn.chapter ?? '?'}화에서 회수한 뒤에도 ${after.map((l) => `${l.chapter ?? '?'}화`).join(', ')}에서 다시 진전돼요.`,
         evidence: [p.paidIn, ...after],
         refs: [p.id],
@@ -135,7 +136,7 @@ const paidUnplanted: CheckSpec = {
         questions.push({
           kind: 'intent',
           target: { locator: p.paidIn! },
-          question: `‘${p.label}’를 ${p.paidIn!.chapter ?? '?'}화에서 회수하는데 원고에서 심은 곳을 못 찾았어요. 어디서 심었나요?`,
+          question: `‘${p.label}’${josa(p.label, '을/를')} ${p.paidIn!.chapter ?? '?'}화에서 회수하는데 원고에서 심은 곳을 못 찾았어요. 어디서 심었나요?`,
           options: ['심은 곳을 알려 줄게요(직접 입력)', '앞 화에 심을 예정', '심지 않아도 되는 회수예요'],
           reason: '회수 장면은 있는데 원고에 심은 곳이 없어요.',
           raisedBy: 'promise.paid-unplanted',
@@ -157,7 +158,7 @@ const partialPayoff: CheckSpec = {
       if (p.state === 'paid') return checked(unit(p), deps);
       return checked(unit(p), deps, [{
         severity: '참고',
-        title: `‘${p.label}’가 일부만 풀렸어요`,
+        title: `‘${p.label}’${josa(p.label, '이/가')} 일부만 풀렸어요`,
         why: `${p.paidIn.chapter ?? '?'}화에서 회수가 시작됐지만 복선 상태는 아직 ‘${p.state}’예요.`,
         evidence: [p.paidIn],
         refs: [p.id],

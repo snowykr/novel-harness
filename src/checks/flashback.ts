@@ -5,6 +5,7 @@
  * - 끝난 관계(validTo) 뒤로 강제된 두 인물의 상호작용
  * 표지가 없으면 timeline.flashback-marker가 질문을 내고, death-then-act·relation.ended-still-active는 그 답을 기다린다.
  */
+import { josa } from '../core/josa.js';
 import type { EventObs, FactObs, Locator, Observation, RelationObs } from '../core/types.js';
 import { manuscriptLoc, type OrderGate, type Verdict } from '../order/gate.js';
 import type { CheckContext } from './context.js';
@@ -66,7 +67,7 @@ export function flashbackCandidates(ctx: CheckContext): FlashCandidate[] {
           statuses: [r.status],
           approx: false,
           evidence: r.evidence,
-          label: `관계 “${r.type}”는 ${gate.events.get(end)!.label}에서 끝났어요`,
+          label: `관계 “${r.type}”${josa(r.type, '은/는')} ${gate.events.get(end)!.label}에서 끝났어요`,
         });
         if (!v) continue;
         out.push({ event: e, reason: 'ended-relation', state: gate.flashbackState(e), related: [e, r], verdict: v, relation: r, evidence: dedupeLocators([...e.evidence, ...r.evidence]) });
@@ -81,7 +82,7 @@ export function flashbackQuestion(ctx: CheckContext, event: EventObs, cands: Fla
   const loc = manuscriptLoc(event);
   if (!loc) return undefined;
   const reasons = cands.map((c) => {
-    if (c.reason === 'death' && c.death) return `${ctx.label(c.death.entity)}은(는) 앞서 “${c.death.fact.evidence[0]?.quote ?? '사망'}”로 죽었는데 이 장면에 나와요`;
+    if (c.reason === 'death' && c.death) return `${ctx.label(c.death.entity)}${josa(ctx.label(c.death.entity), '은/는')} 앞서 “${c.death.fact.evidence[0]?.quote ?? '사망'}”${josa(c.death.fact.evidence[0]?.quote ?? '사망', '으로/로')} 죽었는데 이 장면에 나와요`;
     if (c.reason === 'ended-relation' && c.relation) return `${ctx.label(c.relation.a)}–${ctx.label(c.relation.b)}의 ‘${c.relation.type}’ 관계가 끝난 뒤인데 함께 나와요`;
     if (c.early) return `작중으로는 ${c.early.chapter ?? c.early.evidence[0]?.chapter ?? '?'}화 장면보다 앞선 일인데 회상 표지가 없어요`;
     return '서술 순서와 작중 순서가 뒤집혀 있어요';
