@@ -1,6 +1,6 @@
 # 개발자 안내: 로컬 설치와 Codex 종단 간 확인
 
-> 대상: novel-harness를 Codex(ChatGPT) 앱·Codex CLI에 로컬 마켓플레이스로 설치하는 개발자. 현재 확인한 곳은 macOS뿐이다(Windows는 `bin/nh.cmd`만 구현, 미검증).
+> 대상: novel-harness를 Codex(ChatGPT) 앱·Codex CLI에 로컬 마켓플레이스로 설치하는 개발자. macOS는 CLI·앱 종단 간까지, Windows 11은 설치 스크립트(임시 CODEX_HOME)·앱 서버 MCP 기동·`mcp_tool` 훅까지 확인했다(§6).
 
 ## 1. 설치·제거
 
@@ -10,12 +10,15 @@ node scripts/install-local.mjs --dry-run  # 빌드·배포물 확인만
 node scripts/uninstall-local.mjs          # 플러그인과 마켓플레이스 제거(작품 폴더는 그대로)
 ```
 
-- Codex CLI는 `--codex <경로>` → `NH_CODEX` → `/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex`(앱과 같은 버전) → PATH의 `codex` 순서로 찾는다.
+- Codex CLI는 `--codex <경로>` → `NH_CODEX` → 앱 번들 CLI(앱과 같은 버전) → PATH의 `codex` 순서로 찾는다. 직접 지정한 경로가 없으면 다른 곳을 찾지 않고 멈춘다.
+  - macOS: `/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex`(또는 `~/Applications/…`).
+  - Windows: 앱이 MSIX 패키지라 `codex`가 PATH에 없다. `powershell -NoProfile -Command "Get-AppxPackage -Name OpenAI.Codex"`의 `InstallLocation`(여러 개면 높은 버전)에서 `app\resources\codex.exe`를 쓴다.
+- 설정을 바꾸기 전에(그리고 `--dry-run`에서도) `codex plugin marketplace add|list|remove`, `codex plugin add|list|remove`의 `--help`로 하위 명령이 있는지, 결과를 JSON으로 읽는 `plugin marketplace list`·`plugin add`·`plugin list`에 `--json`이 있는지 확인한다. 없으면 "이 Codex CLI(…)는 플러그인 설치 명령을 지원하지 않아요…"로 멈춘다.
 - 대상은 `$CODEX_HOME`(없으면 `~/.codex`)이다. 앱과 CLI가 같은 설정을 쓴다. **테스트할 때는 반드시 `CODEX_HOME=<임시 폴더>`로 실행한다.**
 - 하는 일(모두 공식 CLI 명령, config.toml을 직접 고치지 않음):
-  1. `scripts/build.mjs` → `plugin/dist/nh.mjs`. 배포물(`plugin.json`, `.mcp.json`, `hooks/hooks.json`, `bin/nh`(LF·실행 비트), `bin/nh.cmd`, 스킬) 확인.
+  1. `scripts/build.mjs` → `plugin/dist/nh.mjs`. 배포물(`plugin.json`, `.mcp.json`, `hooks/hooks.json`, `bin/nh`(LF·실행 비트), `bin/nh.cmd`(ASCII·CRLF), 스킬) 확인.
   2. `config.toml`을 `config.toml.nh-backup-<시각>`으로 복사.
-  3. `codex plugin marketplace add <저장소 루트>`(이미 같은 곳이면 건너뜀. 같은 이름이 다른 위치면 바꿈). 저장소 루트의 `.agents/plugins/marketplace.json`이 `./plugin`을 가리킨다.
+  3. `codex plugin marketplace add <저장소 루트>`(이미 같은 곳이면 건너뜀. 같은 이름이 다른 위치면 바꿈. Windows는 config에 `source = '\\?\C:\…'`로 저장되므로 대소문자와 `\\?\` 접두를 무시하고 비교한다). 저장소 루트의 `.agents/plugins/marketplace.json`이 `./plugin`을 가리킨다.
   4. `codex plugin add novel-harness@novel-harness` — `$CODEX_HOME/plugins/cache/novel-harness/novel-harness/<버전>/`로 **복사**한다. 같은 버전이어도 다시 복사하므로, 코드를 고친 뒤에는 설치 스크립트를 다시 돌려야 앱에 반영된다.
   5. `codex plugin list --json`으로 installed·enabled 확인, 백업에 있던 줄이 모두 남아 있는지 확인(사라졌으면 경고 후 종료 코드 1).
 - 여러 번 실행해도 결과가 같다(확인: 임시 CODEX_HOME에 기존 설정 `model`, `[features]`, `[mcp_servers.other]`를 두고 두 번 설치 → 기존 줄 유지, `[marketplaces.novel-harness]`·`[plugins."novel-harness@novel-harness"]`만 추가 → 제거 후 원래 내용으로 돌아옴).
@@ -26,7 +29,7 @@ node scripts/uninstall-local.mjs          # 플러그인과 마켓플레이스 �
 | 파일 | 내용 |
 |---|---|
 | `plugin/.codex-plugin/plugin.json` | `skills`, `mcpServers`, `hooks: "./hooks/hooks.json"`, `interface`(표시 이름·기본 프롬프트) |
-| `plugin/.mcp.json` | 서버 이름 `novel-harness`, `command: ./bin/nh`, `cwd: "."`(플러그인 루트), 쓰기 도구만 `approval_mode: "prompt"` |
+| `plugin/.mcp.json` | 서버 이름 `novel-harness`, `command: ./bin/nh`(두 OS 공용. Windows는 PATHEXT로 `bin/nh.cmd`, §6), `cwd: "."`(플러그인 루트), 쓰기 도구만 `approval_mode: "prompt"` |
 | `plugin/hooks/hooks.json` | 4개 이벤트 모두 `mcp_tool` 훅 → 서버 `novel-harness`의 `nh_hook` |
 | `plugin/templates/AGENTS.md` | 훅이 없는(또는 훅을 신뢰하지 않은) 호스트용 최소 규칙. 작품 폴더에 복사해 쓴다 |
 
@@ -72,4 +75,20 @@ NH_E2E_CODEX=1 npx vitest run test/e2e-codex.test.ts   # 기본은 건너뜀. NH
 
 - Codex 앱(GUI)에서 로컬 마켓플레이스 플러그인 설치 → Review hooks 신뢰 → 새 채팅에서 훅·도구 동작. `CODEX_MCP_NODE_PATH`가 플러그인 MCP 서버에 들어오는지(`env_vars`에 선언함).
 - 앱에서 `nh_confirm`·`nh_answer` 등 `approval_mode: "prompt"` 승인 창 모양.
-- Windows: `bin/nh.cmd`(ASCII·CRLF, Node 탐색 순서는 OpenAI `launch_codex_app_tools_mcp.cmd`를 따름)와 훅 전체가 미검증. `mcp_tool` 훅은 OS별 문법이 없어 그대로 쓸 수 있을 것으로 본다.
+- Windows 앱(GUI): 실제 설치(사용자 `%USERPROFILE%\.codex`, `sandbox = "elevated"`) → 앱 재시작 → Review hooks 신뢰 → 새 채팅에서 nh 도구·훅·승인 창. 앱 서버가 플러그인 MCP에 `CODEX_MCP_NODE_PATH`·`CODEX_ELECTRON_RESOURCES_PATH`를 넘기는지(없어도 `nh.cmd`가 앱 패키지 Node를 찾는다). PreToolUse·Stop 훅은 실제 모델 턴이 필요해 아직 Windows에서 보지 않았다.
+
+## 6. Windows 확인(Windows 11, 2026-12-17, ssh)
+
+환경: Codex 앱 MSIX `OpenAI.Codex` 26.1201.5006.0(`C:\Program Files\WindowsApps\OpenAI.Codex_26.1201.5006.0_x64__2p2nqsd0c76g0`), 앱 서버 `app\resources\codex.exe` = `codex-cli 0.174.0-alpha.17`, `codex`는 PATH에 없음. 앱 Node: `app\resources\cua_node\bin\node.exe` v24.22.3, 런타임 패키지 `OpenAI.CodexPrimaryRuntime.v26-1210-742-0`·`v26-1215-218-0`의 `dependencies\node\bin\node.exe` v24.24.0, `%USERPROFILE%\.cache\codex-runtimes\codex-primary-runtime\…\node.exe`, `%LOCALAPPDATA%\OpenAI\Codex\runtimes\cua_node\<hash>\bin\node.exe`. 사용자 Node v26.13.1(`C:\nvm4w\nodejs`), Git 2.56. PowerShell 5.1, en-US. 사용자 `%USERPROFILE%\.codex`는 읽기 전용으로만 봤다(`--dry-run`은 `--version`·`--help`만 부른다).
+
+| 확인 | 방법 | 결과 |
+|---|---|---|
+| Codex 찾기·명령 지원 | `node scripts\install-local.mjs --dry-run` | `Codex: C:\Program Files\WindowsApps\OpenAI.Codex_…\app\resources\codex.exe (codex-cli 0.174.0-alpha.17)` → `플러그인 명령 지원 확인` → 빌드 → `스킬 10개 확인` → `(dry-run)`, 종료 0 |
+| 설치·재설치·제거 | 임시 CODEX_HOME(`model`, `[features]` 미리 둠)에서 `install-local.mjs --skip-build` 두 번 → `uninstall-local.mjs` | 1회째 마켓플레이스 추가·installed·enabled, 2회째 `마켓플레이스는 이미 이 저장소를 가리켜요`, 제거 뒤 config.toml이 원래 세 줄로 돌아옴. config의 source는 `'\\?\C:\Users\…\novel-harness'` |
+| MCP 기동(앱 로더) | 임시 CODEX_HOME에 설치 → `codex.exe app-server`(stdio JSON-RPC) `initialize` → `mcpServerStatus/list` | `novel-harness` 도구 33개(`nh_answer`…`nh_visualize`). `.mcp.json`은 두 OS 공용 `"command": "./bin/nh"`이고 PATHEXT로 `nh.cmd`가 실행됐다(고치기 전 `nh.cmd`로는 `connection closed: initialize response`) |
+| `mcp_tool` 훅 `${cwd}` | 임시 CODEX_HOME, 픽스처 사본 `%TEMP%\…\달의 성` + `nh init --mode local-plain`, `CODEX_API_KEY=sk-fake codex.exe exec -m nh-nonexistent-model --dangerously-bypass-hook-trust -C <작품>`(stdin 닫음) | 401 전에 UserPromptSubmit 훅이 `.nh\turns\turns.jsonl`에 `이 작품 상태 알려줘`를 기록. 한글·공백·역슬래시 경로가 그대로 전달돼 OS별 처리가 필요 없다 |
+| 런처 | `plugin\bin\nh.cmd --version`을 cmd·PowerShell에서, PATH 그대로 / `C:\nvm4w` 뺀 PATH / `USERPROFILE`·`LOCALAPPDATA`까지 비운 환경 / 런처 Node가 하나도 없는 환경 | 모두 `0.1.0` 종료 0. 고른 Node: codex-runtimes → (홈 변수 없음) `OpenAI.CodexPrimaryRuntime.v26-1215-218-0` → (런타임 패키지 숨김) 앱 `cua_node`. 하나도 없으면 `Node 22 or newer was not found` 종료 127 |
+
+- 고친 결함: 예전 `nh.cmd`는 `for /f` 집합의 `split('.')[0]` 괄호 때문에 `[0]" 2^>nul"`) was unexpected at this time`로 **어떤 환경에서도** 실행되지 않았다. 지금은 `process.versions.node`를 `.`으로 잘라 읽고, 후보 경로는 지연 확장(`!NH_CAND!`)으로 넣는다.
+- 앱 서버를 사용자 폴더(`%USERPROFILE%`)에서 띄우면 `C:\Users\<이름>\.codex`를 신뢰하지 않은 프로젝트 설정으로도 읽는다는 오류가 찍힌다(기능엔 영향 없음). 시험은 cwd를 임시 폴더로 둔다.
+- 임시 CODEX_HOME이 `%TEMP%` 아래면 `could not create PATH aliases` 경고가 나온다. 무시해도 된다.

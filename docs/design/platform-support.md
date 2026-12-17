@@ -38,6 +38,7 @@ macOS와 Windows는 M0부터 동등한 1급 대상이다. 어느 쪽도 먼저�
 | E18 | bun 1.4.0 `--compile` arm64 산출물은 `codesign --verify`에서 `invalid signature`이고 실행 즉시 SIGKILL(137)이다. `codesign --sign - --force`로 재서명하면 실행된다 | [mac] S8 | 확인(이 기기, bun 1.4.0) |
 | E19 | `mcp_tool` 훅(`{"type":"mcp_tool","server":…,"tool":…,"input":{…}}`)은 0.174(Windows)와 0.178(macOS)에서 동작하고, 결과가 `developer` 메시지로 주입된다. `input`의 `${hook_event_name}`, `${prompt}`가 펼쳐진다. 0.146은 `unknown variant 'mcp_tool'` 설정 오류다 | [mac] S3, [win] S3 | 확인. 도입 버전은 **미검증** |
 | E20 | Codex 0.178 `exec`에서는 MCP 서버에 `default_tools_approval_mode="approve"`가 없으면 모델의 도구 호출이 "interactive approval is unavailable in exec mode"로 취소됐다. 0.174(Windows)는 이 설정 없이 성공했다 | [mac] S1, [win] S1 | 확인 |
+| E21 | Windows Codex 앱은 MSIX 패키지 `OpenAI.Codex`(26.1201.5006.0, `C:\Program Files\WindowsApps\OpenAI.Codex_<버전>_x64__2p2nqsd0c76g0`)다. 앱 프로세스 `app\ChatGPT.exe`, 앱 서버 `app\resources\codex.exe`(`codex-cli 0.174.0-alpha.17`), Node `app\resources\cua_node\bin\node.exe` v24.22.3. 런타임 패키지 `OpenAI.CodexPrimaryRuntime.v26-1210-742-0`·`v26-1215-218-0`에 `dependencies\node\bin\node.exe` v24.24.0. `codex`는 PATH에 없다. 앱 서버는 사용자 폴더의 `.codex`를 "신뢰하지 않은 프로젝트 설정"으로도 본다(cwd가 `%USERPROFILE%`일 때) | `Get-AppxPackage OpenAI.Codex*`, 프로세스 목록, `codex.exe app-server` 로그(2026-12-17, ssh) | 확인 |
 
 ## 2. 배포 경로
 
@@ -77,11 +78,11 @@ novel-harness/
 └── hooks/hooks.json            # Claude Code용. M0 shell form, M1 exec form
 ```
 
-- **`.mcp.json`**: `{"mcpServers":{"novel-harness":{"command":"./bin/nh","args":["mcp"],"cwd":".","default_tools_approval_mode":"approve","env_vars":["CODEX_MCP_NODE_PATH","CODEX_ELECTRON_RESOURCES_PATH","CODEX_CLI_PATH","XDG_CACHE_HOME","LOCALAPPDATA","PLUGIN_ROOT","PLUGIN_DATA"]}}}`. 두 OS CLI에서 `./bin/nh`가 각각 sh 런처와 `nh.cmd`로 풀렸다(S1). 앱 플러그인 로더도 같은지는 S1 수동 확인으로 정하고, 안 되면 OpenAI처럼 OS별 `.mcp.json`을 만든다(Windows `cmd.exe /d /s /c call ./bin/nh.cmd mcp`). `default_tools_approval_mode`(E20)는 읽기 전용 도구에만 `approve`를 주고, 확정·복원 같은 쓰기 도구는 도구별 `approval_mode:"prompt"`로 둔다. MCP 기동 실패는 호스트가 조용히 묻으므로([mac] S1) 스킬은 첫 호출에서 `nh` 도구가 없으면 "플러그인 실행 파일을 시작하지 못했어요"라고 알린다.
+- **`.mcp.json`**: 두 OS 공용 파일 하나, `{"mcpServers":{"novel-harness":{"command":"./bin/nh","args":["mcp"],"cwd":".","default_tools_approval_mode":"approve","env_vars":[…]}}}`(실제 내용은 `plugin/.mcp.json`). macOS는 sh 런처를, Windows는 PATHEXT로 `bin/nh.cmd`를 실행한다. **Windows 앱의 로더로 확인했다(2026-12-17)**: 앱이 실제로 띄우는 MSIX 패키지 안 `codex.exe`(0.174.0-alpha.17)로 임시 CODEX_HOME에 로컬 마켓플레이스 설치 → `codex.exe app-server`에 `mcpServerStatus/list` → `novel-harness` 서버가 도구 33개로 떴다. 고치기 전 `nh.cmd`가 문법 오류로 바로 끝나자 같은 시험이 `connection closed: initialize response`로 실패했으므로, 실행된 것은 `nh.cmd`다. OpenAI 번들 플러그인의 OS별 `.mcp.json`(E4)은 앱 패키지를 OS마다 따로 만들어 넣은 결과다. Codex에는 플러그인이 OS별 MCP 설정을 고르는 장치가 없다(Windows 앱 리소스 `plugins/openai-bundled/`에 Windows용만 들어 있고, CLI 바이너리 문자열에도 `.mcp.json` 하나만 있다). 그래서 설치 스크립트가 OS별 파일을 만들지 않는다. `default_tools_approval_mode`(E20)는 읽기 전용 도구에만 `approve`를 주고, 확정·복원 같은 쓰기 도구는 도구별 `approval_mode:"prompt"`로 둔다. MCP 기동 실패는 호스트가 조용히 묻으므로([mac] S1) 스킬은 첫 호출에서 `nh` 도구가 없으면 "플러그인 실행 파일을 시작하지 못했어요"라고 알린다.
 - **M1 배포 규칙**: Windows `bin/`에 `nh.exe`와 `nh.cmd`가 함께 있으면 `.exe`가 먼저 선택된다([win] S1). macOS에서는 런처가 서명된 `nh`를 찾으면 그것을 exec한다. 두 경우 모두 실행 파일은 런처와 같은 CLI 계약(`mcp`, `hook <event>`)을 지킨다. 실행 파일이 제한 시간 안에 `initialize`에 응답하지 않으면(Gatekeeper 대화상자 대기 등) JS 번들 경로로 폴백한다.
 - **런처 Node 탐색 순서**(두 런처가 같은 원칙, ≥22 하한만 검사):
   - macOS `bin/nh`: `NH_NODE` → `CODEX_MCP_NODE_PATH` → `$CODEX_ELECTRON_RESOURCES_PATH/cua_node/bin/node` → `/Applications/ChatGPT.app/Contents/Resources/cua_node/bin/node` → `${XDG_CACHE_HOME:-$HOME/.cache}/codex-runtimes/codex-primary-runtime/dependencies/node/bin/node` → `command -v node`. 훅·MCP의 PATH에 Homebrew·nvm이 없을 수 있으므로(W-19) PATH는 마지막 수단이다.
-  - Windows `bin/nh.cmd`: `NH_NODE` → `CODEX_MCP_NODE_PATH` → `%CODEX_ELECTRON_RESOURCES_PATH%\cua_node\bin\node.exe` → `%LOCALAPPDATA%\OpenAI\Codex\runtimes\cua_node\*\bin\node.exe`(필수, CLI 경로에는 `CODEX_MCP_NODE_PATH`가 없다) → `%USERPROFILE%\.cache\codex-runtimes\codex-primary-runtime\dependencies\node\bin\node.exe` → `where node`.
+  - Windows `bin/nh.cmd`: `NH_NODE` → `CODEX_MCP_NODE_PATH` → `CODEX_BROWSER_USE_NODE_PATH` → `%CODEX_ELECTRON_RESOURCES_PATH%\cua_node\bin\node.exe` → `%CODEX_CLI_PATH%` 옆 `cua_node` → `%USERPROFILE%\.cache\codex-runtimes\codex-primary-runtime\dependencies\node\bin\node.exe` → `%LOCALAPPDATA%\OpenAI\Codex\runtimes\cua_node\*\bin\node.exe` → 가장 최근에 설치된 런타임 패키지 `%ProgramFiles%\WindowsApps\OpenAI.CodexPrimaryRuntime*\dependencies\node\bin\node.exe` → 가장 최근 앱 패키지 `%ProgramFiles%\WindowsApps\OpenAI.Codex_*\app\resources\cua_node\bin\node.exe` → `where node`. `WindowsApps` 폴더는 `BUILTIN\Users`에 목록 읽기(RD) 권한이 있어 관리자가 아니어도 `dir`로 패키지 폴더를 찾을 수 있다(icacls 확인). 버전 확인 `for /f`는 지연 확장(`!NH_CAND!`)으로 경로를 넣는다. 집합 안의 괄호(예전 `split('.')[0]`, `Program Files (x86)` 같은 경로)가 FOR를 일찍 끝내 `… was unexpected at this time`으로 런처 전체가 죽었기 때문이다.
   - 모두 실패하면 stderr에 "실행에 필요한 구성 요소를 찾지 못했어요. Codex 앱을 최신으로 업데이트해 주세요." 비공개 경로·변수는 런처 두 파일에만 둔다.
 - **`.cmd`에는 사용자 문자열을 넘기지 않는다.** `%*`는 `mcp`, `hook session-start` 같은 고정 ASCII만. 경로와 원고 텍스트는 stdin JSON이나 MCP 메시지로 넘긴다.
 - **Codex 훅**(두 OS 공통 1순위): `{"type":"mcp_tool","server":"novel-harness","tool":"hook_stop","input":{"event":"${hook_event_name}"}}`. Codex 최소 버전이 필요하다(E19, 0.146 거부). 이보다 낮은 호스트에서는 훅 없이 core 경로로 동작한다.
@@ -181,7 +182,7 @@ architecture-plan에 반영함(2026-12-17): §10 M4 "전 플랫폼 SEA"를 M1로
 
 | # | 절차 | 통과 기준 | macOS 실측 | Windows 실측 |
 |---|---|---|---|---|
-| S1 | 로컬 마켓플레이스로 플러그인 설치 → 새 채팅에서 "달의 성 검수해줘" | `.mcp.json`의 `./bin/nh` 하나로 MCP가 뜬다. 안 되면 OS별 `.mcp.json` | CLI 통과 / 앱 수동. sh 런처 기동(0.178·0.146), `nh.cmd` 동거 무영향, 0.178은 `default_tools_approval_mode` 필요, 기동 실패는 조용히 묻힘 ([mac] S1) | CLI 통과 / 앱 수동. PATHEXT로 `nh.cmd`, `.exe`가 있으면 `.exe` 우선. 앱 번들은 `cmd.exe /d /s /c call` ([win] S1) |
+| S1 | 로컬 마켓플레이스로 플러그인 설치 → 새 채팅에서 "달의 성 검수해줘" | `.mcp.json`의 `./bin/nh` 하나로 MCP가 뜬다. 안 되면 OS별 `.mcp.json` | CLI 통과 / 앱 수동. sh 런처 기동(0.178·0.146), `nh.cmd` 동거 무영향, 0.178은 `default_tools_approval_mode` 필요, 기동 실패는 조용히 묻힘 ([mac] S1) | CLI 통과 / 앱 로더 통과(GUI 수동). PATHEXT로 `nh.cmd`, `.exe`가 있으면 `.exe` 우선. 앱 번들은 `cmd.exe /d /s /c call`. 앱 패키지 `codex.exe app-server`(임시 CODEX_HOME)에서 `./bin/nh` 하나로 도구 33개 확인, `mcp_tool` 훅 `${cwd}`(한글·공백 경로) 기록 확인(§2.3, `docs/dev/install.md` §6) ([win] S1) |
 | S2 | 번들 Node 위치·버전, MCP 환경의 `CODEX_MCP_NODE_PATH` | Node ≥22가 있다. 없으면 M0를 실행 파일로 전환 | 통과. cua_node v24.24.0, codex-runtimes v24.24.0. CLI MCP 환경엔 변수 없음, 앱 서버엔 있음 ([mac] S2) | 통과. v24.22.1/v24.22.3/v24.24.0 세 곳. CLI MCP 환경엔 변수 없음 ([win] S2) |
 | S3 | SessionStart 훅을 command·`mcp_tool`로 등록 → 신뢰 → 공백·한글 경로 | OS별 문법으로 변수가 펼쳐지고 출력이 주입된다. 신뢰 전 미실행 | 통과(가정 정정) / 신뢰 UI 수동. `/bin/zsh -c`(비로그인), sh 문법·`mcp_tool` 성공, 0.146은 `mcp_tool` 미지원 ([mac] S3) | 가정 실패 → 대체 통과 / 신뢰 UI 수동. `powershell.exe -NoProfile -Command`, cmd 문법 실패, PowerShell 문법·`mcp_tool` 성공 ([win] S3) |
 | S3-b | Claude Code exec form·shell form | 한 형식 이상이 결정적으로 동작 | 통과. exec sh 런처·node, shell form `/bin/sh -c` 성공 ([mac] S3-b) | 통과. exec `.cmd` 실패(EINVAL), exec exe·node, shell form(Git Bash, PowerShell) 성공 ([win] S3-b) |
@@ -208,7 +209,7 @@ architecture-plan에 반영함(2026-12-17): §10 M4 "전 플랫폼 SEA"를 M1로
 자세한 절차는 각 연구 문서의 "수동 확인 필요 항목"에 있다.
 
 **양 OS 공통**
-1. S1 앱 플러그인 MCP: 로컬 마켓플레이스로 `"command":"./bin/nh"` 플러그인(경로에 한글·공백) 설치 → 도구 목록에 `hello`. 안 되면 OS별 `.mcp.json`으로 재시험. macOS는 설치 뒤 실행 비트 유지도 확인.
+1. S1 앱 GUI에서 플러그인 MCP: 로컬 마켓플레이스로 설치한 뒤 새 채팅에서 nh 도구가 보이는지. Windows는 앱 패키지 `codex.exe app-server`로 같은 로더를 확인했으니(§2.3) GUI 확인만 남았다. macOS는 설치 뒤 실행 비트 유지도 확인.
 2. S3 앱 훅 신뢰: 신뢰 전 미실행 → "Review hooks"에서 신뢰 → 실행, `PLUGIN_ROOT` 확장, 앱의 훅 셸(macOS `ps`, Windows 프로세스 명령줄) 기록. `mcp_tool` 훅 포함.
 3. S4 앱 샌드박스·승인 설정별로 플러그인 MCP가 동기화 폴더 아래 `달의 성/.nh/`에 쓸 수 있는지, 승인 창이 뜨는지.
 4. S5 인앱 브라우저로 `검수/한눈에.html` 열기와 글꼴(Windows Malgun Gothic, macOS Apple SD Gothic Neo).
