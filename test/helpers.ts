@@ -28,5 +28,6 @@ export async function copyFixture(label = '달의 성'): Promise<string> {
 }
 
 export async function rmTmp(dir: string): Promise<void> {
-  await fs.rm(path.dirname(dir), { recursive: true, force: true });
+  // 전체 스위트 부하에서 macOS가 .git 삭제 중 ENOTEMPTY를 드물게 낸다(재현 1/4). Node의 rm 재시도로 정리만 다시 한다.
+  await fs.rm(path.dirname(dir), { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 }
