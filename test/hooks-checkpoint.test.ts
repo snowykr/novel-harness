@@ -1,11 +1,16 @@
 import { execFileSync } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
-import { initWorkspace, type Workspace } from '../src/core/workspace.js';
+import path from 'node:path';
+import { initWorkspace, openWorkspace, NH_PATHS, type Workspace } from '../src/core/workspace.js';
 import { scanSources } from '../src/core/sources.js';
-import { checkpoint, checkpointAuthorFiles, listHistory, previewRestore, restoreOp } from '../src/core/history/index.js';
+import { ingestObservations } from '../src/core/observe.js';
+import { confirmObservations } from '../src/core/ledger.js';
+import { computeIndex } from '../src/core/index-build.js';
+import { SnapshotStore } from '../src/core/history/snapshot.js';
+import { checkpoint, checkpointAuthorFiles, listHistory, previewRestore, restoreOp, STATE_TITLE } from '../src/core/history/index.js';
 import { dispatchHook } from '../src/hooks/index.js';
-import { copyFixture, rmTmp } from './helpers.js';
+import { copyFixture, makeTmp, rmTmp } from './helpers.js';
 
 const dirs: string[] = [];
 afterEach(async () => {
@@ -105,5 +110,108 @@ describe('Stop 훅 체크포인트', () => {
     expect(files).toEqual([setting]);
     const status = execFileSync('git', ['status', '--porcelain', '--', '설정집', '원고'], { cwd: ws.root, encoding: 'utf8' });
     expect(status.trim()).toBe('');
+  });
+});
+
+function git(cwd: string, ...args: string[]): string {
+  return execFileSync('git', ['-c', 'core.quotepath=false', ...args], { cwd, encoding: 'utf8', env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
+}
+
+async function addObservation(ws: Workspace, quote = '각인은 달빛 아래에서만 깨어난다.'): Promise<string> {
+  const { accepted } = await ingestObservations(ws, [{
+    axis: 'entity', entityType: 'rule', name: '달빛 각인', aliases: [],
+    evidence: [{ doc: setting, quote }],
+  }], 'model');
+  return accepted[0]!.id;
+}
+
+describe('.nh 보존 상태 기록', () => {
+  it('local-git: Stop이 바뀐 보존 상태만 state 커밋 하나로 남기고, 그대로면 커밋하지 않는다', async () => {
+    const ws = await workspace('local-git');
+    await dispatchHook('Stop', { cwd: ws.root });
+    const afterFirst = git(ws.root, 'rev-parse', 'HEAD').trim();
+
+    await dispatchHook('UserPromptSubmit', { cwd: ws.root, prompt: '이 작품 정리해 줘', turn_id: 't1' });
+    await addObservation(ws);
+    await dispatchHook('Stop', { cwd: ws.root });
+    expect(git(ws.root, 'rev-list', '--count', `${afterFirst}..HEAD`).trim()).toBe('1');
+    const body = git(ws.root, 'log', '-1', '--format=%B');
+    expect(body.startsWith(STATE_TITLE)).toBe(true);
+    expect(body).toContain('Nh-Op: state');
+    const files = git(ws.root, 'show', '--name-only', '--format=', 'HEAD').split('\n').filter(Boolean).sort();
+    expect(files).toEqual([NH_PATHS.observations, NH_PATHS.turnsLog]);
+    // 보존 상태는 모두 커밋됐고, 파생물(index/·cache/)은 무시된다.
+    expect(git(ws.root, 'status', '--porcelain', '--untracked-files=all', '--', '.nh').trim()).toBe('');
+    expect(git(ws.root, 'check-ignore', '--', '.nh/index/sources.json').trim()).toBe('.nh/index/sources.json');
+
+    const head = git(ws.root, 'rev-parse', 'HEAD').trim();
+    await dispatchHook('Stop', { cwd: ws.root });
+    expect(git(ws.root, 'rev-parse', 'HEAD').trim()).toBe(head);
+    // 작가용 이력 목록에는 state 기록이 보이지 않는다.
+    expect((await listHistory(ws, 50)).some((e) => e.nhOp === 'state')).toBe(false);
+  });
+
+  it('관찰은 .nh/index/를 지우거나 저장소를 복제해도 남고, 색인은 관찰 + 원장으로 다시 만든다', async () => {
+    const ws = await workspace('local-git');
+    const id = await addObservation(ws);
+    await confirmObservations(ws, { ids: [id], op: 'confirm', approval: { via: 'cli', evidence: {} } });
+    await dispatchHook('Stop', { cwd: ws.root });
+
+    await fs.rm(ws.abs(NH_PATHS.index), { recursive: true, force: true });
+    await scanSources(ws);
+    const idx = await computeIndex(ws);
+    expect(idx.observations.find((o) => o.id === id)?.status).toBe('confirmed');
+
+    const parent = await makeTmp();
+    dirs.push(parent);
+    const clone = path.join(parent, 'clone');
+    git(parent, 'clone', '-q', ws.root, clone);
+    const cws = await openWorkspace(clone);
+    await scanSources(cws);
+    const cidx = await computeIndex(cws);
+    expect(cidx.observations.find((o) => o.id === id)?.status).toBe('confirmed');
+    expect(await fs.readFile(cws.abs(NH_PATHS.turnsLog), 'utf8').catch(() => '')).toBe(await fs.readFile(ws.abs(NH_PATHS.turnsLog), 'utf8').catch(() => ''));
+  });
+
+  it('작가 파일 기록에 함께 담긴 보존 상태는 되돌리기가 덮어쓰지 않는다', async () => {
+    const ws = await workspace('local-git');
+    await dispatchHook('Stop', { cwd: ws.root });
+    const original = await fs.readFile(ws.abs(chapter), 'utf8');
+    await fs.appendFile(ws.abs(chapter), '\n작가가 덧붙인 문장.\n');
+    await addObservation(ws);
+    await dispatchHook('Stop', { cwd: ws.root });
+    const files = git(ws.root, 'show', '--name-only', '--format=', 'HEAD').split('\n').filter(Boolean).sort();
+    expect(files).toEqual([NH_PATHS.observations, chapter].sort());
+    const op = (await listHistory(ws, 50))[0]!;
+    expect(op.nhOp).toBe('checkpoint');
+
+    const observations = await fs.readFile(ws.abs(NH_PATHS.observations), 'utf8');
+    const preview = await previewRestore(ws, op.id);
+    expect(preview.files.map((f) => f.path)).toEqual([chapter]);
+    const res = await restoreOp(ws, op.id, Object.fromEntries(preview.files.map((f) => [f.path, f.currentSha])));
+    expect(res.preserved).toBe(true);
+    expect(await fs.readFile(ws.abs(chapter), 'utf8')).toBe(original);
+    expect(await fs.readFile(ws.abs(NH_PATHS.observations), 'utf8')).toBe(observations);
+  });
+
+  it('local-plain: Stop이 바뀐 보존 상태를 state 스냅샷으로 남기고, 그대로면 남기지 않는다', async () => {
+    const ws = await workspace('local-plain');
+    await dispatchHook('Stop', { cwd: ws.root });
+    const store = new SnapshotStore(ws.root);
+    const n0 = (await store.history({ limit: 1000 })).length;
+
+    await dispatchHook('UserPromptSubmit', { cwd: ws.root, prompt: '이 작품 정리해 줘', turn_id: 't1' });
+    await addObservation(ws);
+    await dispatchHook('Stop', { cwd: ws.root });
+    const all = await store.history({ limit: 1000 });
+    expect(all.length).toBe(n0 + 1);
+    expect(all[0]).toMatchObject({ nhOp: 'state', title: STATE_TITLE });
+    expect([...all[0]!.paths].sort()).toEqual([NH_PATHS.observations, NH_PATHS.turnsLog]);
+    const plan = await previewRestore(ws, all[0]!.id);
+    expect(plan.blocked.length).toBeGreaterThan(0);
+
+    await dispatchHook('Stop', { cwd: ws.root });
+    expect((await store.history({ limit: 1000 })).length).toBe(n0 + 1);
+    expect((await listHistory(ws, 50)).some((e) => e.nhOp === 'state')).toBe(false);
   });
 });

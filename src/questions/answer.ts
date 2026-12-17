@@ -79,7 +79,7 @@ interface TurnRecord {
 async function hookTurnEvidence(ws: Workspace, quotes: string[], since?: string): Promise<unknown[]> {
   let raw: string;
   try {
-    raw = await fs.readFile(ws.abs(`${NH_PATHS.turns}/turns.jsonl`), 'utf8');
+    raw = await fs.readFile(ws.abs(NH_PATHS.turnsLog), 'utf8');
   } catch {
     return [];
   }

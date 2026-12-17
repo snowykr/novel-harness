@@ -1,6 +1,6 @@
 /**
  * 검수 도구: nh_check(검사 실행), nh_findings(지적 보기), nh_coverage(커버리지 보기), nh_judgment_submit(모델 판단 영수증).
- * 모두 작가 문서·승인 원장을 쓰지 않는다(.nh/index, .nh/receipts, 질문함만) → 자동 승인.
+ * 모두 작가 문서·승인 원장을 쓰지 않는다(.nh/index, .nh/receipts/judgments.json, 질문함만) → 자동 승인.
  */
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';

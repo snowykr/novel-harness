@@ -60,7 +60,7 @@ export async function loadObservations(ws: Workspace): Promise<ObservationStore>
   if (raw === null) return { version: 1, updatedAt: new Date(0).toISOString(), observations: [] };
   const parsed = ObservationStoreSchema.safeParse(raw);
   if (!parsed.success) {
-    throw new NhError('bad-observations', `관찰 저장소(.nh/index/observations.json)가 손상됐어요: ${parsed.error.issues[0]?.message ?? ''}`);
+    throw new NhError('bad-observations', `관찰 저장소(.nh/observations.json)가 손상됐어요: ${parsed.error.issues[0]?.message ?? ''}`);
   }
   return parsed.data;
 }

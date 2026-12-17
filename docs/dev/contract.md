@@ -12,16 +12,25 @@
 | `Locator` | 근거 위치 `{doc, version, chapter?, scene?, paragraph?, charStart, charEnd, quote, normSha}`. 오프셋은 정규화 텍스트(BOM 제거·LF·NFC) 기준. `version`은 로컬 문서 normSha 또는 gdocs revisionId, `normSha`는 인용문의 sha256 | 관찰·결정·지적 안 |
 | `EvidenceInput` | 에이전트가 내는 근거 `{doc, quote, paragraph?}`. core가 대조해 `Locator`로 바꾼다 | 입력 전용 |
 | `SourceDoc` / `SourceDocMeta` / `SourceRegistry` | 원문(본문 포함) / 등록 정보(본문 제외) | `.nh/index/sources.json` |
-| `Observation` (12축 판별 유니언: `entity` `fact` `relation` `event` `orderConstraint` `knowledge` `promise` `chapterCard` `arc` `premise` `honorific` `styleSample`) | 인용 대조를 통과한 관찰. 공통 `{id, axis, evidence[], status, extractedBy, extractedAt, note?}` | `.nh/index/observations.json` (`ObservationStore`) |
+| `Observation` (12축 판별 유니언: `entity` `fact` `relation` `event` `orderConstraint` `knowledge` `promise` `chapterCard` `arc` `premise` `honorific` `styleSample`) | 인용 대조를 통과한 관찰. 공통 `{id, axis, evidence[], status, extractedBy, extractedAt, note?}` | `.nh/observations.json` (`ObservationStore`, 보존 대상) |
 | `ObservationInput` | 같은 12축이지만 위치 필드가 `EvidenceInput`, `id`는 선택 | `nh_observe_submit` 입력 |
 | `Decision` | 승인 원장 한 줄 `{id: D-0001…, ts, op, targets[], payload?, basis{docVersions, policyVersion}, approval{via, evidence}, supersedes?}` | `.nh/decisions.jsonl`(추가만) |
 | `CurrentIndex` | 관찰 + 결정 = 현재 상태(`candidate/confirmed/rejected/recheck`), `stale`, `indexHash` | `.nh/index/current.json`(재생성 가능) |
-| `CheckDef` / `Finding` / `CoverageCell` / `Receipt` | 검사 카탈로그 항목 / 지적 / 커버리지 셀 / 검수 영수증 | `.nh/receipts/<runId>.json` |
+| `CheckDef` / `Finding` / `CoverageCell` / `Receipt` | 검사 카탈로그 항목 / 지적 / 커버리지 셀 / 검수 영수증 | `.nh/index/findings.json`·`coverage.json`·`runs/<runId>.json`(모두 파생물) |
 | `Question` / `Bundle` / `QuestionsFile` | 질문(12 kind) / 묶음 / 질문함 | `.nh/questions.json` |
 | `Recommendation` / `WorkSettings` / `TimingRow` | 추천 객체 / 작품 기준값 9개(고정 기본값 없음) / 묶은 '진행 기준' 질문(kind timing 하나)의 추천 표 한 줄(`Question.settingRows`, 정한 줄은 `decided`). 답은 기준값마다 `setting` 결정 1건 | 확정값은 `setting` 결정, 초안은 `.nh/settings-drafts.json`(읽기는 `loadWorkSettings`) |
 | `ViewModel` | 렌더러 입력. 목업 `sample-index.json`의 상위 집합 + `coverage`·`questions`·`bundles`·`order`·근거. `project.counts`는 nh_status와 같은 설정 항목(관찰) 확정/미확정/재확인 수 + 등록된 대상(엔티티) 수(`settingCounts`·`settingCountsLine`, `src/core/status.ts`) | 렌더러가 생성 |
 | `WorkspaceConfig` | `{version, title, mode, history, gdocs?, createdAt}` | `.nh/config.json` |
 | `POLICY_VERSION` | 확정 basis에 묶이는 정책 버전. 검증 규칙을 바꾸면 올린다 | — |
+
+보존 대상과 파생물(`src/core/workspace.ts`의 `NH_PATHS`·`DURABLE_STATE_PATHS`):
+
+| 구분 | 경로 | 기록 |
+|---|---|---|
+| 보존 대상(다시 만들 수 없음) | `.nh/config.json` `.nh/.gitignore` `.nh/decisions.jsonl` `.nh/observations.json` `.nh/questions.json` `.nh/settings-drafts.json` `.nh/turns/turns.jsonl` `.nh/receipts/judgments.json` | 이력 작업(`applyWithHistory`)이 바뀐 것을 그 기록에 함께 담고, Stop 훅(`checkpointTurn`)이 턴마다 남은 변경을 `state` 기록(제목 '작업 기록 저장', 트레일러 `Nh-Op: state`) 하나로 남긴다. 바뀐 게 없으면 기록하지 않는다. Git이면 지정 경로 커밋, 스냅샷이면 manifest |
+| 파생물(Git 제외) | `.nh/index/`(sources·current·findings·coverage·`runs/<runId>.json`) `.nh/cache/` `.nh/lock` `.nh/s/` `.nh/unsaved.json` | 기록하지 않는다. `index/`를 지워도 `nh scan` + `computeIndex`(관찰 + 원장)로 다시 만든다. 검수 실행 영수증은 색인으로 다시 돌리면 같은 결과라 파생물이다 |
+
+작가용 이력 목록(`listHistory`)은 `state` 기록을 빼고 보여 준다(되돌릴 작품 문서가 없다). 되돌리기는 `.nh/` 상태를 덮어쓰지 않는다.
 
 상태 결정 규칙(`src/core/index-build.ts`): 원장의 마지막 결정이 상태를 정한다(`confirm·revise·keep`→confirmed, `reject·withdraw`→rejected). 확정의 basis 문서 version이 지금과 다르면 `recheck`. 단 `reflect` 결정(nh_reflect가 작가 승인으로 문서에 적음, `payload.previousVersions` → `basis.docVersions`)으로만 이어진 판본 이동은 바뀐 것으로 보지 않는다(`harnessVersionChain`, 외부 변경 감지·`staleDocs`도 같음). 미확정 관찰의 근거 문서가 바뀌면 `stale=true`.
 
@@ -89,13 +98,13 @@ export function register(server: McpServer, ctx: ToolContext): void {
 ## 4. 검사(checks) 추가하기
 
 - 카탈로그 항목은 `CheckDef`(`id`, `version`, `axes`, `unit`, `method`, `defaultSeverity?`, `questionKind?`, `title`)로 정의한다. id는 `structure-and-review-axes.md`·`relative-order-gate.md`의 것을 그대로 쓴다.
-- 입력은 `computeIndex(ws)`/`buildIndex(ws)`의 `CurrentIndex`(상태가 반영된 관찰)와 `readSource`로 읽은 원문이다. 판정 결과는 `Finding`, 칸은 `CoverageCell`(`inputHash`는 `stableHash`로), 실행 단위는 `Receipt`로 `.nh/receipts/`에 쓴다(`writeJson`).
+- 입력은 `computeIndex(ws)`/`buildIndex(ws)`의 `CurrentIndex`(상태가 반영된 관찰)와 `readSource`로 읽은 원문이다. 판정 결과는 `Finding`, 칸은 `CoverageCell`(`inputHash`는 `stableHash`로), 실행 단위는 `Receipt`로 `.nh/index/runs/`에 쓴다(`writeJson`, 파생물).
 - 질문은 `QuestionDraft`로 만들어 질문 레인의 `raiseQuestions(ws, drafts)`(중복 합치기·재질문 정책 포함, 스스로 작품 락을 잡으므로 락 밖에서)로 넣는다.
 - 작가 답·작품 기준값 확정은 `recordDecision(ws, {op: 'answer' | 'setting', targets, payload, docVersions, approval, title})`. `docVersions`가 지금 문서와 다르면 core가 거부한다. 작가 문서에 되돌려 쓸 때는 `readAuthorFile` → 수정 → `writeAuthorFile`(BOM·CRLF·NFD 보존)을 `applyWithHistory` 안에서 한다.
 - 근거 문장 확인은 반드시 `verifyQuote` → `makeLocator`. 퍼지 결과(`fuzzy-only`)는 통과가 아니다.
 - 구현 위치: 카탈로그 `src/checks/catalog.ts`(`CHECK_CATALOG`·`CHECK_BY_ID`·`SKIP_REASON_LABELS`), 축별 구현 `src/checks/<축>.ts`가 `CheckSpec {id, evaluate(ctx) → CellOutcome[]}` 배열을 내보낸다. 새 검사는 카탈로그 항목 + 구현을 함께 넣고 `src/checks/engine.ts`의 `CHECK_SPECS`에 묶는다(`assertRegistry`가 1:1을 확인). 셀 결과는 `util.ts`의 `checked`/`skipped`/`na`, 등급은 `severityFor`(모두 확정이면 기본 등급, 후보가 끼면 의심, recheck면 `skipped(recheck-pending)`), 셀 입력은 `deps`(관찰은 `obsDeps`)로 넘기면 엔진이 `inputHash`를 만든다. 판(모델 판단) 검사는 `judgmentCheck(id, units)`로 만들고, 영수증(`.nh/receipts/judgments.json`, `nh_judgment_submit`)이 없으면 `skipped(needs-model-judgment)`이다.
 - 상대 순서 계산은 `src/order/`(`OrderGate`: 기본망·순환·STN·템플릿 T1~T7)이고, `src/checks/timeline.ts`가 13개 `timeline.*` 칸으로 옮긴다. 게이트가 읽는 사실 관례(이동 `이동:<도착>`, 주기 `주기`, 과정 `…기간`, 사망 `상태`+validFrom, 선행 `선행 조건`, 지식 사용 `사용 지식`, 회상 `회상`, 기준 미상 `기준 미상`)는 `src/order/gate.ts` 주석에 있다. 작가가 회상으로 정한 장면(`회상` 사실 또는 회상 질문 답)은 `src/order/flashback.ts`의 `planFlashbacks`가 서술 흐름으로 이어 붙인 제약을 빼고 등장인물 사망 앞에 놓는다. 게이트와 뷰 모델(`events[].flashback`, `order`)이 같은 계획을 쓴다.
-- 실행은 `runChecks(ws, {scope})`(범위 whole·chapter·axis·entity). 결과: `.nh/index/findings.json` `{version, runId, ts, indexHash, scope, state, findings}`, `.nh/index/coverage.json` `{…, cells}`(부분 실행은 같은 검사·단위 칸만 교체), `.nh/receipts/<runId>.json`(`Receipt`). 질문은 `raiseQuestions`(질문 레인, 락 밖)로 넣고 끝에 `expireQuestions`를 한 번 부른다. 도구는 `src/mcp/tools/check.ts`(`nh_check`·`nh_findings`·`nh_coverage`·`nh_judgment_submit`, 작가 문서·원장을 쓰지 않아 자동 승인). 미확정 후보가 refs에 끼어 `의심`으로 남은 지적은 `src/checks/blocked.ts`(`blockedByUnconfirmed`)가 영향 큰 순으로 모아 `nh_observations`가 먼저 보여 준다(`blockedFindings`, `items[].unblocks`).
+- 실행은 `runChecks(ws, {scope})`(범위 whole·chapter·axis·entity). 결과: `.nh/index/findings.json` `{version, runId, ts, indexHash, scope, state, findings}`, `.nh/index/coverage.json` `{…, cells}`(부분 실행은 같은 검사·단위 칸만 교체), `.nh/index/runs/<runId>.json`(`Receipt`). 질문은 `raiseQuestions`(질문 레인, 락 밖)로 넣고 끝에 `expireQuestions`를 한 번 부른다. 도구는 `src/mcp/tools/check.ts`(`nh_check`·`nh_findings`·`nh_coverage`·`nh_judgment_submit`, 작가 문서·원장을 쓰지 않아 자동 승인). 미확정 후보가 refs에 끼어 `의심`으로 남은 지적은 `src/checks/blocked.ts`(`blockedByUnconfirmed`)가 영향 큰 순으로 모아 `nh_observations`가 먼저 보여 준다(`blockedFindings`, `items[].unblocks`).
 
 ## 5. 렌더러 추가하기
 
@@ -108,7 +117,7 @@ export function register(server: McpServer, ctx: ToolContext): void {
 ## 6. 훅 추가하기
 
 - `src/hooks/index.ts`의 `HOOK_HANDLERS['<event>']`에 처리기를 넣는다. 이벤트 이름은 kebab-case(`session-start`, `user-prompt-submit`, `pre-tool-use`, `subagent-stop`, `stop`).
-- 처리기는 stdin JSON 객체를 받고 JSON 객체를 돌려준다. 예외는 fail-open(`{}` + stderr 한 줄)으로 처리된다. 체크포인트는 `checkpoint(ws, title, paths)`.
+- 처리기는 stdin JSON 객체를 받고 JSON 객체를 돌려준다. 예외는 fail-open(`{}` + stderr 한 줄)으로 처리된다. 체크포인트는 `checkpoint(ws, title, paths)`(바뀐 `.nh/` 보존 상태를 함께 담음), 턴 끝 기록은 `checkpointTurn(ws)`(작가 파일 + `state`).
 - 기본 처리기는 `src/hooks/handlers.ts`(SessionStart·UserPromptSubmit·PreToolUse·Stop), 쓰기 가드 휴리스틱은 `src/hooks/guard.ts`, 작가 입력 턴 기록은 `src/hooks/turns.ts`(`readTurns(ws)`). 작품 등록 전 입력은 OS 임시 폴더 `novel-harness-pending-turns/<폴더 실제 경로 sha256 앞 16자>.jsonl`(0600, 최근 20개·24시간)에 보류됐다가 `nh_init`·`nh init`이 `flushPendingTurns`로 `.nh/turns/turns.jsonl`에 옮긴다.
 - Codex는 `plugin/hooks/hooks.json`의 `mcp_tool` 훅으로 MCP 도구 `nh_hook`(`src/mcp/tools/hooks.ts`)을 부르고, 다른 호스트는 `nh hook <event>`를 부른다. 둘 다 `dispatchHook`을 쓴다. 자세한 형식과 실측은 `docs/dev/install.md`.
 

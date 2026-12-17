@@ -3,10 +3,11 @@ import path from 'node:path';
 import { NhError } from '../errors.js';
 import { sha256 } from '../hash.js';
 import { AUTHOR_DIRS, NH_PATHS, applyWithHistory, createHistoryStore, readUnsaved, type Workspace } from '../workspace.js';
-import type { HistoryApplyResult, HistoryEntry, RestorePreview } from './store.js';
+import { STATE_OP, type HistoryApplyResult, type HistoryEntry, type RestorePreview } from './store.js';
 import { readJsonOr, withLock, writeJson } from '../fsx.js';
 
 export type { HistoryApplyResult, HistoryEntry, HistoryOpRequest, HistoryStore, RestorePreview, RestoreFilePlan } from './store.js';
+export { CHECKPOINT_OPS, STATE_OP } from './store.js';
 export { GitStore, findGit, gitInstallGuidance } from './git.js';
 export { SnapshotStore } from './snapshot.js';
 
@@ -25,8 +26,9 @@ export interface RestorePreviewWithNotes extends RestorePreview {
   notes: string[];
 }
 
+/** 작가용 이력 목록. `.nh/` 상태만 담은 기록(`state`)은 되돌릴 문서가 없으므로 빼고 보여 준다. */
 export async function listHistory(ws: Workspace, limit?: number): Promise<HistoryEntry[]> {
-  return createHistoryStore(ws).history(limit);
+  return createHistoryStore(ws).history({ ...(limit ? { limit } : {}), hideOps: new Set([STATE_OP]) });
 }
 
 /** 미리보기의 files는 실제로 되돌릴 파일만 담는다(질문함·확정 기록 제외). */
@@ -62,10 +64,23 @@ export async function restoreOp(ws: Workspace, opId: string, expected: Record<st
   return { ...result, paths };
 }
 
-/** Stop 훅 등에서 쓰는 멱등 체크포인트: 지정 경로의 지금 상태를 기록한다(바뀐 게 없으면 기록 없음). */
+/**
+ * Stop 훅 등에서 쓰는 멱등 체크포인트: 지정 경로와 바뀐 `.nh/` 보존 상태의 지금 모습을 기록한다(바뀐 게 없으면 기록 없음).
+ * 지워진 파일도 기록 대상이다(삭제를 남긴다).
+ */
 export async function checkpoint(ws: Workspace, title: string, paths: string[]): Promise<HistoryApplyResult> {
-  // 지워진 파일도 기록 대상이다(삭제를 남긴다).
   return applyWithHistory(ws, { title, nhOp: 'checkpoint', paths }, async () => {});
+}
+
+/** 상태 기록의 작가용 제목. */
+export const STATE_TITLE = '작업 기록 저장';
+
+/**
+ * `.nh/` 보존 상태(관찰·질문함·턴 기록·기준값 초안·판단 영수증 등) 중 바뀐 것만 기록한다(Git이면 커밋 하나, 아니면 스냅샷 하나).
+ * 바뀐 게 없으면 기록하지 않는다. 호출자가 작품 락을 잡는다.
+ */
+export async function checkpointStateUnlocked(ws: Workspace): Promise<HistoryApplyResult> {
+  return applyWithHistory(ws, { title: STATE_TITLE, nhOp: STATE_OP, paths: [] }, async () => {});
 }
 
 // ───────────────────────── 작가 폴더 체크포인트 ─────────────────────────
@@ -126,17 +141,36 @@ export interface AuthorCheckpointResult {
  */
 export async function checkpointAuthorFiles(ws: Workspace): Promise<AuthorCheckpointResult> {
   if (ws.config.mode === 'gdocs') return { changed: [] };
+  return withLock(ws.abs(NH_PATHS.lock), () => checkpointAuthorFilesUnlocked(ws));
+}
+
+async function checkpointAuthorFilesUnlocked(ws: Workspace): Promise<AuthorCheckpointResult> {
+  const prev = await readJsonOr<CheckpointState>(ws.abs(CHECKPOINT_STATE), { files: {} });
+  const now = await authorManifest(ws);
+  const changed = changedPaths(prev.files, now);
+  if (changed.length === 0) return { changed };
+  const first = Object.keys(prev.files).length === 0;
+  const title = first ? `작품 파일 기록 시작(${changed.length}개)` : `작업 중 바뀐 파일 보존(${changed.length}개)`;
+  const result = await checkpoint(ws, title, changed);
+  if (result.preserved) {
+    await writeJson(ws.abs(CHECKPOINT_STATE), { files: now, at: new Date().toISOString() } satisfies CheckpointState);
+  }
+  return { changed, result };
+}
+
+export interface TurnCheckpointResult extends AuthorCheckpointResult {
+  /** 작가 파일 기록과 별도로 남긴 `.nh/` 상태 기록(바뀐 게 없으면 entry null). */
+  state: HistoryApplyResult;
+}
+
+/**
+ * 한 턴이 끝날 때(Stop 훅) 쓰는 체크포인트. 바뀐 작가 파일이 있으면 그 기록에 바뀐 `.nh/` 상태를 함께 담고,
+ * 작가 파일이 그대로면 `.nh/` 상태만 따로 기록한다(작가용 이력 목록에는 보이지 않음). gdocs 모드는 상태만 기록한다.
+ */
+export async function checkpointTurn(ws: Workspace): Promise<TurnCheckpointResult> {
   return withLock(ws.abs(NH_PATHS.lock), async () => {
-    const prev = await readJsonOr<CheckpointState>(ws.abs(CHECKPOINT_STATE), { files: {} });
-    const now = await authorManifest(ws);
-    const changed = changedPaths(prev.files, now);
-    if (changed.length === 0) return { changed };
-    const first = Object.keys(prev.files).length === 0;
-    const title = first ? `작품 파일 기록 시작(${changed.length}개)` : `작업 중 바뀐 파일 보존(${changed.length}개)`;
-    const result = await checkpoint(ws, title, changed);
-    if (result.preserved) {
-      await writeJson(ws.abs(CHECKPOINT_STATE), { files: now, at: new Date().toISOString() } satisfies CheckpointState);
-    }
-    return { changed, result };
+    const author = ws.config.mode === 'gdocs' ? { changed: [] } : await checkpointAuthorFilesUnlocked(ws);
+    const state = await checkpointStateUnlocked(ws);
+    return { ...author, state };
   });
 }

@@ -44,10 +44,10 @@ node scripts/uninstall-local.mjs          # 플러그인과 마켓플레이스 �
 | SessionStart | cwd에서 위로 작품을 찾아 `nh_status` 요약 6줄 + 규칙 + workspace 경로를 주입. 작품이 없고 `원고/`·`설정집/`·`줄거리/`가 있으면 novel-start 안내 | 생략 |
 | UserPromptSubmit | 입력을 `.nh/turns/turns.jsonl`에 추가(`{turnRef, sessionId, at, sha256, text(NFC), host}`, 질문 레인의 `hook-turn` 증거). 인용 밖에 검수·관계도·타임라인 같은 말이 있으면 읽기 전용 알림 주입(확정·반영·되돌리기·질문 답 같은 기록 요청이 함께 있으면 주입하지 않음) | 생략 |
 | PreToolUse (`Bash`, `apply_patch`) | 셸 리다이렉트·쓰기 명령·`sh -c`·인터프리터 쓰기, 패치 대상에서 작품의 `원고/`·`설정집/`·`줄거리/`·`.nh/` 쓰기를 찾아 `permissionDecision: "deny"` + 한국어 이유 | 허용(core 해시 대조가 최종 방어) |
-| Stop | 작가 폴더(설정집·줄거리·원고·아이디어) sha256을 `.nh/cache/checkpoint.json`과 비교해 바뀐 파일만 `checkpoint()`(Git이면 커밋, 아니면 스냅샷). gdocs 모드는 건너뜀 | `systemMessage`로 미보존 알림 |
+| Stop | `checkpointTurn()`: 작가 폴더(설정집·줄거리·원고·아이디어) sha256을 `.nh/cache/checkpoint.json`과 비교해 바뀐 파일만 `checkpoint()`(Git이면 커밋, 아니면 스냅샷, 바뀐 `.nh/` 보존 상태를 함께 담음, gdocs 모드는 건너뜀). 이어서 남은 `.nh/` 보존 상태 변경(관찰·질문함·턴 기록·기준값 초안·판단 영수증)을 `state` 기록('작업 기록 저장', `Nh-Op: state`) 하나로 남김. 바뀐 게 없으면 기록 없음 | `systemMessage`로 미보존 알림 |
 
 - 같은 처리기를 `nh hook <event>`(stdin JSON → stdout JSON)로도 부를 수 있다(Claude Code 등 command 훅용).
-- 스냅샷 모드 체크포인트: `SnapshotStore`는 `nhOp: 'checkpoint'`일 때 이전본을 그 경로의 마지막 기록 `after`로 잡는다(처음이면 추가). 바뀐 게 없으면 기록하지 않는다.
+- 스냅샷 모드 체크포인트: `SnapshotStore`는 `nhOp`가 `checkpoint`·`state`일 때 이전본을 그 경로의 마지막 기록 `after`로 잡는다(처음이면 추가). 바뀐 게 없으면 기록하지 않는다.
 - PreToolUse는 휴리스틱이다. `python -c`처럼 경로를 특정할 수 없는 코드는 보호 폴더를 언급하면서 쓰기 낌새(`write`, `open(…, 'w')`, `>` 등)가 있을 때만 막는다.
 
 ## 4. Codex CLI 종단 간 확인(macOS, 2026-12-17)

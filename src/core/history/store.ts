@@ -14,6 +14,20 @@ export interface HistoryOpRequest {
   trailers?: Record<string, string>;
 }
 
+/**
+ * 쓰기 없이 "마지막 기록 이후 바뀐 것"만 남기는 작업. `checkpoint`는 작가 파일, `state`는 `.nh/` 보존 상태만 담는다.
+ * `state` 기록은 작가용 이력 목록에서 빠진다(되돌릴 작품 문서가 없다).
+ */
+export const CHECKPOINT_OPS: ReadonlySet<string> = new Set(['checkpoint', 'state']);
+export const STATE_OP = 'state';
+
+export interface HistoryQuery {
+  /** 최근 몇 건(걸러진 뒤 기준). */
+  limit?: number;
+  /** 빼고 볼 작업 종류(nhOp). */
+  hideOps?: ReadonlySet<string>;
+}
+
 export interface HistoryEntry {
   /** git: 커밋 해시 앞 12자, snapshot: op id. */
   id: string;
@@ -61,7 +75,7 @@ export interface HistoryStore {
    * write가 실패하면 기록하지 않고 오류를 그대로 던진다.
    */
   apply(op: HistoryOpRequest, write: () => Promise<void>): Promise<HistoryApplyResult>;
-  history(limit?: number): Promise<HistoryEntry[]>;
+  history(query?: HistoryQuery): Promise<HistoryEntry[]>;
   previewRestore(opId: string): Promise<RestorePreview>;
   /** expected: path → previewRestore가 돌려준 currentSha. 하나라도 다르면 거부한다. */
   restore(opId: string, expected: Record<string, string | null>, only?: Set<string>): Promise<HistoryApplyResult>;

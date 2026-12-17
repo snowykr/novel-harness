@@ -187,7 +187,7 @@ describe('달의 성 전체 검수', () => {
     expect(cov.cells.length).toBe(run.cells.length);
     expect(fnd.findings.length).toBe(run.findings.length);
     expect(cov.state).toBe(run.state);
-    const receipt = JSON.parse(await fs.readFile(path.join(dir, NH_PATHS.receipts, `${run.runId}.json`), 'utf8')) as { questionIds: string[] };
+    const receipt = JSON.parse(await fs.readFile(path.join(dir, NH_PATHS.runs, `${run.runId}.json`), 'utf8')) as { questionIds: string[] };
     expect(receipt.questionIds.length).toBe(run.questions.length);
     for (let i = 1; i <= 5; i++) {
       const a = await fs.readFile(path.join(dir, '원고', `${i}화.md`));

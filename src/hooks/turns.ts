@@ -9,7 +9,7 @@ import { appendLine } from '../core/fsx.js';
 import { sha256 } from '../core/hash.js';
 import { NH_PATHS, type Workspace } from '../core/workspace.js';
 
-export const TURNS_FILE = `${NH_PATHS.turns}/turns.jsonl`;
+export const TURNS_FILE = NH_PATHS.turnsLog;
 
 export interface TurnRecord {
   /** 호스트 턴 id(Codex `turn_id`) 또는 `t-<sha 앞 8자>`. */

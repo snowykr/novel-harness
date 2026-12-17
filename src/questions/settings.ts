@@ -31,7 +31,7 @@ import {
 import { NH_PATHS, type Workspace } from '../core/workspace.js';
 import { currentChapterOf } from './common.js';
 
-export const SETTINGS_DRAFTS_PATH = '.nh/settings-drafts.json';
+export const SETTINGS_DRAFTS_PATH = NH_PATHS.settingsDrafts;
 
 /** 작가에게 보이는 기준값 이름. */
 export const SETTING_NAMES: Record<WorkSettingKey, string> = {

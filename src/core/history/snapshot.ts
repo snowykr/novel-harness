@@ -5,12 +5,14 @@ import { sha256 } from '../hash.js';
 import { atomicWrite, ensureDir, exists, readJsonOr, writeJson } from '../fsx.js';
 import { fromPosixRel } from '../paths.js';
 import { NhError } from '../errors.js';
-import type {
-  HistoryApplyResult,
-  HistoryEntry,
-  HistoryOpRequest,
-  HistoryStore,
-  RestorePreview,
+import {
+  CHECKPOINT_OPS,
+  type HistoryApplyResult,
+  type HistoryEntry,
+  type HistoryOpRequest,
+  type HistoryQuery,
+  type HistoryStore,
+  type RestorePreview,
 } from './store.js';
 
 interface ManifestFile {
@@ -133,8 +135,8 @@ export class SnapshotStore implements HistoryStore {
     const id = `${opStamp(now)}-${randomBytes(3).toString('hex')}`;
     const paths = [...new Set(op.paths)];
     const befores: { path: string; before: string | null }[] = [];
-    if (op.nhOp === 'checkpoint') {
-      // 체크포인트는 쓰기 없이 "마지막 기록 이후 바뀐 것"을 남긴다. 이전본은 그 경로의 마지막 기록 after(없으면 null=추가).
+    if (CHECKPOINT_OPS.has(op.nhOp)) {
+      // 체크포인트(작가 파일·보존 상태)는 쓰기 없이 "마지막 기록 이후 바뀐 것"을 남긴다. 이전본은 그 경로의 마지막 기록 after(없으면 null=추가).
       const last = await this.lastRecordedAfter(paths);
       for (const p of paths) befores.push({ path: p, before: last.get(p) ?? null });
     } else {
@@ -196,12 +198,12 @@ export class SnapshotStore implements HistoryStore {
     }
   }
 
-  async history(limit = 20): Promise<HistoryEntry[]> {
-    const names = await this.listOpNames();
+  async history({ limit = 20, hideOps }: HistoryQuery = {}): Promise<HistoryEntry[]> {
     const out: HistoryEntry[] = [];
-    for (const n of names.slice(0, limit)) {
+    for (const n of await this.listOpNames()) {
+      if (out.length >= limit) break;
       const m = await readJsonOr<Manifest | null>(path.join(this.opsDir, n), null);
-      if (m) out.push(toEntry(m));
+      if (m && !hideOps?.has(m.nhOp)) out.push(toEntry(m));
     }
     return out;
   }

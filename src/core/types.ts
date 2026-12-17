@@ -373,7 +373,7 @@ export type HonorificObs = z.infer<typeof HonorificObsSchema>;
 export const StyleSampleObsSchema = storedObs.styleSample;
 export type StyleSampleObs = z.infer<typeof StyleSampleObsSchema>;
 
-/** `.nh/index/observations.json`: 인용 대조를 통과한 미확정 관찰 저장소(status는 항상 candidate). */
+/** `.nh/observations.json`: 인용 대조를 통과한 미확정 관찰 저장소(status는 항상 candidate). */
 export const ObservationStoreSchema = z.object({
   version: z.literal(1),
   updatedAt: z.string(),
@@ -469,7 +469,7 @@ export const CheckDefSchema = z.object({
 });
 export type CheckDef = z.infer<typeof CheckDefSchema>;
 
-/** `.nh/receipts/<runId>.json` 검수 영수증. */
+/** `.nh/index/runs/<runId>.json` 검수 영수증(파생물). */
 export const ReceiptSchema = z.object({
   runId: z.string().min(1),
   ts: z.string(),

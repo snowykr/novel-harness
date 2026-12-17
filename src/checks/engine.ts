@@ -1,6 +1,6 @@
 /**
  * 검사 엔진: 카탈로그의 모든 검사를 범위(작품·화·축·대상)에 맞춰 돌리고, 셀마다 checked / skipped(사유) / not-applicable로 끝낸다.
- * 결과는 `.nh/index/findings.json`, `.nh/index/coverage.json`, `.nh/receipts/<runId>.json`에 쓰고,
+ * 결과는 `.nh/index/findings.json`, `.nh/index/coverage.json`, `.nh/index/runs/<runId>.json`(모두 파생물)에 쓰고,
  * 질문은 질문 레인의 raiseQuestions로 넣는다(작품 락을 스스로 잡으므로 락 밖에서 부른다).
  * 작가 문서와 승인 원장은 쓰지 않는다.
  */
@@ -408,7 +408,7 @@ export async function runChecks(ws: Workspace, opts: CheckRunOptions): Promise<C
       questionIds: questions.map((q) => q.id),
       state,
     });
-    await writeJson(ws.abs(`${NH_PATHS.receipts}/${runId}.json`), receipt);
+    await writeJson(ws.abs(`${NH_PATHS.runs}/${runId}.json`), receipt);
   });
 
   return {

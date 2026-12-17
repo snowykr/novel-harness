@@ -50,7 +50,8 @@ describe('GitStore', () => {
     expect(res.history.unrelatedStaged).toEqual(['아이디어/작가 메모.md']);
 
     const files = git(dir, 'show', '--name-only', '--format=', 'HEAD').trim().split('\n');
-    expect(files).toEqual(['.nh/decisions.jsonl']);
+    // 확정 기록에는 바뀐 보존 상태(이번에 제출된 관찰)가 함께 담긴다.
+    expect(files).toEqual(['.nh/decisions.jsonl', '.nh/observations.json']);
     const body = git(dir, 'log', '-1', '--format=%B');
     expect(body).toContain('Nh-Op: confirm');
     expect(body).toMatch(/^설정 확정: 달빛 각인/);

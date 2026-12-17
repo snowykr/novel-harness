@@ -18,23 +18,49 @@ export const AUTHOR_DIRS = ['설정집', '줄거리', '원고', '아이디어'] 
 export const REVIEW_DIR = '검수';
 export const NH_DIR = '.nh';
 
-/** `.nh/` 안의 파일 위치. 저장 형식(작업 폴더 기준 '/' 상대경로). */
+/**
+ * `.nh/` 안의 파일 위치. 저장 형식(작업 폴더 기준 '/' 상대경로).
+ * 보존 대상(다시 만들 수 없음)은 `.nh/` 바로 아래·`receipts/`·`turns/`에, 다시 만들 수 있는 파생물은 `index/`에 둔다.
+ */
 export const NH_PATHS = {
   config: '.nh/config.json',
   decisions: '.nh/decisions.jsonl',
   questions: '.nh/questions.json',
+  /** 인용 대조를 통과한 모델 추출 관찰(유일본, 원장이 id로 확정한다). */
+  observations: '.nh/observations.json',
+  settingsDrafts: '.nh/settings-drafts.json',
   gitignore: '.nh/.gitignore',
   lock: '.nh/lock',
   unsaved: '.nh/unsaved.json',
+  /** 파생물(재생성 가능, Git 제외). */
   index: '.nh/index',
   sources: '.nh/index/sources.json',
-  observations: '.nh/index/observations.json',
   current: '.nh/index/current.json',
+  /** 검수 실행 영수증 `<runId>.json`(파생물: 색인으로 다시 돌리면 같은 결과). */
+  runs: '.nh/index/runs',
   receipts: '.nh/receipts',
+  /** 모델 판단 영수증(모델 작업, 보존 대상). */
+  judgments: '.nh/receipts/judgments.json',
   snapshots: '.nh/s',
   cache: '.nh/cache',
   turns: '.nh/turns',
+  turnsLog: '.nh/turns/turns.jsonl',
 } as const;
+
+/**
+ * 다시 만들 수 없는 `.nh/` 상태. 이력 작업과 Stop 체크포인트가 바뀐 것만 함께 기록한다(Git이면 커밋, 아니면 스냅샷).
+ * 되돌리기는 이 경로들을 덮어쓰지 않는다.
+ */
+export const DURABLE_STATE_PATHS: readonly string[] = [
+  NH_PATHS.config,
+  NH_PATHS.gitignore,
+  NH_PATHS.decisions,
+  NH_PATHS.observations,
+  NH_PATHS.questions,
+  NH_PATHS.settingsDrafts,
+  NH_PATHS.turnsLog,
+  NH_PATHS.judgments,
+];
 
 export interface Workspace {
   root: string;
@@ -92,7 +118,7 @@ export interface InitResult {
   history: HistoryApplyResult;
 }
 
-/** 파생물(index/)·캐시·락·스냅샷(Git 끔 모드 전용)은 Git에 넣지 않는다. */
+/** 파생물(index/: 원문 등록·현재 색인·지적·커버리지·실행 영수증)·캐시·락·스냅샷(Git 끔 모드 전용)은 Git에 넣지 않는다. */
 const NH_GITIGNORE = 'cache/\nindex/\nlock\ns/\nunsaved.json\n.*.nh-tmp-*\n';
 
 export function historyKindFor(mode: WorkspaceMode, requested?: HistoryKind): HistoryKind {
@@ -185,19 +211,20 @@ export async function readUnsaved(ws: Workspace): Promise<UnsavedRecord[]> {
 }
 
 /**
- * 이력 저장소로 쓰기를 실행한다. 보존에 실패하면 `.nh/unsaved.json`에 남겨 다음 세션에서 알린다.
- * 보존에 성공하면 같은 경로의 이전 미보존 기록을 지운다.
+ * 이력 저장소로 쓰기를 실행한다. 바뀐 보존 상태(`DURABLE_STATE_PATHS`)도 같은 기록에 함께 남긴다.
+ * 보존에 실패하면 `.nh/unsaved.json`에 남겨 다음 세션에서 알린다. 보존에 성공하면 같은 경로의 이전 미보존 기록을 지운다.
  */
 export async function applyWithHistory(
   ws: Workspace,
-  op: HistoryOpRequest,
+  request: HistoryOpRequest,
   write: () => Promise<void>,
 ): Promise<HistoryApplyResult> {
+  const op: HistoryOpRequest = { ...request, paths: [...new Set([...request.paths, ...DURABLE_STATE_PATHS])] };
   const store = createHistoryStore(ws);
   const result = await store.apply(op, write);
   const unsaved = await readUnsaved(ws);
   if (!result.preserved) {
-    unsaved.push({ ts: new Date().toISOString(), title: op.title, paths: op.paths, error: result.error ?? '' });
+    unsaved.push({ ts: new Date().toISOString(), title: op.title, paths: request.paths, error: result.error ?? '' });
     await writeJson(ws.abs(NH_PATHS.unsaved), unsaved);
   } else if (unsaved.length > 0) {
     const covered = new Set(op.paths);

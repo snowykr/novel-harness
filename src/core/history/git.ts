@@ -8,6 +8,7 @@ import type {
   HistoryApplyResult,
   HistoryEntry,
   HistoryOpRequest,
+  HistoryQuery,
   HistoryStore,
   RestoreFilePlan,
   RestorePreview,
@@ -196,20 +197,24 @@ export class GitStore implements HistoryStore {
     }
   }
 
-  async history(limit = 20): Promise<HistoryEntry[]> {
+  async history({ limit = 20, hideOps }: HistoryQuery = {}): Promise<HistoryEntry[]> {
     await this.ensureReady();
     const head = await this.run(['rev-parse', '--verify', '-q', 'HEAD'], { allowFail: true });
     if (head.code !== 0) return [];
+    // 걸러낼 작업이 있으면 -n으로 자르지 않고 걸러낸 뒤 limit건만 파일 목록을 읽는다.
     const r = await this.run([
-      'log', `-n${limit}`, '--grep=^Nh-Op:', '-E',
+      'log', ...(hideOps?.size ? [] : [`-n${limit}`]), '--grep=^Nh-Op:', '-E',
       '--format=%H%x1f%aI%x1f%s%x1f%(trailers:key=Nh-Op,valueonly,separator=%x2c)%x1e', '--', '.',
     ]);
     const out: HistoryEntry[] = [];
     for (const rec of r.stdout.split('\x1e')) {
+      if (out.length >= limit) break;
       const line = rec.trim();
       if (!line) continue;
-      const [sha = '', ts = '', title = '', nhOp = ''] = line.split('\x1f');
-      out.push({ id: sha.slice(0, 12), ts, title, nhOp: nhOp.trim(), paths: await this.commitFiles(sha) });
+      const [sha = '', ts = '', title = '', rawOp = ''] = line.split('\x1f');
+      const nhOp = rawOp.trim();
+      if (hideOps?.has(nhOp)) continue;
+      out.push({ id: sha.slice(0, 12), ts, title, nhOp, paths: await this.commitFiles(sha) });
     }
     return out;
   }

@@ -4,7 +4,7 @@
  */
 import path from 'node:path';
 import { exists } from '../core/fsx.js';
-import { checkpointAuthorFiles } from '../core/history/index.js';
+import { checkpointTurn } from '../core/history/index.js';
 import { workspaceStatus } from '../core/status.js';
 import { discoverWorkspaceRoot, openWorkspace, type Workspace } from '../core/workspace.js';
 import { denyReason, detectProtectedWrite } from './guard.js';
@@ -118,9 +118,13 @@ export const preToolUse: HookHandler = async (input, ctx) => {
 export const stop: HookHandler = async (_input, ctx) => {
   const ws = await findWorkspace(ctx.cwd);
   if (!ws) return {};
-  const { changed, result } = await checkpointAuthorFiles(ws);
+  // 바뀐 작가 파일과 `.nh/` 보존 상태(관찰·질문함·턴 기록 등)를 턴마다 기록한다.
+  const { changed, result, state } = await checkpointTurn(ws);
   if (result && !result.preserved) {
     return { systemMessage: `${TAG} 바뀐 파일 ${changed.length}개를 이력에 남기지 못했어요(미보존). ${result.error ?? ''}`.trim() };
+  }
+  if (!state.preserved) {
+    return { systemMessage: `${TAG} 검수 작업 기록을 이력에 남기지 못했어요(미보존). ${state.error ?? ''}`.trim() };
   }
   return {};
 };

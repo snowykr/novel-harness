@@ -22,7 +22,7 @@ import type { CheckContext } from './context.js';
 import type { CellOutcome, CheckSpec } from './types.js';
 import { checked, na, skipped } from './util.js';
 
-export const JUDGMENTS_PATH = `${NH_PATHS.receipts}/judgments.json`;
+export const JUDGMENTS_PATH = NH_PATHS.judgments;
 
 export const JudgmentSchema = z.object({
   checkId: z.string(),
