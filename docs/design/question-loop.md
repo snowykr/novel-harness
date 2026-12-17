@@ -328,7 +328,7 @@ core 내부 보조 필드(계약 밖): `dedupKey`, `displayNo`(작가에게 보�
 | 채널 | 증거와 검증 | 호스트 지원 |
 |---|---|---|
 | `elicitation` | MCP elicitation 응답이 core 요청 ID에 대응 | Codex 앱·CLI, Claude Code 모두 미검증(스파이크 1) |
-| `hook-turn` | UserPromptSubmit 훅이 작가 입력 원문·시각·sha256을 `.nh/turns/`에 기록. `quote`가 그 턴의 부분 문자열이고 질문 이후 시각인지 대조 | Claude Code 훅 문서상 존재(미검증), Codex 훅 페이로드 미검증 |
+| `hook-turn` | UserPromptSubmit 훅이 작가 입력 원문·시각·sha256을 `.nh/turns/`에 기록. `quote`가 그 턴의 부분 문자열이고 질문 이후 시각인지 대조. 질문 창 답(`<send_user_message_question_reply>`)은 푼 `answer`와 블록 밖 원문에 대조 | Claude Code 훅 문서상 존재(미검증), Codex 훅 페이로드 미검증 |
 | `cli` | 작가가 직접 `nh 답변 7 "9화쯤"` 실행 | 전 호스트, 비개발자 기본 경로 아님 |
 | 없음 | 에이전트 문자열뿐 → `미검증 답변`으로 질문함에만 저장. 문서 반영·확정 불가, 재질문 억제에만 사용 | – |
 

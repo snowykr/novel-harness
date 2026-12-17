@@ -49,8 +49,9 @@ src/
 │   ├── fsx.ts              원자적 쓰기(임시본→fsync→rename, EPERM/EBUSY 재시도), BOM·EOL·NFD 보존, 한 줄 추가, .nh/lock
 │   ├── workspace.ts        init/open/discover, 폴더 레이아웃, NH_PATHS, applyWithHistory(미보존 기록)
 │   ├── sources.ts          로컬 스캔, 화 번호 감지, gdocs 본문 등록, readSource/currentVersion
-│   ├── locator.ts          문단·장면 분할, verifyQuote(정확 일치만 통과, 퍼지는 closest 보고), chunkParagraphs
-│   ├── observe.ts          관찰 수집: 형식 검증 → 모든 위치 대조 → 축+키 중복 합치기 → 저장
+│   ├── locator.ts          문단·장면 분할, verifyQuote(정확 일치만 통과, 퍼지는 closest 보고), chunkParagraphs(toParagraph에서 멈춤 가능)
+│   ├── observe.ts          관찰 수집: 형식 검증 → 모든 위치 대조 → 축+키 중복 합치기(등장 요소는 별칭까지, 사건은 id) → 저장, loadRoster
+│   ├── extract-plan.ts     추출 작업 계획(글자 수 예산으로 묶음·wave·화 경계 잇기)
 │   ├── ledger.ts           원장 읽기·접기, recordDecision, confirmObservations(basis 대조)
 │   ├── index-build.ts      현재 색인 계산·저장
 │   ├── external.ts         마지막 확정 manifest 대 지금 문서(외부 변경 감지)
@@ -67,6 +68,10 @@ src/
 질문 레인(`src/questions/`, 정본 `question-loop.md`): `raise.ts`(`raiseQuestions(ws, drafts)`·`expireQuestions(ws)`, dedup·재질문·만료, 둘 다 작품 락을 직접 잡으니 락 안에서 부르지 않는다) · `settings.ts`(`loadWorkSettings`·`isDraft`·`capSeverityForDraft`, 시점 추천·검증) · `timing.ts`(기준값 확인 질문) · `bundle.ts`(묶음 G1–G7, 한국어 번호 질문) · `answer.ts`(답 기록, 보류·기각) · `reflect.ts`(미리보기·반영·앵커 찾기·gdocs 편집 계획). 도구는 `src/mcp/tools/questions.ts`.
 
 빌드: `npm run build` → `plugin/dist/nh.mjs` 한 파일(esbuild, 의존성 전부 포함, 런타임 의존은 `node:` 내장 모듈만). `plugin/dist/`는 커밋하지 않는다.
+
+추출(`novel-organize`): `nh_extract_plan`(`src/mcp/tools/extract.ts` → `buildExtractPlan`/순수 `planExtraction`, 읽기 전용·자동 승인)이 문서 개수가 아닌 글자 수 예산(`budgetChars` 기본 16000)으로 묶음을 나눈다. 같은 입력이면 같은 계획이다. 입력 `docs`가 없으면 관찰이 지금 판본을 하나도 가리키지 않는 문서(추출한 적 없으면 전부, 아이디어 메모는 직접 고를 때만). `waves`는 순서대로, 한 wave 안의 묶음만 동시에(`maxParallel` 기본 6, 최대 8): 인물표(`roster`, 경로나 위쪽 제목이 인물·세력·장소·용어인 설정 구간: entity·호칭과 그 구간의 fact·relation) → 설정(`settings`)·줄거리(`plan`) → 원고(`manuscript`, 화 순서로 이어진 범위, 끼어들기 없음). 큰 문서는 가장 높은 제목 → 장면 → 문단 순으로 자르고, 작은 문서는 순서대로 예산까지 채운다. 묶음 `{unitId, kind, axes, ranges[{doc, fromParagraph, toParagraph, chapter?, context?}], chars, eventIdPrefix, chapters?}`의 `axes` 밖 관찰은 내지 않는다. 원고 문서에 화 번호가 없으면 `# 3화` 같은 제목 줄로 화를 나눈다. `stitches[{after, before, chapters?, units, eventIdPrefixes}]`는 원고 묶음 경계마다 앞 묶음 끝·다음 묶음 처음(문단 2개 이상, 약 400자)이고 묶음 사이 `orderConstraint`만 낸다. `nh_roster`는 저장된 등장 요소의 기준 이름 `{name, entityType, aliases}`(상태 무관)다.
+
+수집 규칙(`ingestObservations`): 등장 요소는 같은 종류에서 들어온 이름이 기존 이름·별칭과 같거나 들어온 별칭이 기존 이름과 같으면(NFC·대소문자·앞뒤 공백 무시) 기존 항목에 합친다(별칭 합집합, 근거 합침, `accepted[].canonicalName`). 별칭끼리만 같은 것(‘단장’ 같은 직함)은 합치지 않고, 둘 이상과 겹치면 따로 받고 `warnings[{index, message}]`로 알린다. id를 붙인 사건은 id가 정체다: 같은 id·같은 라벨·화면 합치고, 다른 사건이 쓰는 id는 묶음 접두어(`eventIdPrefix`, 예 `c03-hajunDeath`)를 붙이라는 사유로 거부한다(id를 몰래 바꾸지 않는다). id가 다르면 라벨이 같아도 다른 사건이다.
 
 ## 3. MCP 도구 추가하기
 
@@ -122,6 +127,7 @@ export function register(server: McpServer, ctx: ToolContext): void {
 - `src/hooks/index.ts`의 `HOOK_HANDLERS['<event>']`에 처리기를 넣는다. 이벤트 이름은 kebab-case(`session-start`, `user-prompt-submit`, `pre-tool-use`, `subagent-stop`, `stop`).
 - 처리기는 stdin JSON 객체를 받고 JSON 객체를 돌려준다. 예외는 fail-open(`{}` + stderr 한 줄)으로 처리된다. 체크포인트는 `checkpoint(ws, title, paths)`(바뀐 `.nh/` 보존 상태를 함께 담음), 턴 끝 기록은 `checkpointTurn(ws)`(작가 파일 + `state`).
 - 기본 처리기는 `src/hooks/handlers.ts`(SessionStart·UserPromptSubmit·PreToolUse·Stop), 쓰기 가드 휴리스틱은 `src/hooks/guard.ts`, 작가 입력 턴 기록은 `src/hooks/turns.ts`(`readTurns(ws)`). 작품 등록 전 입력은 OS 임시 폴더 `novel-harness-pending-turns/<폴더 실제 경로 sha256 앞 16자>.jsonl`(0600, 최근 20개·24시간)에 보류됐다가 `nh_init`·`nh init`이 `flushPendingTurns`로 `.nh/turns/turns.jsonl`에 옮긴다.
+- 질문 창: 스킬은 작가에게 묻거나 고르게 할 때 호스트 질문 창 도구(Codex 앱 `request_user_input_async` `{questions:[{title, options?}]}`, 추천을 첫 선택지로, 최대 3문항)를 쓰고 없으면 채팅으로 묻는다. 앱은 `{"accepted":true}`만 돌려주고, 답은 같은 턴에 작가 메시지 `<send_user_message_question_reply>[{questionItemId, question, answer}]</send_user_message_question_reply>`로 와서 UserPromptSubmit 훅이 턴으로 기록한다(2026-12-17 실측). `recordTurn`은 `text`를 그대로 두고 블록을 풀어 `answers[{question, answer}]`(빈 답 제외)를 더하며, 풀리지 않는 블록은 원문만 남긴다(`parseQuestionReplies`). `turnEvidence`는 풀린 블록을 뺀 원문과 각 `answer`에 인용을 대조해, 고른 선택지나 직접 쓴 답(JSON 이스케이프 포함)을 그대로 넘긴 `userQuote`·`confirmQuote`를 `hook-turn` 증거로 인정한다. 블록 안 `question`은 모델이 쓴 문장이라 증거가 아니다. 건너뛰기(Skip)로 오는 모양은 아직 못 봤고 빈 답은 답 없음으로 다룬다.
 - Codex는 `plugin/hooks/hooks.json`의 `mcp_tool` 훅으로 MCP 도구 `nh_hook`(`src/mcp/tools/hooks.ts`)을 부르고, 다른 호스트는 `nh hook <event>`를 부른다. 둘 다 `dispatchHook`을 쓴다. 자세한 형식과 실측은 `docs/dev/install.md`.
 
 ## 7. 지켜야 할 것
