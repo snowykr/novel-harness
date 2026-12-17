@@ -291,6 +291,12 @@ describe('검수 흐름', () => {
     expect(list.agents).toBeGreaterThan(1);
     expect(list.agents).toBeLessThan(list.total / 2);
     expect(list.waves).toBe(Math.ceil(list.groups.length / list.maxParallel));
+    // 호스트 동시 실행 한도: 묶음은 그대로, 차례만 그 수로 나뉜다
+    const narrow = listJudgmentTasks(await buildContext(ws), { maxParallel: 3 });
+    expect(narrow.maxParallel).toBe(3);
+    expect(narrow.groups.map((g) => g.group)).toEqual(list.groups.map((g) => g.group));
+    expect(narrow.groups.map((g) => g.wave)).toEqual([1, 1, 1, 2]);
+    expect(narrow.waves).toBe(2);
     for (const g of list.groups) {
       const ts = list.tasks.filter((t) => t.group === g.group);
       expect(ts).toHaveLength(g.count);

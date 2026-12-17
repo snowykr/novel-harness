@@ -45,7 +45,7 @@ description: 원고·설정집·줄거리가 Google 문서에 있을 때 공식 
 
 ## 하위 에이전트 나누기
 
-- 등록한 뒤의 일 단위는 도구가 돌려준 계획이에요: 정리는 `nh_extract_plan`의 묶음(unit)과 잇기 `group`, 검수 판단은 `nh_judgment_tasks`의 `groups`(절차는 `novel-organize`·`novel-review`). **그 수만큼 정확히** 서브에이전트를 띄워요(`summary.agents`/`agents`). 한 차례에 `maxParallel`개까지, 넘으면 `waves`·`wave` 순서로 나눠 띄워요.
+- 등록한 뒤의 일 단위는 도구가 돌려준 계획이에요: 정리는 `nh_extract_plan`의 묶음(unit)과 잇기 `group`, 검수 판단은 `nh_judgment_tasks`의 `groups`(절차는 `novel-organize`·`novel-review`). **그 수만큼 정확히** 서브에이전트를 띄워요(`summary.agents`/`agents`). 한 차례에 `maxParallel`개까지, 넘으면 `waves`·`wave` 순서로 나눠 띄워요. 호스트가 동시에 돌릴 수 있는 에이전트 수를 알려 주면(메인 포함 N개) 계획을 받을 때 `maxParallel`에 N−1을 넘겨요. 한 차례의 서브에이전트가 모두 끝난 것을 `wait_agent`로 확인한 뒤 다음 차례를 띄워요. 띄우기가 한도 때문에 거절되면 하나가 끝날 때까지 기다렸다 다시 띄우고, 그 묶음을 메인이 대신 하지 않아요.
 - 에이전트를 아끼려고 묶음을 합치지 않아요. Google 문서(파일)마다 하나씩 나누지도 않아요(계획이 작은 문서는 모으고 큰 문서는 나눠 둬요).
 - 처음 읽기(`get_document` → `nh_source_put`)는 아직 계획이 없으니 홈 문서에서 모은 문서·탭 목록을 순서대로 끊어 한 차례 최대 6개 서브에이전트에 나눠 맡겨요(문서가 6개 이하이거나 모두 짧으면 메인이 직접). 서브에이전트마다 자기 문서 목록, workspace 경로, kind·chapterNo, "본문을 그대로 넘긴다" 규칙만 넘겨요. 다시 읽기는 revisionId가 바뀐 문서만이에요.
 - 등록이 끝난 뒤 다시 읽을 범위가 필요하면 Drive가 아니라 `nh_source_get`으로 계획의 `ranges`만 읽어요(계획은 등록된 본문 기준이에요).

@@ -10,6 +10,7 @@ import { buildContext } from '../../checks/context.js';
 import { loadCoverage, loadFindings, parseAxis, parseChapterRange, runChecks, summarize, unitLabel } from '../../checks/engine.js';
 import { JudgmentFindingInputSchema, submitJudgment } from '../../checks/judgments.js';
 import { JUDGMENT_OUTPUT_SCHEMA, listJudgmentTasks } from '../../checks/judgment-tasks.js';
+import { DEFAULT_MAX_PARALLEL, MAX_PARALLEL_LIMIT } from '../../core/extract-plan.js';
 import { guarded, okResult, workspaceArg, type ToolContext } from '../context.js';
 
 const axisArg = z.string().optional().describe(`축(영문 ${REVIEW_AXES.join('|')} 또는 한국어: 인물, 관계, 세계 규칙, 사건, 복선, 용어…) / Review axis`);
@@ -193,6 +194,7 @@ export function register(server: McpServer, ctx: ToolContext): void {
         '과제마다 검사 기준(rubric), 읽을 원문 범위(read: nh_source_get의 doc·fromParagraph), 관련 기록(context), 제출 대상(checkId·unit)이 있다. ' +
         '과제는 groups(화 범위 최대 3화·읽을 글 약 6000자, 맞춤법은 따로, 화 없는 칸은 읽을 글이 겹치는 것끼리)로 나뉘고 과제의 group이 그 묶음이다. ' +
         '묶음 하나 = 서브에이전트 하나, groups[].wave 순서로 한 차례에 maxParallel개까지(책 전체를 한 에이전트에, 칸마다 한 에이전트에 맡기지 않는다). ' +
+        '호스트가 동시에 돌릴 수 있는 에이전트 수를 알려 주면(메인 포함) 메인을 뺀 수를 maxParallel로 넘긴다. 한 차례가 모두 끝난 뒤 다음 차례를 띄운다. ' +
         '판단은 nh_judgment_submit으로 내고 nh_check를 다시 돌린다. 파일을 쓰지 않는다. ' +
         '/ List pending model-judgment cells with rubric, exact source ranges to read, related records, and the submit schema, grouped into work-sized groups (one subagent per group, run in waves).',
       inputSchema: {
@@ -200,14 +202,16 @@ export function register(server: McpServer, ctx: ToolContext): void {
         checkId: z.string().optional().describe('검사 id 또는 접두어(예: structure.) / Check id or prefix'),
         chapter: chapterArg,
         limit: z.number().int().positive().max(200).optional().describe('최대 과제 수(기본 60) / Max tasks'),
+        maxParallel: z.number().int().min(1).max(MAX_PARALLEL_LIMIT).optional().describe(`한 차례에 띄울 묶음 수(기본 ${DEFAULT_MAX_PARALLEL}, 최대 ${MAX_PARALLEL_LIMIT}; 호스트 동시 실행 한도에서 메인을 뺀 수) / Groups per wave (host concurrency minus the main agent)`),
       },
       annotations: { readOnlyHint: true },
     },
-    guarded(async ({ workspace, checkId, chapter, limit }) => {
+    guarded(async ({ workspace, checkId, chapter, limit, maxParallel }) => {
       const ws = await ctx.resolveWorkspace(workspace);
       const cctx = await buildContext(ws);
       const list = listJudgmentTasks(cctx, {
         ...(checkId ? { checkId } : {}),
+        ...(maxParallel !== undefined ? { maxParallel } : {}),
         ...(chapter !== undefined ? { chapters: parseChapterRange(String(chapter)) } : {}),
       });
       const max = limit ?? 60;

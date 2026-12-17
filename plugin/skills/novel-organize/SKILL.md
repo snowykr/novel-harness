@@ -57,7 +57,7 @@ description: 원고·설정집·줄거리를 읽고 인물·관계·사건·순�
 
 ## 하위 에이전트 나누기
 
-- 일의 단위는 도구가 돌려준 계획이에요: 추출은 `nh_extract_plan`의 묶음(unit)과 잇기 `group`, 판단은 `nh_judgment_tasks`의 `groups`. **그 수만큼 정확히** 서브에이전트를 띄워요(`summary.agents`). 한 차례에 `options.maxParallel`개까지, 넘으면 `waves`(`summary.perWave`) 순서로 나눠 띄워요.
+- 일의 단위는 도구가 돌려준 계획이에요: 추출은 `nh_extract_plan`의 묶음(unit)과 잇기 `group`, 판단은 `nh_judgment_tasks`의 `groups`. **그 수만큼 정확히** 서브에이전트를 띄워요(`summary.agents`). 한 차례에 `options.maxParallel`개까지, 넘으면 `waves`(`summary.perWave`) 순서로 나눠 띄워요. 호스트가 동시에 돌릴 수 있는 에이전트 수를 알려 주면(메인 포함 N개) 계획을 받을 때 `maxParallel`에 N−1을 넘겨요. 한 차례의 서브에이전트가 모두 끝난 것을 `wait_agent`로 확인한 뒤 다음 차례를 띄워요. 띄우기가 한도 때문에 거절되면 하나가 끝날 때까지 기다렸다 다시 띄우고, 그 묶음을 메인이 대신 하지 않아요.
 - 에이전트를 아끼려고 묶음을 합치지 않아요(한 에이전트가 너무 많은 범위·축을 맡으면 깊이가 떨어져요). 문서(파일)마다 하나씩 나누지도 않아요(작은 문서는 이미 모여 있어요).
 - 각 서브에이전트에는 **자기 묶음만** 넘겨요: `ranges`(읽을 범위), `axes`·`focus`(낼 축과 몫), `eventIdPrefix`, `nh_roster` 기준 이름, 이 스킬의 인용·제출 규칙. 다른 묶음의 범위나 작품 전체를 넘기지 않아요.
 - 메인 에이전트는 합치고 확인만 해요: 다 끝나면 `nh_observations`(축별 개수·거부·`warnings`)와 필요하면 `nh_check`로 빠진 범위·이름 어긋남을 다시 조회해요. 원문 전체를 직접 다시 읽지 않아요. 빠진 묶음이 있으면 그 묶음만 다시 띄워요.

@@ -3,7 +3,7 @@
  * 칸마다 검사 기준(JUDGMENT_RUBRICS), 읽을 원문 범위(nh_source_get 인자), 관련 기록, 제출 대상(checkId·unit)을 싣는다.
  * 파일을 쓰지 않는다. 판단 결과는 nh_judgment_submit(submitJudgment)으로만 들어온다.
  */
-import { DEFAULT_MAX_PARALLEL } from '../core/extract-plan.js';
+import { DEFAULT_MAX_PARALLEL, MAX_PARALLEL_LIMIT } from '../core/extract-plan.js';
 import { withJosa } from '../core/josa.js';
 import { labelOf } from '../core/ledger.js';
 import type { CoverageUnit, Observation } from '../core/types.js';
@@ -44,7 +44,8 @@ export const JUDGMENT_GROUP_MAX_TASKS = 24;
 
 /**
  * 판단 묶음 = 서브에이전트 하나. 화 범위(최대 3화, 읽을 글 약 6000자)마다 한 묶음, 맞춤법은 같은 기준의 따로 묶음,
- * 화가 없는 칸(인물·쌍)은 읽을 글이 겹치는 것끼리 묶는다. wave는 한 차례에 최대 DEFAULT_MAX_PARALLEL개.
+ * 화가 없는 칸(인물·쌍)은 읽을 글이 겹치는 것끼리 묶는다. wave는 한 차례에 최대 maxParallel개(기본 DEFAULT_MAX_PARALLEL,
+ * 호스트의 동시 실행 한도가 더 작으면 그 값을 받는다).
  */
 export interface JudgmentGroup {
   group: string;
@@ -267,6 +268,8 @@ export interface JudgmentTaskFilter {
   checkId?: string;
   /** [from, to] 화 범위. 화가 없는 칸(인물·쌍)은 범위를 주면 빠진다. */
   chapters?: [number, number];
+  /** 한 차례에 띄울 묶음 수(호스트 동시 실행 한도에서 메인을 뺀 수). 1~MAX_PARALLEL_LIMIT로 자른다. */
+  maxParallel?: number;
 }
 
 /** 판단이 필요한(영수증 없는) 칸의 과제 목록. 화 순서, 같은 화 안에서는 검사 카탈로그 순서. */
@@ -287,7 +290,7 @@ export function listJudgmentTasks(ctx: CheckContext, filter: JudgmentTaskFilter 
   }
   const order = (t: JudgmentTask) => t.chapter ?? Number.MAX_SAFE_INTEGER;
   tasks.sort((a, b) => order(a) - order(b));
-  const maxParallel = DEFAULT_MAX_PARALLEL;
+  const maxParallel = Math.min(MAX_PARALLEL_LIMIT, Math.max(1, Math.floor(filter.maxParallel ?? DEFAULT_MAX_PARALLEL)));
   const groups = groupTasks(ctx, tasks, maxParallel);
   // 같은 묶음의 과제가 이어지게(묶음 순서, 그 안에서는 화 순서).
   const rank = new Map(groups.map((g, i) => [g.group, i]));
