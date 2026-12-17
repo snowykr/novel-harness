@@ -244,6 +244,12 @@ export async function ingestObservations(ws: Workspace, inputs: unknown[], extra
       if (existingIdx !== undefined) {
         const existing = store.observations[existingIdx]!;
         const merged = { ...p.obs, id: existing.id, evidence: mergeEvidence(existing.evidence, p.obs.evidence) } as Observation;
+        if (merged.axis === 'honorific' && existing.axis === 'honorific' && p.obs.axis === 'honorific') {
+          // 설정의 허용 호칭과 원고 사용처가 한 관찰로 합쳐질 때 ‘언제부터’는 가장 이른 화를 남긴다(나중 화가 허용 범위를 줄이지 않게).
+          const since = [existing.since, p.obs.since].filter((x) => x !== undefined).sort((a, b) => a.chapter - b.chapter)[0];
+          if (since) merged.since = since;
+          else delete merged.since;
+        }
         store.observations[existingIdx] = merged;
         result.accepted.push({ index: p.index, id: existing.id, axis: p.obs.axis, merged: true, ...(p.requestedId ? { requestedId: p.requestedId } : {}) });
         continue;

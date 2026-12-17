@@ -109,6 +109,17 @@ describe('observe ingest', () => {
     expect(res.rejected).toEqual([]);
   });
 
+  it('설정 호칭과 원고 사용처가 합쳐질 때 언제부터는 가장 이른 화를 남긴다', async () => {
+    const set = { axis: 'honorific', from: '강도윤', to: '이세아', term: '아가씨', since: { chapter: 1 }, evidence: [{ doc: '설정집/용어와 호칭.md', quote: '| 강도윤 | 이세아 | 아가씨 | 1화 |' }] };
+    const use = { axis: 'honorific', from: '강도윤', to: '이세아', term: '아가씨', since: { chapter: 4 }, evidence: [{ doc: '원고/1화.md', quote: '"물러나십시오, 아가씨."' }] };
+    await ingestObservations(ws, [set], 'm');
+    const res = await ingestObservations(ws, [use], 'm');
+    expect(res.accepted[0]!.merged).toBe(true);
+    const h = (await loadObservations(ws)).observations.find((o) => o.axis === 'honorific')!;
+    expect(h.axis === 'honorific' && h.since).toEqual({ chapter: 1 });
+    expect(h.evidence).toHaveLength(2);
+  });
+
   it('호칭은 근거 문장에 그 호칭 말이 있어야 받는다', async () => {
     const res = await ingestObservations(ws, [{
       axis: 'honorific', from: '강도윤', to: '이세아', term: '세아야',

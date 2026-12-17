@@ -169,6 +169,7 @@ const applicationScope: CheckSpec = {
       const mine = uses.filter((x) => x.scene === s.key);
       if (mine.length === 0 || mine.every((m) => m.users.length === 0)) return na(u, 'no-rule-target');
       const findings: FindingDraft[] = [];
+      const questions: QuestionDraft[] = [];
       const used: Observation[] = [];
       let recheck = false;
       for (const m of mine) {
@@ -183,6 +184,25 @@ const applicationScope: CheckSpec = {
           if (qualifies) continue;
           const determinable = userFacts.filter((f) => QUALIFY_PRED_RE.test(f.predicate.trim()));
           if (determinable.length === 0) continue;
+          // 글자가 다르다고 자격이 없는 건 아니다(‘마지막 핏줄’ vs ‘피를 이은 자’). 작가 답으로만 위반을 판정한다.
+          const at = determinable[0]!.evidence[0];
+          const answer = at ? ctx.answer('fact-status', { locator: at }) : undefined;
+          if (answer?.status === 'answered' && answer.choice === 1) continue;
+          if (answer?.status !== 'answered' || answer.choice !== 2) {
+            if (at && !questions.some((q) => 'locator' in q.target && q.target.locator === at)) {
+              questions.push({
+                kind: 'fact-status',
+                target: { locator: at },
+                question: `${ctx.label(user)}(“${determinable[0]!.value}”)은(는) ${ent.name}의 적용 대상 “${scope[0]!.value}”에 해당하나요?`,
+                options: ['해당해요', '해당하지 않아요(이 장면은 설정 위반)'],
+                reason: '자격을 적은 말이 설정과 글자가 달라 같은 뜻인지 판단하지 못했어요.',
+                raisedBy: 'rule.application-scope',
+                evidence: dedupeLocators([...determinable.flatMap((x) => x.evidence), ...scope.flatMap((x) => x.evidence)]).slice(0, 4),
+                answerForm: 'choice',
+              });
+            }
+            continue;
+          }
           const involved = [m.event, ...scope, ...determinable];
           const sev = severityFor(involved, '오류');
           if (!sev) {
@@ -199,8 +219,8 @@ const applicationScope: CheckSpec = {
         }
       }
       const deps = obsDeps(ctx, used);
-      if (recheck && findings.length === 0) return skipped(u, 'recheck-pending', deps);
-      return checked(u, deps, findings);
+      if (recheck && findings.length === 0 && questions.length === 0) return skipped(u, 'recheck-pending', deps);
+      return checked(u, deps, findings, questions);
     });
   },
 };

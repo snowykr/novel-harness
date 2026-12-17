@@ -97,6 +97,27 @@ describe('검수 흐름', () => {
     expect(new Set(texts).size).toBe(texts.length);
   });
 
+  it('적용 대상과 자격이 글자만 다르면 위반 대신 질문하고, 작가 답으로 판정한다', async () => {
+    dir = await copyFixture();
+    const ws = (await initWorkspace(dir, { mode: 'local-plain', title: '달의 성' })).workspace;
+    await scanSources(ws);
+    const raw = JSON.parse(await fs.readFile(OBS_FILE, 'utf8')) as { observations: { id?: string; value?: string }[] };
+    const obs = raw.observations.map((o) => (o.id === 'F-seah-blood' ? { ...o, value: '몰락한 달 왕조의 마지막 핏줄' } : o));
+    const res = await ingestObservations(ws, obs, 'test');
+    expect(res.rejected).toEqual([]);
+    const first = await runChecks(ws, { scope: { mode: 'whole' } });
+    expect(first.findings.some((f) => f.checkId === 'rule.application-scope')).toBe(false);
+    const file = await loadQuestions(ws);
+    const asks = file.questions.filter((q) => q.raisedBy === 'rule.application-scope');
+    expect(asks).toHaveLength(1);
+    expect(asks[0]!.kind).toBe('fact-status');
+    asks[0]!.status = 'answered';
+    asks[0]!.answer = { text: '해당하지 않아요', choice: 2 };
+    await saveQuestions(ws, file);
+    const second = await runChecks(ws, { scope: { mode: 'whole' } });
+    expect(second.findings.some((f) => f.checkId === 'rule.application-scope')).toBe(true);
+  });
+
   it('판 검사는 인용 대조를 통과한 판단 영수증이 있어야 확인함이 된다', async () => {
     const ws = await setup({ confirm: true, widening: 2 });
     const first = await runChecks(ws, { scope: { mode: 'axis', target: '구조' } });
