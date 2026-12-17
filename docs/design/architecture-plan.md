@@ -2,6 +2,12 @@
 
 > v0(ef8816a)은 자동 집필과 Git을 전제로 했다. v1에서는 방향을 **검수 우선, 시각화 1급, 비개발자 UX, Git on/off, Google Docs 모드**로 바꿨다.
 > 근거 자료: `docs/research/2026-12-17-reference-survey.md`, 목업: `docs/design/mockups/`.
+>
+> 세부 설계 문서(이 문서보다 우선한다):
+> - `structure-and-review-axes.md`: 문서 구조화 12축, 검수 check 카탈로그, 커버리지 보장
+> - `relative-order-gate.md`: 달력 없는 상대 순서 모델과 설정 정합 게이트
+> - `question-loop.md`: 질문 → 답변 → 문서 반영 루프
+> - `platform-windows.md`: Windows 우선 지원, 배포 방식, 크로스 플랫폼 규칙
 
 ## 0. 제품 정의
 
@@ -63,7 +69,7 @@
                              결정 기록 · 색인 · 리포트 · 그림
 ```
 
-- **nh core**: TypeScript 구현. 배포는 플랫폼별 단일 실행 파일(Node SEA)로 해서 Node 설치를 요구하지 않는다. `nh mcp`가 같은 기능을 MCP 도구로 노출한다.
+- **nh core**: TypeScript 구현. Windows를 M0부터 1급으로 지원한다. M0에서는 JS 번들을 Codex 앱에 들어 있는 Node로 실행하고, 런처(`bin/nh`, `bin/nh.cmd`)로 시작한다. M1에서 서명된 `nh.exe`(x64, arm64)를 만든다(`platform-windows.md` §0). `nh mcp`가 같은 기능을 MCP 도구로 노출한다.
 - **원격 I/O는 core가 하지 않는다.** Google Docs 읽기와 쓰기는 공식 `google-drive` 플러그인이 맡는다. 우리 MCP는 에이전트가 넘겨준 본문, 위치, revisionId만 검사한다. 별도의 Google 인증이 필요 없다.
 - **판단의 분담**: 인물 추출과 개연성 해석은 모델이 한다. 인용 대조, 시간 계산, 상태 전이, 그림 생성, 기록은 코드가 한다.
 
@@ -73,7 +79,7 @@
 
 | 원문 \ 이력 | Git 켬 | Git 끔(스냅샷) |
 |---|---|---|
-| 내 컴퓨터 폴더 | ① 자동 버전 기록(+선택: GitHub 비공개 백업) | ② 폴더만, `.nh/snapshots/` 이전본 보관 |
+| 내 컴퓨터 폴더 | ① 자동 버전 기록(+선택: GitHub 비공개 백업) | ② 폴더만, `.nh/s/` 이전본 보관 |
 | Google Docs | ③-a 설정 기록만 로컬 Git | ③-b 설정 기록은 로컬 스냅샷, 원고 이력은 Drive 버전 기록 |
 
 로컬 작품 폴더(①②) 레이아웃. 작가에게 보이는 부분은 한국어 이름이다.
@@ -89,7 +95,7 @@
     ├── decisions.jsonl     # 작가 확인 기록(정본 결정의 원장, 추가만 함)
     ├── index/              # 파생 색인(재생성 가능)
     ├── receipts/           # 검수 영수증(입력 해시 결합)
-    ├── snapshots/          # Git 끔 모드 이전본 + manifest
+    ├── s/                  # Git 끔 모드 이전본(내용 주소) + manifest. Windows 260자 경로 제한 대비
     └── cache/              # gitignore
 ```
 
@@ -103,7 +109,7 @@ Store : writeProposal(delta, evidence, base) · snapshot(paths, expected) → op
 ```
 
 - **local-git**: 변경마다 지정한 경로만 커밋한다(`git add -A` 금지). 되돌리기는 revert 커밋으로 한다. GitHub push는 작가가 별도로 동의했을 때만, 큐에 넣고 재시도한다.
-- **local-plain**: 쓰기 전에 대상 이전본, 상대경로, 전후 해시, 작업명을 manifest와 함께 `.nh/snapshots/<UTC>-<id>/`에 보관한다. 임시 복사본을 검증한 뒤 반영하고, 중단된 작업은 다음 쓰기 전에 복구한다. 같은 디스크에 있으므로 재해 백업은 아니라고 안내한다.
+- **local-plain**: 쓰기 전에 대상 이전본, 상대경로, 전후 해시, 작업명을 manifest와 함께 `.nh/s/`에 내용 주소 방식으로 보관한다(`platform-windows.md` W-06). 임시 복사본을 검증한 뒤 반영하고, 중단된 작업은 다음 쓰기 전에 복구한다. 같은 디스크에 있으므로 재해 백업은 아니라고 안내한다.
 - **gdocs**: §6 참조. 로컬 되돌리기는 원격 원고를 건드리지 않는다. 원고 복원은 작가가 Docs 버전 기록에서 직접 한 뒤 재검수한다.
 - **외부 변경 감지(모든 모드)**: 마지막 확정 시점의 manifest 해시와 현재 설정집을 비교한다. 바뀐 것이 있으면 "설정집이 바깥에서 2곳 바뀌었어요. 다시 검수할까요?"라고 묻는다. 외부 편집을 막지는 못하고, 다음에 작품을 열 때 발견한다.
 
@@ -123,7 +129,7 @@ Store : writeProposal(delta, evidence, base) · snapshot(paths, expected) → op
 
 - **위치(locator)**: `{doc, version, chapter, scene, paragraph, charStart, charEnd, quote, sha256}`. 화 번호만으로는 같은 화 안의 선후와 회상을 구별할 수 없어서 장면과 문단까지 기록한다.
 - **두 개의 시간축**
-  - `storyTime`(작중 시각): 절대 날짜, 상대 표현("즉위 3년 전"), 미상을 허용한다. 순서를 판별할 수 없으면 미판정으로 둔다.
+  - `storyTime`(작중 순서): **달력 없이 상대 순서만** 다룬다. 사건 간 제약(before/after/same-time/overlaps/during)과 선택적인 상대 간격("사흘 뒤", "약 3년 전")으로 표현하고, 기준은 "즉위" 같은 이야기 속 이정표다. 순서를 알 수 없으면 억지로 정하지 않고 미판정으로 둔다. 자세한 내용은 `relative-order-gate.md`.
   - `narrativePos`(서술 순서): 화 → 장면 → 문단 순번.
   - **어느 축으로 비교하는가**: 인물이 정보를 얻고 쓰는 순서는 `storyTime`으로, 독자 공개는 `narrativePos`로 비교한다. 예를 들어 8화의 회상에서 얻은 정보를 3화에서 쓰는 것은, 회상이 작중 시간상 더 앞이면 오류가 아니다. 작중 순서를 알 수 없으면 미판정으로 둔다.
 - **엔티티**: 인물, 장소, 세력, 물건, 규칙. 별칭과 호칭 허용 목록을 둔다.
@@ -131,11 +137,14 @@ Store : writeProposal(delta, evidence, base) · snapshot(paths, expected) → op
 - **관계**: 방향 여부, 종류, 유효구간, 역관계 규칙(대칭/비대칭, 짝사랑처럼 대칭이 아닌 관계 허용).
 - **지식·공개**: 인물은 `{who, fact, learnedAt: storyTime, learnedIn: locator}`, 독자는 `{fact, revealedAt: narrativePos}`로 기록한다.
 - **작가용 보기와 독자용 내보내기를 분리한다.** 작가용 "N화 시점" 슬라이더는 보는 범위만 거르고 데이터는 전부 담는다. 독자용 내보내기("3화까지 관계도")는 요약, 인용, 리포트, 내장 JSON까지 직렬화하기 **전에** 공개 범위로 자른다. 목업의 슬라이더는 작가용이어서, 7화의 배신이 내장 JSON에 그대로 남아 있다.
-- **복선(약속)**: `planted → active → paid | dropped`, `dueBy`(목표 회수 화, 선택), 회수 단위.
+- **복선(약속)**: `planted → active → paid | dropped`, 회수 단위. 회수 기한은 필수가 아니다. 계획이 없거나 오래 방치된 복선은 작가에게 물어본다. 작가가 답하면 그 답은 `softTarget`(참고용)으로만 쓴다(`question-loop.md`).
+- **질문(Question)**: 판정할 근거가 모호하면 결과를 내는 대신 질문을 만든다. 작가의 답은 미리보기를 거쳐 설정집과 줄거리 문서에 되돌려 적고, 승인 원장에도 기록한다. 원고는 고치지 않는다(`question-loop.md`).
 - **스토리라인**: 전제(주인공, 욕망, 장애, 실패의 대가) → 아크(목표, 갈등, 시작/끝 상태) → 전환점(선행 사건, 선택, 결과, 관련 복선).
-- **화 카드**: 계획과 관찰을 나란히 둔다. 서술 순번, 아크, POV, 목표, 갈등, 전환, 결과, 훅, 긴장도(1~5)와 그 근거, 분량, 장면[](POV, 등장인물, 장소, 작중 시각, 습득·공개·금지 정보, 복선 진전). "미상"과 "의도적으로 없음"을 구분한다.
+- **화 카드**: 계획과 관찰을 나란히 둔다. 서술 순번, 아크, POV, 목표, 갈등, 전환, 결과, 훅, 긴장도(1~5)와 그 근거, 분량, 장면[](POV, 등장인물, 장소, 작중 상대 순서, 습득·공개·금지 정보, 복선 진전). "미상"과 "의도적으로 없음"을 구분한다.
 
 ## 5. 검수 카탈로그
+
+아래는 요약이다. check id, 입력, 질문 발생 조건, 커버리지 규칙의 정본은 `structure-and-review-axes.md`다. 검수 실행은 (문서·화·장면·엔티티) × check의 모든 칸이 checked, skipped(사유), not-applicable 중 하나로 끝나야 '완전'이다.
 
 방식: **코**=코드, **추**=모델 추출 → 작가 확인 → 코드 판정, **판**=모델 판단(영수증 필요).
 등급: **오류**=확정 근거끼리 양립 불가, **주의**=의도를 확인해야 함, **참고**=선택적 개선.
@@ -145,9 +154,9 @@ Store : writeProposal(delta, evidence, base) · snapshot(paths, expected) → op
 | 인물 | 나이 계산, 생사(사망 후 행동), 능력 사용 가능 기간, 외형 배타값, 위치 불연속, 말투 등급 이탈 | 추 | 오류/주의 |
 | 관계 | 대칭·역관계 상충, 배타 상태 중첩, 시점별 변화, 허용 밖 호칭 | 추 | 오류/주의 |
 | 설정 | 세계 규칙(조건·비용·예외) 위반, 지명·용어 표기 변형 | 추/코 | 오류/주의 |
-| 타임라인 | 선후 순환·역전, 동시 위치 충돌, 경과 시간과 이동 시간 불일치(이동 규칙의 근거가 없으면 미판정) | 코/추 | 오류 |
+| 타임라인 | 상대 순서 ↔ 설정 정합 게이트: 순환, 간격 모순(STN), 이동 시간, 규칙 주기, 과정 소요 시간, 나이, 인과 선행, 사망 후 행동, 회상 표지(`timeline.*` 13종, 근거가 없으면 미판정) | 코/추 | 오류/질문 |
 | 지식·공개 | 인물이 작중 시간상 습득 전에 정보 사용, 독자에게 서술 순서상 금지 구간에 조기 공개 | 추 | 오류 |
-| 복선 | 기한 지난 미회수, 과회수, 장기 방치 | 코 | 주의/참고 |
+| 복선 | 회수 계획 없음·장기 방치(항상 질문), 과회수, 부분 회수, 작가 계획 경과(참고) | 코 | 질문/참고 |
 | 흐름 | 화별 목표·갈등·전환·훅 유무, 다음 화 연결, 긴장 곡선 정체, 분량 편차 | 판/코 | 주의/참고 |
 | 문장 | 문장 글자 수·문단 문장 수 분포(승인 샘플로 보정), 반복 어미, 대사 비율, 작품별 상투구 | 코 | 참고 |
 
@@ -188,7 +197,7 @@ Store : writeProposal(delta, evidence, base) · snapshot(paths, expected) → op
 
 ### 7.1 뷰 모델 → 렌더러
 
-`nh view build`가 확정 색인과 검수 결과로 **뷰 모델 JSON** 하나를 만든다. `docs/design/mockups/`는 보이는 모습을 보여주는 예시일 뿐 구현 스키마가 아니다. 실제 근거 위치, 버전, 확정 상태 필드가 빠져 있다. 렌더러는 다음과 같다.
+`nh view build`가 확정 색인과 검수 결과로 **뷰 모델 JSON** 하나를 만든다. `docs/design/mockups/`는 보이는 모습을 보여주는 예시일 뿐 구현 스키마가 아니다. 실제 근거 위치, 버전, 확정 상태 필드가 빠져 있다. 샘플의 작중 날짜(`storyTime: "1024-03-02"`)는 달력을 빼기로 결정하기 전에 만든 것이다. 구현에서는 상대 순서 제약으로 바뀐다. 렌더러는 다음과 같다.
 
 | 렌더러 | 용도 | 비고 |
 |---|---|---|
@@ -202,7 +211,9 @@ Store : writeProposal(delta, evidence, base) · snapshot(paths, expected) → op
 
 - **설정 연결 그래프**: 인물뿐 아니라 장소, 세력, 물건, 세계 규칙까지 노드로 둔다. 간선은 소속, 위치, 소유, 규칙의 적용 대상이다. 예를 들어 '월광 각인 → 적용 대상 → 이서하', '회색성 → 지배 → 잿빛 왕실'처럼 그린다. 목업의 관계도는 인물 중심이라 이 요구를 다 충족하지 못하므로 M0에서 보강한다.
 - **관계도**: 세력별 색, 확정은 실선, 미확정은 점선, 끝난 관계는 회색. "N화 시점" 슬라이더를 두고, 문제가 있는 노드에는 빨간 테두리를 친다. Mermaid는 `flowchart` + `subgraph` + `classDef`.
-- **타임라인**: 두 종류를 둔다. **작중 시간순**(Mermaid `timeline`, 날짜가 확실할 때만 `gantt`)과 **서술 순서상 공개**(화별 레인). 날짜가 없는 회상에 가짜 날짜를 붙이지 않는다.
+- **타임라인**: 두 종류를 둔다.
+  - **작중 상대 순서**: 위상 정렬로 층을 나누고 인물별 레인을 둔다. 순서를 모르는 사건은 나란히 쌓는다. Mermaid는 `flowchart LR`을 쓴다. `timeline`은 한 줄 순서를, `gantt`는 날짜를 전제하기 때문이다(`relative-order-gate.md` §5).
+  - **서술 순서상 공개**: 화별 레인.
 - **스토리 흐름**: 아크 subgraph → 화 카드, 긴장 곡선(`xychart-beta`), 분량 막대, 훅이 없는 화 표시.
 - **복선**: 심은 화에서 회수한 화까지의 구간 막대, 지연된 복선 강조.
 - **세계 설정**: `mindmap`(분류 트리).
@@ -214,6 +225,13 @@ Store : writeProposal(delta, evidence, base) · snapshot(paths, expected) → op
 | Codex 앱(ChatGPT.app) | 요약 + Mermaid, 대화형이 필요하면 `$visualize` 조각 | `검수/한눈에.html` 링크, 인앱 브라우저(`@browser`)로 열기. Page 저장은 작가가 원할 때만 |
 | Codex CLI 0.146.0 | 요약 + 표·화살표 + `.mmd` 원본(Mermaid TUI 렌더링은 0.156.0부터) | HTML 절대경로, 허용되면 `open` 제안 |
 | Claude Code | 요약 + 표 + Mermaid 원본 | 같은 로컬 HTML. Artifacts 업로드는 별도로 동의할 때만 |
+
+**Codex 앱 Page 저장이 필요한 경우.** Page는 chatgpt.com 계정 공간에 올라가 `https://chatgpt.com/space/<page_id>` 주소를 갖는다. 로컬 HTML로는 부족한 경우는 세 가지다.
+- 검수 결과를 편집자나 공동 작가에게 링크로 공유할 때
+- 휴대폰이나 다른 컴퓨터에서 볼 때
+- 여러 대화에 걸쳐 같은 작품 보드를 계속 이어 볼 때
+
+이 외에는 로컬 `검수/한눈에.html`로 충분하다. 그래서 기본으로 만들지 않고, 작가가 "공유 링크 만들어줘", "폰에서 보고 싶어" 같은 말을 할 때만 만든다. 올리기 전에 원고 인용이 외부 계정 공간에 올라간다는 점을 알리고 동의를 받는다. 독자용 범위 자르기(§4)를 먼저 적용하는 것을 기본으로 한다. Codex CLI와 Claude Code에서도 이 경로를 쓸 수 있는지는 미검증이다.
 
 스킬은 실행 환경을 확인한 뒤 위 표대로 출력한다. 렌더링 지원 여부를 단정하지 않으며, 미지원이어도 결론과 근거는 그림 밖 텍스트로 읽을 수 있게 한다.
 
@@ -232,6 +250,7 @@ Store : writeProposal(delta, evidence, base) · snapshot(paths, expected) → op
 | `novel-confirm` | 이 설정 확정해줘 | 차이와 영향 확인 → 검증 → 스냅샷/커밋 → 확정 | "1건 확정, 원고는 그대로" |
 | `novel-history` | 되돌려줘 / 어제 뭐 바꿨지 | 이력 조회, 복원 미리보기 → 복원 | 변경 목록 |
 | `novel-gdocs` | (Docs 링크와 함께) 이 문서로 작업해줘 | Drive 플러그인으로 읽고 core 검사 | 위와 동일 |
+| `novel-questions` | 남은 질문 보여줘 / 답할게 / 1번 예, 2번은 9화에 회수 | 질문함 조회, 답을 해석해 되묻기, 문서 반영 미리보기 → 반영 | "이렇게 기록할게요: … 맞나요?" + 반영될 문장 |
 
 ### 8.2 첫 대화
 
@@ -263,9 +282,12 @@ Store : writeProposal(delta, evidence, base) · snapshot(paths, expected) → op
 novel-harness/
 ├── .codex-plugin/plugin.json   # {"name","version","description","skills":"./skills/","mcpServers":"./.mcp.json"}
 ├── .claude-plugin/plugin.json  # 생성물
-├── .mcp.json                   # {"mcpServers":{"novel-harness":{"command":"<번들 nh 경로>","args":["mcp"]}}}
+├── .mcp.json                   # {"mcpServers":{"novel-harness":{"command":"./bin/nh","args":["mcp"],"cwd":"."}}}
+├── bin/nh, bin/nh.cmd          # 런처: 호스트 Node 탐색 후 dist/nh.js 실행(M1부터 nh.exe)
+├── dist/nh.js                  # core JS 번들
 ├── skills/novel-*/SKILL.md     # 한국어 트리거 예시를 description에 포함
-├── hooks/hooks.json            # 선택 설치(호스트의 신뢰 승인 필요)
+├── hooks/codex.json            # Codex용. 모든 훅은 `nh hook <event>`, Windows는 commandWindows + %PLUGIN_ROOT%
+├── hooks/hooks.json            # Claude Code용. 둘 다 선택 설치(호스트의 신뢰 승인 필요)
 └── templates/AGENTS.md         # 훅이 없는 호스트용 최소 규칙
 ```
 
@@ -273,15 +295,17 @@ novel-harness/
 
 | 단계 | 산출물 | 완료 기준 |
 |---|---|---|
-| M0 얇은 종단 간 검수 | Codex 앱 한 곳에서, 실제 3~5화 로컬 원고에 "검수해줘" 한 번. 추출과 인용 대조, 미확정 관찰 기반 1차 검수, 공통 표, 오프라인 HTML 하나(설정 연결 그래프, 타임라인, 아크 요약과 화 카드, 리포트) | 비개발자가 근거 두 곳이 붙은 문제를 최소 하나 본다. 원고 해시가 변하지 않는다. 근거가 없는 항목은 미판정으로 표시된다 |
+| M0 얇은 종단 간 검수 | Codex 앱 한 곳에서, 실제 3~5화 로컬 원고에 "검수해줘" 한 번. 추출과 인용 대조, 미확정 관찰 기반 1차 검수, 공통 표, 오프라인 HTML 하나(설정 연결 그래프, 타임라인, 아크 요약과 화 카드, 리포트) | **Windows와 macOS 둘 다에서**: 비개발자가 근거 두 곳이 붙은 문제를 최소 하나 본다. 원고 해시가 변하지 않는다. 근거가 없는 항목은 미판정으로 표시된다. 커버리지 표에 빈 칸이 없다. 한글 파일명, CRLF, BOM, OneDrive 폴더 픽스처가 CI(windows-latest, macos-latest, ubuntu-latest)를 통과한다 |
 | M1 확정과 보존 | `decisions.jsonl`, 승인 결합, 외부 변경 감지, 편집 충돌 처리, local-git/local-plain 자동 보존, 증분 재추출, Codex CLI와 Claude Code 기본 경로 | 훅을 끈 채 외부 편집, 작업 중단, 커밋 실패를 재현해도 기록이 유지된다. 회귀 세트(같은 화 안의 지식 역전, 회상, 짝사랑, 부분 회수, 인용 삭제)를 통과한다 |
 | M2 검사 확장과 플러그인 | 전체 검수 카탈로그, MCP 서버, 스킬 전체, 훅, `$visualize` 연동, Mermaid, 독자용 내보내기 | 3화 독자용 HTML의 내장 JSON까지 검사해 이후 화 정보가 없다. 설정집 직접 패치를 거부한다 |
 | M3 Google Docs 모드 | `novel-gdocs`, 캐시 키, 댓글 기반 지적, 승인된 쓰기 절차 | §6 실환경 검증 목록을 통과한다 |
-| M4 뒤로 미룬 것 | 6탭 전체 대시보드, PNG와 폰트 동봉, GitHub 재시도 큐, Sheets 보기, 재배치 시뮬레이션, 전 플랫폼 SEA | 실제 사용에서 필요가 확인된 것부터 |
+| M4 뒤로 미룬 것 | 6탭 전체 대시보드, PNG와 폰트 동봉, GitHub 재시도 큐, Sheets 보기, 재배치 시뮬레이션, Codex 앱 Page 저장 | 실제 사용에서 필요가 확인된 것부터 |
 
 출시 기준은 호스트(Codex 앱 / Codex CLI / Claude Code)와 모드(local-git / local-plain / gdocs)를 교차한 표로 구분해서 관리한다.
 
 ### 10.1 먼저 실측할 것(스파이크)
+
+Windows 전용 스파이크 S1~S10은 `platform-windows.md` §7에 있다. Windows 앱에 Node가 들어 있는지, 훅이 cmd.exe에서 어떻게 실행되는지, OneDrive 충돌 사본 패턴 등이다. 아래 1번과 함께 M0 전에 확인한다.
 
 1. **호스트**: Codex 앱, Codex CLI, Claude Code의 새 세션에서 같은 자연어로 스킬 → MCP → 표/HTML 열기까지 되는지 확인한다. 작가 승인 증거(MCP elicitation 등)가 전달되는지도 본다. 훅과 인라인 렌더링이 없어도 읽기 경로는 동작해야 한다.
 2. **Docs**: 공식 Drive 플러그인과 우리 MCP를 함께 호출해 동명 문서, 다중 탭, 권한 없는 문서를 읽어 본다. 누락이 미판정으로 표시되는지 확인한다. 승인 뒤 협업자가 편집하면 기존 `requiredRevisionId`로 한 수정이 거절되는지도 본다.
@@ -291,8 +315,13 @@ novel-harness/
 
 ## 11. 열린 결정
 
-1. 복선 `dueBy`를 필수로 할지, 기본 방치 간격(목업은 5화)을 둘지.
-2. 작중 시간: 작품별 달력(연·월·일, 가상 달력)을 1급으로 지원할지, 상대 순서만 지원할지.
-3. 후보를 묶는 기준(같은 근거인지, 같은 엔티티인지). 현재 기본값은 한 번에 최대 3묶음이며, 스파이크 3 결과를 보고 조정한다.
-4. Codex 앱 Page 저장(공유 링크)을 기본 제안에 넣을지.
-5. 단일 실행 파일 배포 대상 플랫폼(macOS arm64 우선, Windows 포함 시점).
+결정됨(2026-12-17):
+- 복선 회수 기한은 필수가 아니다. 모호하면 질문하고, 답을 문서에 반영한다(`question-loop.md`).
+- 가상 달력은 다루지 않는다. 상대 순서만 다루고, 설정 정합 게이트를 둔다(`relative-order-gate.md`).
+- Codex 앱 Page 저장은 공유, 다른 기기, 지속 보드가 필요할 때만 요청을 받아 만든다(§7.3).
+- Windows는 M0부터 런처 방식으로, M1부터 서명된 `nh.exe`로 지원한다(`platform-windows.md`).
+
+남은 결정:
+1. 후보를 묶는 기준(같은 근거인지, 같은 엔티티인지). 현재 기본값은 한 번에 최대 3묶음이며, 스파이크 3 결과를 보고 조정한다.
+2. 방치 기본값(5화), 질문 보류 후 다시 띄우는 간격(3화), 보류 3회 뒤 재부상 중단 같은 숫자는 임시값이다. 실제 연재 주기로 검증해야 한다.
+3. Windows Git 모드를 Git 설치 없이 isomorphic-git으로 제공할지(`platform-windows.md` 스파이크 S9).
