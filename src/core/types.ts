@@ -616,6 +616,8 @@ export const QuestionSchema = z.object({
     insertText: z.string(),
     requiredRevisionId: z.string().optional(),
     namedRange: z.string().optional(),
+    /** 계획을 만든 판본 본문의 normSha(반영 뒤 nh가 넣은 줄만 늘었는지 확인할 때 쓴다). */
+    baseNormSha: z.string().optional(),
   }).optional(),
 });
 export type Question = z.infer<typeof QuestionSchema>;

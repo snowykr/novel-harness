@@ -543,6 +543,42 @@ describe('한 문서에 모은 설정집에 반영할 자리', () => {
     expect(plan!.section).toBe('강도윤');
     expect(plan!.gdocs!.anchorText).toBe('도윤. 별칭: 단장(은월기사단 단장).');
   });
+
+  it.each([
+    ['반영 줄만 늘었으면 다른 답은 그대로 반영할 수 있다', false, 'gdocs-plan'],
+    ['작가가 다른 곳도 고쳤으면 다른 답은 다시 묻는다', true, 'stale'],
+  ] as const)('같은 설정집에 답 하나를 반영한 뒤: %s', async (_label, authorEdit, expected) => {
+    const set = await gdocsSetup();
+    const ing = await ingestObservations(ws, [{ axis: 'entity', entityType: 'character', name: '강도윤', evidence: [{ doc: set, quote: '도윤. 별칭: 단장(은월기사단 단장).' }] }], 'test');
+    const at = await loc(ws, 'gdocs:f-ch4', '다음 날 새벽, 서리 요새의 성벽 위에서 세아는 차가운 바람을 맞았다.');
+    const [qi, qg] = (await raiseQuestions(ws, [
+      { kind: 'intent', target: { entity: ing.accepted[0]!.id }, question: '호칭을 일부러 바꾼 건가요?', options: ['의도한 변화예요', '실수예요'], reason: '', raisedBy: 'character.address-change', evidence: [await loc(ws, set, '| 강도윤 | 이세아 | 아가씨 | 1화 |')] },
+      { kind: 'gap', target: { locator: at }, question: '간격이 빠듯해요', options: ['표현 그대로예요', '대략이라 더 길 수 있어요', '설정 쪽이 틀렸어요'], reason: '', raisedBy: 'timeline.approx-tension', evidence: [await loc(ws, set, '| 리안 | 하준 | 스승님 | 2화 |'), at] },
+    ])).raised;
+    await answerQuestions(ws, { userQuote: '의도한 변화예요, 설정 쪽이 틀렸어요', confirmText: CONFIRM, entries: [
+      { questionId: qi!.id, interpretation: { action: 'answer', text: '5화부터 세아야라고 불러요.', choice: 1 } },
+      { questionId: qg!.id, interpretation: { action: 'answer', text: '이동 시간 설정에 오류가 있어요.', choice: 3 } },
+    ] });
+    const [pi] = await previewReflections(ws, { questionIds: [qi!.id] });
+    await applyReflections(ws, [{ questionId: qi!.id, previewHash: pi!.previewHash! }]);
+    let next = SETTINGS.replace(`${pi!.gdocs!.anchorText}\n`, `${pi!.gdocs!.anchorText}\n${pi!.gdocs!.insertText}`);
+    expect(next).not.toBe(SETTINGS);
+    if (authorEdit) next = next.replace('지름길은 없다.', '지름길이 하나 있다.');
+    await putGdocsDoc(ws, { fileId: 'f-set', revisionId: 'r2', title: '설정집', kind: '설정집', text: next });
+    expect((await ackReflection(ws, { questionId: qi!.id, revisionId: 'r2' })).verified).toBe(true);
+    const [pg] = await previewReflections(ws, { questionIds: [qg!.id] });
+    expect(pg!.state).toBe(expected);
+    if (expected === 'gdocs-plan') {
+      expect(pg!.gdocs!.requiredRevisionId).toBe('r2');
+      return;
+    }
+    // 작가가 고친 경우: 질문함을 다시 읽으면(근거 위치가 지금 판본으로 맞춰짐) 다시 물어 기록하고 반영할 수 있다
+    await expireQuestions(ws);
+    const again = await answerQuestions(ws, { userQuote: '여전히 설정 쪽이 틀렸어요', confirmText: CONFIRM, entries: [{ questionId: qg!.id, interpretation: { action: 'answer', text: '이동 시간 설정에 오류가 있어요.', choice: 3 } }] });
+    expect(again.map((o) => o.status)).toEqual(['recorded']);
+    const [re] = await previewReflections(ws, { questionIds: [qg!.id] });
+    expect(re!.state).toBe('gdocs-plan');
+  });
 });
 
 describe('시점 추천과 작품 기준값', () => {

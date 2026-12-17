@@ -14,7 +14,7 @@ import { appendReflectDecisionUnlocked, harnessVersionChain, readDecisions, tool
 import { turnEvidence } from '../hooks/turns.js';
 import { fromPosixRel } from '../core/paths.js';
 import { loadQuestions, saveQuestions } from '../core/questions-file.js';
-import { currentVersion, loadRegistry, readSource } from '../core/sources.js';
+import { currentVersion, loadRegistry, readGdocsCache, readSource } from '../core/sources.js';
 import {
   WORK_SETTING_UNITS,
   type Decision,
@@ -948,6 +948,7 @@ export async function applyReflections(ws: Workspace, items: ReflectItem[], opts
           outcomes.push({ questionId: q.id, status: 'error', message: '미리보기 뒤에 문서나 답이 바뀌었어요. 미리보기를 다시 보여 드릴게요.' });
           continue;
         }
+        const baseMeta = ctx.catalog.find((d) => d.id === plan.doc)?.meta;
         q.reflection = 'Docs에 반영 대기';
         q.reflectionPending = {
           doc: plan.doc!,
@@ -955,6 +956,7 @@ export async function applyReflections(ws: Workspace, items: ReflectItem[], opts
           requiredRevisionId: plan.gdocs!.requiredRevisionId,
           namedRange: plan.gdocs!.namedRange,
           ...(plan.gdocs!.anchorText !== undefined ? { anchorText: plan.gdocs!.anchorText } : {}),
+          ...(baseMeta?.gdocs?.revisionId === plan.gdocs!.requiredRevisionId ? { baseNormSha: baseMeta.normSha } : {}),
         };
         q.reflectedTo = [{ doc: plan.doc!, quote: plan.line!, anchor: plan.gdocs!.namedRange }];
         dirty = true;
@@ -1126,11 +1128,39 @@ export async function ackReflection(
         },
       };
     }
+    // 새 판본이 nh가 넣은 줄만 늘어난 것이면 판본 이동을 원장에 남긴다(같은 문서를 근거로 한 다른 답이 '근거가 바뀜'이 되지 않게).
+    const base = pending.requiredRevisionId;
+    if (base && base !== input.revisionId && pending.baseNormSha) {
+      const old = await readGdocsCache(ws, pending.baseNormSha);
+      const ours = new Set(
+        file.questions
+          .filter((x) => x.reflectionPending?.doc === pending.doc && x.reflectionPending.requiredRevisionId === base)
+          .map((x) => x.reflectedTo[0]?.quote ?? '')
+          .filter((x) => x !== ''),
+      );
+      if (old !== null && onlyLinesAdded(old, text, ours)) {
+        await appendReflectDecisionUnlocked(ws, {
+          targets: [q.id],
+          previousVersions: { [pending.doc]: base },
+          docVersions: { [pending.doc]: input.revisionId },
+          approval: toolApproval('nh_reflect_ack', [], { revisionId: input.revisionId }),
+        });
+      }
+    }
     q.reflection = '반영됨';
     q.reflectedTo = [{ doc: pending.doc, quote: line, ...(pending.namedRange ? { anchor: pending.namedRange } : {}) }];
     delete q.reflectionPending;
     return { save: true, result: { question: q, verified: true, result: 'verified', message: 'Google 문서에 반영된 것을 확인했어요.' } };
   });
+}
+
+/** after가 before에 added 줄(과 빈 줄)만 더한 것인가. */
+function onlyLinesAdded(before: string, after: string, added: Set<string>): boolean {
+  const norm = (t: string, drop: boolean) =>
+    t.split('\n').map((l) => stripAnchor(l).trimEnd()).filter((l) => l.trim() !== '' && !(drop && added.has(l.trim())));
+  const a = norm(before, false);
+  const b = norm(after, true);
+  return a.length === b.length && a.every((l, i) => l === b[i]);
 }
 
 async function unreflectIn(ws: Workspace, file: { questions: Question[] }, docs: string[]): Promise<string[]> {

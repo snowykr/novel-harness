@@ -204,6 +204,15 @@ function gdocsCachePath(ws: Workspace, normSha: string): string {
   return ws.abs(`${NH_PATHS.cache}/gdocs/${normSha}.txt`);
 }
 
+/** 예전 판본의 Google 문서 본문(캐시에 남아 있으면). */
+export async function readGdocsCache(ws: Workspace, normSha: string): Promise<string | null> {
+  try {
+    return await fs.readFile(gdocsCachePath(ws, normSha), 'utf8');
+  } catch {
+    return null;
+  }
+}
+
 /** 에이전트가 Drive 플러그인으로 읽은 Google 문서 본문을 등록한다(원격 I/O는 core가 하지 않는다). 작품 락을 직접 잡으니 락 안에서 부르지 않는다. */
 export async function putGdocsDoc(ws: Workspace, input: GdocsPutInput): Promise<{ meta: SourceDocMeta; status: 'added' | 'changed' | 'unchanged' }> {
   const id = gdocsDocId(input.fileId, input.tabId);
