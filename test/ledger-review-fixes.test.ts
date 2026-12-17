@@ -1,5 +1,6 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { initWorkspace, NH_PATHS, type Workspace } from '../src/core/workspace.js';
 import { scanSources } from '../src/core/sources.js';
@@ -141,7 +142,7 @@ describe('부분 실행은 지금 입력과 같은 칸만 이어 쓴다', () => 
   });
 
   it('범위 밖 화가 바뀐 뒤 다른 화만 검수하면 옛 결과를 지금 것으로 남기지 않고 미완으로 쓴다', async () => {
-    const raw = JSON.parse(await fs.readFile(path.join(path.dirname(new URL(import.meta.url).pathname), 'fixtures', 'dalui-seong.observations.json'), 'utf8')) as { observations: unknown[] };
+    const raw = JSON.parse(await fs.readFile(path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'dalui-seong.observations.json'), 'utf8')) as { observations: unknown[] };
     const res = await ingestObservations(ws, raw.observations, 'test');
     await confirmObservations(ws, { ids: res.accepted.map((a) => a.id), op: 'confirm', approval: cli });
     await runChecks(ws, { scope: { mode: 'whole' } });

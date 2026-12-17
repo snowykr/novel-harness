@@ -1,5 +1,6 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { DURABLE_STATE_PATHS, initWorkspace, type Workspace } from '../src/core/workspace.js';
 import { scanSources } from '../src/core/sources.js';
@@ -19,7 +20,7 @@ import { register as registerObservations } from '../src/mcp/tools/observations.
 import { buildViewModel, relativeTimeline, renderDashboard, renderVisualizeFragment, timelineMermaid } from '../src/render/index.js';
 import { copyFixture, rmTmp } from './helpers.js';
 
-const OBS_FILE = path.join(path.dirname(new URL(import.meta.url).pathname), 'fixtures', 'dalui-seong.observations.json');
+const OBS_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'dalui-seong.observations.json');
 
 let dir: string | undefined;
 

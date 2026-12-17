@@ -1,5 +1,6 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { initWorkspace, NH_PATHS, type Workspace } from '../src/core/workspace.js';
 import { scanSources } from '../src/core/sources.js';
@@ -28,7 +29,7 @@ interface Expected {
   issues: { id: string; checkId: string; chapter: number; outcome: 'finding' | 'question'; severity?: string; questionKind?: string; evidence: { doc: string; quote: string }[] }[];
 }
 
-const OBS_FILE = path.join(path.dirname(new URL(import.meta.url).pathname), 'fixtures', 'dalui-seong.observations.json');
+const OBS_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'dalui-seong.observations.json');
 
 let dir: string;
 let ws: Workspace;

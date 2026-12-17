@@ -1,5 +1,6 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
@@ -10,7 +11,7 @@ import { confirmObservations } from '../src/core/ledger.js';
 import { copyFixture, DIST, REPO_ROOT, rmTmp } from './helpers.js';
 
 const CHECK_TOOLS = ['nh_check', 'nh_findings', 'nh_coverage', 'nh_judgment_tasks', 'nh_judgment_submit'];
-const OBS_FILE = path.join(path.dirname(new URL(import.meta.url).pathname), 'fixtures', 'dalui-seong.observations.json');
+const OBS_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'dalui-seong.observations.json');
 
 type ToolText = { content: { type: string; text: string }[]; isError?: boolean };
 
