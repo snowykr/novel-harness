@@ -1,0 +1,1943 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>novel-harness · 작품 대시보드 (디자인 목업)</title>
+<style>
+:root{
+  --bg:#f6f5f2; --card:#fff; --ink:#22252b; --ink2:#5b616b; --ink3:#8a909a; --line:#e4e2dc; --soft:#f0eee9;
+  --accent:#3b5bdb; --err:#d63c3c; --err-bg:#fdecec; --warn:#c77700; --warn-bg:#fff4e0; --info:#2f7dbd; --info-bg:#e8f2fb;
+  --ok:#2f9e5b; --ok-bg:#e6f6ec; --radius:12px; --shadow:0 1px 2px rgba(0,0,0,.04),0 2px 8px rgba(0,0,0,.04);
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.6 -apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo','Malgun Gothic','Noto Sans KR','Segoe UI',Roboto,sans-serif;word-break:keep-all}
+button{font:inherit;color:inherit;cursor:pointer}
+h1,h2,h3,h4{margin:0;line-height:1.35}
+.top{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;padding:22px 28px 14px;background:var(--card);border-bottom:1px solid var(--line)}
+.eyebrow{font-size:12px;color:var(--ink3);letter-spacing:.02em}
+.top h1{font-size:24px;margin-top:2px}
+.sub{font-size:13px;color:var(--ink2)}
+.badges{display:flex;gap:8px;flex-wrap:wrap}
+.badge{border:0;border-radius:999px;padding:6px 14px;font-weight:600;font-size:14px}
+.badge.err{background:var(--err-bg);color:var(--err)} .badge.warn{background:var(--warn-bg);color:var(--warn)} .badge.info{background:var(--info-bg);color:var(--info)}
+.badge b{font-size:16px;margin-left:4px}
+.tabs{display:flex;gap:2px;padding:0 20px;background:var(--card);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5;overflow-x:auto}
+.tabs button{border:0;background:none;padding:12px 16px;font-size:15px;color:var(--ink2);border-bottom:3px solid transparent;white-space:nowrap}
+.tabs button:hover{color:var(--ink)}
+.tabs button.on{color:var(--accent);border-bottom-color:var(--accent);font-weight:700}
+main{max-width:1320px;margin:0 auto;padding:22px 24px 60px}
+.tab{display:none}.tab.on{display:block}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:18px}
+.sec-title{font-size:17px;margin:26px 0 10px;display:flex;align-items:center;gap:8px}
+.sec-title:first-child{margin-top:0}
+.hint{font-size:13px;color:var(--ink3)}
+.muted{color:var(--ink3)}
+.grid{display:grid;gap:14px}
+.stats{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+.stat .k{font-size:13px;color:var(--ink2)} .stat .v{font-size:22px;font-weight:700;margin-top:2px}
+.two{grid-template-columns:1.2fr 1fr}
+.sev{display:inline-block;font-size:12px;font-weight:700;border-radius:6px;padding:1px 7px;white-space:nowrap}
+.sev.err{background:var(--err-bg);color:var(--err)} .sev.warn{background:var(--warn-bg);color:var(--warn)} .sev.info{background:var(--info-bg);color:var(--info)}
+.chip{display:inline-block;font-size:12px;border-radius:6px;padding:1px 7px;background:var(--soft);color:var(--ink2);white-space:nowrap}
+.chip.ok{background:var(--ok-bg);color:var(--ok)} .chip.warn{background:var(--warn-bg);color:var(--warn)} .chip.err{background:var(--err-bg);color:var(--err)} .chip.prop{background:#f1ecfb;color:#6b4bc9}
+.ref{border:1px solid var(--line);background:#fff;border-radius:999px;padding:1px 10px 1px 8px;font-size:13px;margin:2px 4px 2px 0;display:inline-flex;align-items:center;gap:5px}
+.ref::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--c,#999)}
+.ref:hover{border-color:var(--accent);color:var(--accent)}
+.list{list-style:none;margin:0;padding:0}
+.list li{display:flex;align-items:center;gap:8px;padding:9px 4px;border-bottom:1px solid var(--soft)}
+.list li:last-child{border-bottom:0}
+.rowbtn{border:0;background:none;text-align:left;padding:0;flex:1}
+.rowbtn:hover{color:var(--accent)}
+.arcrow{display:flex;gap:14px;align-items:center;padding:10px 0;border-bottom:1px solid var(--soft)}
+.arcrow:last-child{border-bottom:0}
+.arcrow .t{font-weight:700}
+.arcrow .g{font-size:13px;color:var(--ink2)}
+/* graph */
+.toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:14px 22px;margin-bottom:12px}
+.slider{display:flex;align-items:center;gap:10px;font-weight:600}
+.slider input{width:260px;accent-color:var(--accent)}
+.slider output{min-width:64px;background:var(--accent);color:#fff;border-radius:8px;padding:2px 10px;text-align:center}
+.changes{font-size:13px;color:var(--ink2)}
+.changes .plus{color:var(--ok);font-weight:600} .changes .minus{color:var(--err);font-weight:600}
+.graph-wrap{display:grid;grid-template-columns:1fr 340px;gap:14px;align-items:start}
+#graph{padding:0;overflow:hidden}
+#graph svg{display:block;width:100%;height:auto;touch-action:none;user-select:none}
+.edge{fill:none;stroke-width:2.2;opacity:.85}
+.edge.proposed{stroke-dasharray:7 5}
+.dim{opacity:.15}
+.elabel rect{fill:#fff;stroke:var(--line)}
+.elabel text{font-size:12px;fill:var(--ink2);text-anchor:middle;dominant-baseline:central}
+.node{cursor:grab}
+.node .shape{stroke:#fff;stroke-width:3}
+.node.sel .shape{stroke:var(--ink);stroke-width:3}
+.node .ini{fill:#fff;font-size:12px;font-weight:700;text-anchor:middle;dominant-baseline:central;pointer-events:none}
+.node .nlabel{font-size:13px;font-weight:600;fill:var(--ink);text-anchor:middle;paint-order:stroke;stroke:#fff;stroke-width:4px}
+.node .ring{fill:none;stroke:var(--err);stroke-width:3}
+.node .ib{fill:var(--err)} .node .ibt{fill:#fff;font-size:10px;font-weight:700;text-anchor:middle;dominant-baseline:central}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--ink2);margin-top:10px}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.dot{width:11px;height:11px;border-radius:50%;display:inline-block}
+.lline{width:22px;height:0;border-top:2.5px solid;display:inline-block}
+.side{position:sticky;top:64px;max-height:calc(100vh - 84px);overflow:auto}
+.side h3{font-size:19px}
+.side h4{font-size:14px;margin:16px 0 6px;color:var(--ink2)}
+.side .rel{padding:7px 0;border-bottom:1px solid var(--soft);font-size:14px}
+.side .rel .q{display:block;font-size:12px;color:var(--ink3);margin-top:2px}
+.side .empty{color:var(--ink3);font-size:14px}
+/* timeline */
+.scroll{overflow-x:auto}
+.tl svg, .fl svg, .pr svg{display:block;min-width:900px;width:100%;height:auto}
+.ev{cursor:pointer}
+.tip{position:fixed;z-index:20;pointer-events:none;max-width:300px;background:#22252b;color:#fff;font-size:13px;line-height:1.5;padding:9px 12px;border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.2);display:none}
+.tip b{font-size:14px} .tip .w{color:#ffb3b3;margin-top:4px}
+#tl-detail{margin-top:14px}
+/* flow */
+.arc{margin-top:22px}
+.arc-h{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.arc-h h3{font-size:17px}
+.cards{grid-template-columns:repeat(auto-fill,minmax(260px,1fr))}
+.chcard{position:relative;border-top:4px solid var(--accent)}
+.chcard.nohook{border-top-color:var(--warn)}
+.chcard .hd{display:flex;justify-content:space-between;gap:8px;align-items:flex-start}
+.chcard h4{font-size:16px}
+.chcard dl{margin:10px 0 6px;display:grid;grid-template-columns:42px 1fr;gap:4px 8px;font-size:14px}
+.chcard dt{color:var(--ink3);font-size:13px}
+.chcard dd{margin:0}
+.chcard .missing{color:var(--warn);font-weight:600}
+.chcard .meta{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13px;color:var(--ink2);margin-top:8px}
+.tdots{letter-spacing:1px;color:var(--accent)}
+.flash{animation:flash 1.6s ease}
+@keyframes flash{0%,40%{box-shadow:0 0 0 4px rgba(59,91,219,.45)}100%{box-shadow:var(--shadow)}}
+/* promises */
+.board{grid-template-columns:repeat(4,minmax(0,1fr))}
+.col h4{font-size:14px;margin-bottom:8px;display:flex;justify-content:space-between}
+.pcard{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:8px;font-size:14px}
+.pcard.over{border-color:var(--err);background:#fffafa}
+.pcard .t{font-weight:700}
+.pcard .s{font-size:13px;color:var(--ink2);margin-top:2px}
+/* report */
+.filters{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px}
+.filters button{border:1px solid var(--line);background:#fff;border-radius:999px;padding:4px 12px;font-size:13px}
+.filters button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.group-h{display:flex;align-items:center;gap:8px;margin:22px 0 10px;font-size:16px}
+.issue{border-left:5px solid var(--line);margin-bottom:12px}
+.issue.err{border-left-color:var(--err)} .issue.warn{border-left-color:var(--warn)} .issue.info{border-left-color:var(--info)}
+.issue header{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.issue h3{font-size:16px;flex:1;min-width:200px}
+.issue .id{font-size:12px;color:var(--ink3)}
+.issue dl{margin:12px 0 0;display:grid;grid-template-columns:120px 1fr;gap:10px 14px;font-size:14px}
+.issue dt{color:var(--ink2);font-weight:600;font-size:13px}
+.issue dd{margin:0}
+blockquote{margin:0 0 8px;padding:8px 12px;background:var(--soft);border-radius:8px;font-family:'Apple Myungjo','Batang',serif;font-size:14.5px}
+blockquote cite{display:block;font-family:inherit;font-style:normal;font-size:12px;color:var(--ink3);margin-top:4px;font-family:-apple-system,'Apple SD Gothic Neo','Malgun Gothic',sans-serif}
+.issue ol{margin:0;padding-left:20px}
+.cov{grid-template-columns:1fr 1fr}
+.cov li{font-size:14px}
+.ck{color:var(--ok);font-weight:700} .sk{color:var(--warn);font-weight:700}
+footer{max-width:1320px;margin:0 auto;padding:0 24px 30px;font-size:12px;color:var(--ink3)}
+@media (max-width:1100px){.graph-wrap{grid-template-columns:1fr}.side{position:static;max-height:none}.two{grid-template-columns:1fr}.board{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:700px){main{padding:14px}.issue dl{grid-template-columns:1fr}.cov{grid-template-columns:1fr}.board{grid-template-columns:1fr}.slider input{width:160px}}
+</style>
+</head>
+<body>
+<header class="top">
+  <div>
+    <div class="eyebrow">novel-harness 작품 대시보드 · 디자인 목업 (샘플 데이터)</div>
+    <h1 id="title"></h1>
+    <div class="sub" id="updated"></div>
+  </div>
+  <div class="badges" id="badges"></div>
+</header>
+<nav class="tabs" id="tabs" role="tablist">
+  <button role="tab" data-tab="overview" class="on">개요</button>
+  <button role="tab" data-tab="graph">관계도</button>
+  <button role="tab" data-tab="timeline">타임라인</button>
+  <button role="tab" data-tab="flow">스토리 흐름</button>
+  <button role="tab" data-tab="promises">복선</button>
+  <button role="tab" data-tab="report">검수 리포트</button>
+</nav>
+<main>
+  <section id="tab-overview" class="tab on"></section>
+
+  <section id="tab-graph" class="tab">
+    <div class="toolbar">
+      <label class="slider">몇 화 시점?
+        <input type="range" id="ch-slider" min="1" max="10" value="10">
+        <output id="ch-out"></output>
+      </label>
+      <label class="hint"><input type="checkbox" id="show-prop" checked> 미확정(제안) 관계도 보기</label>
+      <div class="changes" id="changes"></div>
+    </div>
+    <div class="graph-wrap">
+      <div id="graph" class="card"></div>
+      <aside id="side" class="card side"></aside>
+    </div>
+    <div class="legend" id="legend"></div>
+    <p class="hint">점을 끌어서 위치를 옮길 수 있어요. 빨간 테두리는 검수에서 문제가 발견된 인물·요소예요. 점선은 아직 원고에 확정되지 않은 관계예요.</p>
+  </section>
+
+  <section id="tab-timeline" class="tab">
+    <h2 class="sec-title">인물별 타임라인 <span class="hint">가로는 화, 위에는 작중 날짜. 점에 마우스를 올리면 사건 내용이 보여요.</span></h2>
+    <div class="card scroll tl" id="timeline"></div>
+    <div class="legend" id="tl-legend"></div>
+    <div id="tl-detail" class="card"></div>
+  </section>
+
+  <section id="tab-flow" class="tab">
+    <h2 class="sec-title">긴장도와 분량 <span class="hint">선은 화별 긴장도(1~5), 막대는 분량이에요.</span></h2>
+    <div class="card scroll fl" id="flow-chart"></div>
+    <div id="flow-cards"></div>
+  </section>
+
+  <section id="tab-promises" class="tab">
+    <h2 class="sec-title">복선 지도 <span class="hint">심은 화부터 회수한 화까지 막대로 표시해요.</span></h2>
+    <div class="card scroll pr" id="prm-chart"></div>
+    <h2 class="sec-title">상태별 보드</h2>
+    <div class="grid board" id="prm-board"></div>
+  </section>
+
+  <section id="tab-report" class="tab">
+    <div class="filters" id="filters"></div>
+    <div id="report"></div>
+    <h2 class="sec-title">이번 검수 범위</h2>
+    <div class="grid cov" id="coverage"></div>
+  </section>
+</main>
+<footer>오프라인 단일 파일 목업 · 데이터는 아래 &lt;script id="nh-data"&gt; 블록(sample-index.json 사본)에서 읽어요.</footer>
+<div class="tip" id="tip"></div>
+
+<script type="application/json" id="nh-data">{
+ "project": {
+  "title": "잿빛 왕관의 계승자",
+  "updatedAt": "2026-12-17T14:20:00+09:00"
+ },
+ "entities": [
+  {
+   "id": "CHAR-001",
+   "type": "character",
+   "name": "이서하",
+   "aliases": [
+    "서하",
+    "은빛 검"
+   ],
+   "summary": "은월기사단의 견습 기사. 3년 전 실종된 오빠 서준을 찾고 있으며, 4화에서 월광 각인을 각성한다.",
+   "status": "canon",
+   "faction": "FAC-01",
+   "firstChapter": 1
+  },
+  {
+   "id": "CHAR-002",
+   "type": "character",
+   "name": "강도윤",
+   "aliases": [
+    "단장",
+    "강 경"
+   ],
+   "summary": "은월기사단장이자 서하의 스승. 상단과 비밀 거래를 해 왔고 7화에서 교단 편으로 돌아선다.",
+   "status": "canon",
+   "faction": "FAC-01",
+   "firstChapter": 1
+  },
+  {
+   "id": "CHAR-003",
+   "type": "character",
+   "name": "유하람",
+   "aliases": [
+    "하람",
+    "상단 아가씨"
+   ],
+   "summary": "하란 상단의 후계자. 아버지 몰래 서하를 돕고 서하에게 마음을 품는다.",
+   "status": "canon",
+   "faction": "FAC-03",
+   "firstChapter": 3
+  },
+  {
+   "id": "CHAR-004",
+   "type": "character",
+   "name": "백무진",
+   "aliases": [
+    "대사제",
+    "흑염의 목소리"
+   ],
+   "summary": "흑염교단의 대사제. 잿빛 왕관을 되찾아 옛 왕조를 부활시키려 한다.",
+   "status": "canon",
+   "faction": "FAC-02",
+   "firstChapter": 2
+  },
+  {
+   "id": "CHAR-005",
+   "type": "character",
+   "name": "이서준",
+   "aliases": [
+    "서준",
+    "오라버니"
+   ],
+   "summary": "서하의 오빠. 실종된 뒤 교단 간부가 되었으나 속내는 알 수 없다. 8화에서 왕관을 서하에게 넘긴다.",
+   "status": "canon",
+   "faction": "FAC-02",
+   "firstChapter": 8
+  },
+  {
+   "id": "CHAR-006",
+   "type": "character",
+   "name": "한소율",
+   "aliases": [
+    "소율"
+   ],
+   "summary": "서하의 기사단 동기이자 단짝. 6화 벨카르 공방전에서 서하를 감싸고 전사한다.",
+   "status": "canon",
+   "faction": "FAC-01",
+   "firstChapter": 1
+  },
+  {
+   "id": "CHAR-007",
+   "type": "character",
+   "name": "유마르덴",
+   "aliases": [
+    "마르덴",
+    "상단주"
+   ],
+   "summary": "하란 상단주이자 하람의 아버지. 이익을 위해 기사단장과도, 교단과도 거래한다.",
+   "status": "canon",
+   "faction": "FAC-03",
+   "firstChapter": 3
+  },
+  {
+   "id": "CHAR-008",
+   "type": "character",
+   "name": "연화",
+   "aliases": [
+    "안개숲의 마녀"
+   ],
+   "summary": "안개숲에 사는 마녀. 서하와 '대가는 나중에'라는 계약을 맺는다.",
+   "status": "canon",
+   "firstChapter": 4
+  },
+  {
+   "id": "CHAR-009",
+   "type": "character",
+   "name": "카엘",
+   "aliases": [
+    "그림자"
+   ],
+   "summary": "교단의 암살자. 무진의 명으로 서하를 추적한다. 뺨에 오래된 흉터가 있다.",
+   "status": "canon",
+   "faction": "FAC-02",
+   "firstChapter": 2
+  },
+  {
+   "id": "FAC-01",
+   "type": "faction",
+   "name": "은월기사단",
+   "aliases": [
+    "기사단"
+   ],
+   "summary": "회색성을 지키는 왕국 기사단.",
+   "status": "canon",
+   "firstChapter": 1
+  },
+  {
+   "id": "FAC-02",
+   "type": "faction",
+   "name": "흑염교단",
+   "aliases": [
+    "교단"
+   ],
+   "summary": "옛 왕조의 부활을 꿈꾸는 비밀 교단.",
+   "status": "canon",
+   "firstChapter": 1
+  },
+  {
+   "id": "FAC-03",
+   "type": "faction",
+   "name": "하란 상단",
+   "aliases": [
+    "상단"
+   ],
+   "summary": "남부 항구를 장악한 거대 상단.",
+   "status": "canon",
+   "firstChapter": 3
+  },
+  {
+   "id": "LOC-001",
+   "type": "location",
+   "name": "회색성",
+   "aliases": [
+    "왕도"
+   ],
+   "summary": "왕국의 수도. 은월기사단 본부가 있다.",
+   "status": "canon",
+   "firstChapter": 1
+  },
+  {
+   "id": "LOC-002",
+   "type": "location",
+   "name": "안개숲",
+   "aliases": [],
+   "summary": "회색성 서쪽의 마법 숲. 연화가 산다.",
+   "status": "canon",
+   "firstChapter": 4
+  },
+  {
+   "id": "LOC-003",
+   "type": "location",
+   "name": "하란 항구",
+   "aliases": [
+    "항구"
+   ],
+   "summary": "남부 최대의 무역항. 벨카르 요새까지 말로 닷새 거리.",
+   "status": "canon",
+   "firstChapter": 3
+  },
+  {
+   "id": "LOC-004",
+   "type": "location",
+   "name": "벨카르 요새",
+   "aliases": [
+    "북부 요새"
+   ],
+   "summary": "북쪽 국경의 요새. 교단과의 최전선.",
+   "status": "canon",
+   "firstChapter": 6
+  },
+  {
+   "id": "ITEM-001",
+   "type": "item",
+   "name": "잿빛 왕관",
+   "aliases": [
+    "왕관"
+   ],
+   "summary": "옛 왕조의 상징. 진짜 주인의 피에만 반응한다고 전해진다.",
+   "status": "canon",
+   "firstChapter": 2
+  },
+  {
+   "id": "RULE-001",
+   "type": "rule",
+   "name": "월광 각인",
+   "aliases": [
+    "각인"
+   ],
+   "summary": "달빛 아래에서만 발동하는 고대 문장의 힘.",
+   "status": "canon",
+   "firstChapter": 4
+  }
+ ],
+ "relations": [
+  {
+   "id": "REL-001",
+   "from": "CHAR-001",
+   "to": "CHAR-005",
+   "label": "남매",
+   "kind": "family",
+   "validFrom": 1,
+   "validTo": null,
+   "directed": false,
+   "status": "canon",
+   "evidence": {
+    "doc": "manuscript/CH-001.md",
+    "chapter": 1,
+    "quote": "오빠가 사라진 지 꼭 3년째 되는 밤이었다."
+   }
+  },
+  {
+   "id": "REL-002",
+   "from": "CHAR-002",
+   "to": "CHAR-001",
+   "label": "스승과 제자",
+   "kind": "ally",
+   "validFrom": 1,
+   "validTo": 6,
+   "directed": true,
+   "status": "canon",
+   "evidence": {
+    "doc": "manuscript/CH-001.md",
+    "chapter": 1,
+    "quote": "\"검을 낮춰라, 서하. 내가 가르친 대로.\""
+   }
+  },
+  {
+   "id": "REL-003",
+   "from": "CHAR-002",
+   "to": "CHAR-001",
+   "label": "배신",
+   "kind": "enemy",
+   "validFrom": 7,
+   "validTo": null,
+   "directed": true,
+   "status": "canon",
+   "evidence": {
+    "doc": "manuscript/CH-007.md",
+    "chapter": 7,
+    "quote": "도윤의 검끝이 처음으로 서하를 향했다."
+   }
+  },
+  {
+   "id": "REL-004",
+   "from": "CHAR-001",
+   "to": "CHAR-006",
+   "label": "단짝 동기",
+   "kind": "ally",
+   "validFrom": 1,
+   "validTo": 6,
+   "directed": false,
+   "status": "canon",
+   "evidence": {
+    "doc": "manuscript/CH-001.md",
+    "chapter": 1,
+    "quote": "소율은 언제나처럼 서하의 등 뒤를 지켰다."
+   }
+  },
+  {
+   "id": "REL-005",
+   "from": "CHAR-003",
+   "to": "CHAR-001",
+   "label": "연심",
+   "kind": "romance",
+   "validFrom": 5,
+   "validTo": null,
+   "directed": true,
+   "status": "proposed",
+   "evidence": {
+    "doc": "plot/arcs/ARC-02.yaml",
+    "chapter": 5,
+    "quote": "하람의 감정선은 5화 축제에서 시작 (작가 메모, 원고 미확정)"
+   }
+  },
+  {
+   "id": "REL-006",
+   "from": "CHAR-007",
+   "to": "CHAR-003",
+   "label": "부녀",
+   "kind": "family",
+   "validFrom": 3,
+   "validTo": null,
+   "directed": false,
+   "status": "canon",
+   "evidence": {
+    "doc": "manuscript/CH-003.md",
+    "chapter": 3,
+    "quote": "\"아버지, 이 사람들은 손님이에요.\""
+   }
+  },
+  {
+   "id": "REL-007",
+   "from": "CHAR-009",
+   "to": "CHAR-004",
+   "label": "주종",
+   "kind": "member",
+   "validFrom": 2,
+   "validTo": null,
+   "directed": true,
+   "status": "canon",
+   "evidence": {
+    "doc": "manuscript/CH-002.md",
+    "chapter": 2,
+    "quote": "카엘은 대사제의 그림자 앞에 무릎을 꿇었다."
+   }
+  },
+  {
+   "id": "REL-008",
+   "from": "CHAR-002",
+   "to": "CHAR-004",
+   "label": "밀약",
+   "kind": "ally",
+   "validFrom": 7,
+   "validTo": null,
+   "directed": false,
+   "status": "canon",
+   "evidence": {
+    "doc": "manuscript/CH-007.md",
+    "chapter": 7,
+    "quote": "\"약속대로 요새는 열렸소, 대사제.\""
+   }
+  },
+  {
+   "id": "REL-009",
+   "from": "CHAR-005",
+   "to": "CHAR-004",
+   "label": "교단 간부",
+   "kind": "member",
+   "validFrom": 8,
+   "validTo": null,
+   "directed": true,
+   "status": "canon",
+   "evidence": {
+    "doc": "manuscript/CH-008.md",
+    "chapter": 8,
+    "quote": "서준의 가슴에 새겨진 흑염 문장이 번뜩였다."
+   }
+  },
+  {
+   "id": "REL-010",
+   "from": "CHAR-001",
+   "to": "CHAR-008",
+   "label": "계약",
+   "kind": "other",
+   "validFrom": 4,
+   "validTo": null,
+   "directed": false,
+   "status": "canon",
+   "evidence": {
+    "doc": "manuscript/CH-004.md",
+    "chapter": 4,
+    "quote": "\"대가는 나중에 받겠다. 잊지 마라, 아가씨.\""
+   }
+  },
+  {
+   "id": "REL-011",
+   "from": "CHAR-009",
+   "to": "CHAR-001",
+   "label": "추적",
+   "kind": "enemy",
+   "validFrom": 2,
+   "validTo": null,
+   "directed": true,
+   "status": "canon",
+   "evidence": {
+    "doc": "manuscript/CH-002.md",
+    "chapter": 2,
+    "quote": "그 얼굴이다. 카엘은 소리 없이 지붕 위를 따라 걸었다."
+   }
+  },
+  {
+   "id": "REL-012",
+   "from": "CHAR-007",
+   "to": "CHAR-002",
+   "label": "비밀 거래",
+   "kind": "other",
+   "validFrom": 3,
+   "validTo": 6,
+   "directed": false,
+   "status": "canon",
+   "evidence": {
+    "doc": "manuscript/CH-003.md",
+    "chapter": 3,
+    "quote": "장부 마지막 줄에 익숙한 서명이 있었다. 강도윤."
+   }
+  },
+  {
+   "id": "REL-013",
+   "from": "CHAR-001",
+   "to": "CHAR-003",
+   "label": "동행",
+   "kind": "ally",
+   "validFrom": 3,
+   "validTo": null,
+   "directed": false,
+   "status": "canon",
+   "evidence": {
+    "doc": "manuscript/CH-003.md",
+    "chapter": 3,
+    "quote": "\"저도 같이 가겠어요. 길은 제가 더 잘 알아요.\""
+   }
+  },
+  {
+   "id": "REL-014",
+   "from": "CHAR-008",
+   "to": "CHAR-005",
+   "label": "옛 스승",
+   "kind": "other",
+   "validFrom": 4,
+   "validTo": null,
+   "directed": true,
+   "status": "canon",
+   "evidence": {
+    "doc": "manuscript/CH-004.md",
+    "chapter": 4,
+    "quote": "\"네 오라비도 그 자리에 서 있었지.\""
+   }
+  },
+  {
+   "id": "REL-015",
+   "from": "CHAR-001",
+   "to": "ITEM-001",
+   "label": "소유",
+   "kind": "other",
+   "validFrom": 8,
+   "validTo": null,
+   "directed": true,
+   "status": "canon",
+   "evidence": {
+    "doc": "manuscript/CH-008.md",
+    "chapter": 8,
+    "quote": "서준은 왕관을 서하의 품에 밀어 넣었다."
+   }
+  }
+ ],
+ "events": [
+  {
+   "id": "EVT-001",
+   "title": "회색성 습격",
+   "storyTime": "1024-03-02",
+   "chapter": 1,
+   "participants": [
+    "CHAR-001",
+    "CHAR-002",
+    "CHAR-006"
+   ],
+   "location": "LOC-001",
+   "summary": "흑염 기사들이 회색성을 습격한다. 도윤이 서하를 구한다.",
+   "causes": []
+  },
+  {
+   "id": "EVT-002",
+   "title": "서준의 인장 발견",
+   "storyTime": "1024-03-03",
+   "chapter": 1,
+   "participants": [
+    "CHAR-001",
+    "CHAR-006"
+   ],
+   "location": "LOC-001",
+   "summary": "습격자의 시체에서 서준의 인장이 나온다.",
+   "causes": [
+    "EVT-001"
+   ]
+  },
+  {
+   "id": "EVT-003",
+   "title": "카엘의 첫 추적",
+   "storyTime": "1024-03-05",
+   "chapter": 2,
+   "participants": [
+    "CHAR-009",
+    "CHAR-001"
+   ],
+   "location": "LOC-001",
+   "summary": "무진의 명을 받은 카엘이 서하를 찾아낸다.",
+   "causes": [
+    "EVT-002"
+   ]
+  },
+  {
+   "id": "EVT-004",
+   "title": "하람과의 만남",
+   "storyTime": "1024-03-09",
+   "chapter": 3,
+   "participants": [
+    "CHAR-001",
+    "CHAR-003"
+   ],
+   "location": "LOC-003",
+   "summary": "서준의 흔적을 좇아 온 항구에서 하람을 만난다.",
+   "causes": [
+    "EVT-002"
+   ]
+  },
+  {
+   "id": "EVT-005",
+   "title": "비밀 장부 발견",
+   "storyTime": "1024-03-10",
+   "chapter": 3,
+   "participants": [
+    "CHAR-001",
+    "CHAR-003",
+    "CHAR-007"
+   ],
+   "location": "LOC-003",
+   "summary": "상단 장부에서 기사단장 도윤의 서명을 발견한다.",
+   "causes": [
+    "EVT-004"
+   ]
+  },
+  {
+   "id": "EVT-006",
+   "title": "연화와의 계약",
+   "storyTime": "1024-03-14",
+   "chapter": 4,
+   "participants": [
+    "CHAR-001",
+    "CHAR-008",
+    "CHAR-003"
+   ],
+   "location": "LOC-002",
+   "summary": "각인의 비밀을 얻는 대신 '대가는 나중에' 치르기로 한다.",
+   "causes": [
+    "EVT-005"
+   ]
+  },
+  {
+   "id": "EVT-007",
+   "title": "항구 축제의 밤",
+   "storyTime": "1024-03-28",
+   "chapter": 5,
+   "participants": [
+    "CHAR-003",
+    "CHAR-001",
+    "CHAR-009"
+   ],
+   "location": "LOC-003",
+   "summary": "하람이 마음을 전하려 하지만 카엘이 나타난다.",
+   "causes": [
+    "EVT-006"
+   ]
+  },
+  {
+   "id": "EVT-008",
+   "title": "벨카르 공방전 · 소율 전사",
+   "storyTime": "1024-03-28",
+   "chapter": 6,
+   "participants": [
+    "CHAR-001",
+    "CHAR-002",
+    "CHAR-006",
+    "CHAR-004"
+   ],
+   "location": "LOC-004",
+   "summary": "교단의 대공세. 소율이 서하를 감싸고 숨을 거둔다.",
+   "causes": [
+    "EVT-003"
+   ]
+  },
+  {
+   "id": "EVT-009",
+   "title": "도윤의 배신",
+   "storyTime": "1024-04-02",
+   "chapter": 7,
+   "participants": [
+    "CHAR-002",
+    "CHAR-001",
+    "CHAR-004"
+   ],
+   "location": "LOC-004",
+   "summary": "도윤이 요새 문을 열고 대사제 편에 선다.",
+   "causes": [
+    "EVT-005",
+    "EVT-008"
+   ]
+  },
+  {
+   "id": "EVT-010",
+   "title": "서준의 정체",
+   "storyTime": "1024-04-05",
+   "chapter": 8,
+   "participants": [
+    "CHAR-001",
+    "CHAR-005"
+   ],
+   "location": "LOC-004",
+   "summary": "서준이 교단 간부로 나타나고, 서하는 그제야 진실을 안다.",
+   "causes": [
+    "EVT-009"
+   ]
+  },
+  {
+   "id": "EVT-011",
+   "title": "잿빛 왕관 인계",
+   "storyTime": "1024-04-06",
+   "chapter": 8,
+   "participants": [
+    "CHAR-001",
+    "CHAR-005"
+   ],
+   "location": "LOC-004",
+   "summary": "서준이 왕관을 서하에게 넘기고 사라진다.",
+   "causes": [
+    "EVT-010"
+   ]
+  },
+  {
+   "id": "EVT-012",
+   "title": "한낮의 탈출",
+   "storyTime": "1024-04-11",
+   "chapter": 9,
+   "participants": [
+    "CHAR-001",
+    "CHAR-003",
+    "CHAR-009"
+   ],
+   "location": "LOC-003",
+   "summary": "카엘의 추격 속에 서하가 한낮에 각인을 쓰며 배로 탈출한다.",
+   "causes": [
+    "EVT-011"
+   ]
+  },
+  {
+   "id": "EVT-013",
+   "title": "회색성 귀환",
+   "storyTime": "1024-04-15",
+   "chapter": 10,
+   "participants": [
+    "CHAR-001",
+    "CHAR-003"
+   ],
+   "location": "LOC-001",
+   "summary": "왕관을 품고 폐허가 된 회색성으로 돌아온다.",
+   "causes": [
+    "EVT-012"
+   ]
+  },
+  {
+   "id": "EVT-014",
+   "title": "대사제와의 대면",
+   "storyTime": "1024-04-16",
+   "chapter": 10,
+   "participants": [
+    "CHAR-001",
+    "CHAR-004",
+    "CHAR-005"
+   ],
+   "location": "LOC-001",
+   "summary": "무진이 왕관의 진짜 주인을 주장하며 서하 앞에 선다.",
+   "causes": [
+    "EVT-013"
+   ]
+  }
+ ],
+ "arcs": [
+  {
+   "id": "ARC-01",
+   "title": "잿빛 서막",
+   "chapters": [
+    1,
+    2,
+    3
+   ],
+   "goal": "서준의 흔적을 찾아 회색성을 떠난다"
+  },
+  {
+   "id": "ARC-02",
+   "title": "안개와 각인",
+   "chapters": [
+    4,
+    5,
+    6
+   ],
+   "goal": "월광 각인을 얻고 첫 상실을 겪는다"
+  },
+  {
+   "id": "ARC-03",
+   "title": "배신의 계절",
+   "chapters": [
+    7,
+    8,
+    9,
+    10
+   ],
+   "goal": "배신과 진실 속에서 왕관을 지킨다"
+  }
+ ],
+ "chapters": [
+  {
+   "no": 1,
+   "title": "회색성의 밤",
+   "arc": "ARC-01",
+   "pov": "CHAR-001",
+   "goal": "습격에서 살아남기",
+   "conflict": "정체불명의 흑염 기사들이 성을 습격한다",
+   "turn": "도윤이 서하를 구하며 서준의 이름을 입에 올린다",
+   "hook": "습격자의 시체에서 서준의 인장이 발견된다",
+   "tension": 3,
+   "characters": [
+    "CHAR-001",
+    "CHAR-002",
+    "CHAR-006"
+   ],
+   "reveals": [
+    "서준이 3년 전 실종되었다"
+   ],
+   "wordCount": 6200
+  },
+  {
+   "no": 2,
+   "title": "그림자의 추적",
+   "arc": "ARC-01",
+   "pov": "CHAR-009",
+   "goal": "인장을 가진 견습 기사를 찾기",
+   "conflict": "기사단의 경계가 삼엄하다",
+   "turn": "카엘이 서하의 얼굴에서 서준을 본다",
+   "hook": "카엘이 '왕관의 피'라고 중얼거린다",
+   "tension": 2,
+   "characters": [
+    "CHAR-009",
+    "CHAR-004",
+    "CHAR-001"
+   ],
+   "reveals": [
+    "교단이 잿빛 왕관을 찾고 있다"
+   ],
+   "wordCount": 5400
+  },
+  {
+   "no": 3,
+   "title": "하란의 항구",
+   "arc": "ARC-01",
+   "pov": "CHAR-001",
+   "goal": "서준의 흔적을 좇아 항구로 가기",
+   "conflict": "상단이 정보를 대가로 위험한 의뢰를 요구한다",
+   "turn": "하람이 몰래 장부를 보여준다",
+   "hook": "장부에 단장 도윤의 서명이 있다",
+   "tension": 3,
+   "characters": [
+    "CHAR-001",
+    "CHAR-003",
+    "CHAR-007"
+   ],
+   "reveals": [
+    "상단과 기사단장의 비밀 거래"
+   ],
+   "wordCount": 9800
+  },
+  {
+   "no": 4,
+   "title": "안개숲의 마녀",
+   "arc": "ARC-02",
+   "pov": "CHAR-001",
+   "goal": "월광 각인의 비밀을 알아내기",
+   "conflict": "연화가 대가 없는 도움은 없다며 계약을 요구한다",
+   "turn": "서하가 '대가는 나중에'라는 조건으로 계약한다",
+   "hook": "각인이 깨어나며 서하의 눈이 은빛으로 빛난다",
+   "tension": 4,
+   "characters": [
+    "CHAR-001",
+    "CHAR-008",
+    "CHAR-003"
+   ],
+   "reveals": [
+    "월광 각인은 달빛 아래에서만 발동한다",
+    "연화는 서준을 알고 있다"
+   ],
+   "wordCount": 6800
+  },
+  {
+   "no": 5,
+   "title": "항구의 축제",
+   "arc": "ARC-02",
+   "pov": "CHAR-003",
+   "goal": "서하에게 마음을 전하기",
+   "conflict": "상단주가 하람의 혼처를 정해 버린다",
+   "turn": "서하가 '오빠는 교단에 있다'고 털어놓는다",
+   "hook": "축제 불꽃 사이로 카엘의 모습이 보인다",
+   "tension": 2,
+   "characters": [
+    "CHAR-003",
+    "CHAR-001",
+    "CHAR-007",
+    "CHAR-009"
+   ],
+   "reveals": [],
+   "wordCount": 5900
+  },
+  {
+   "no": 6,
+   "title": "벨카르 공방전",
+   "arc": "ARC-02",
+   "pov": "CHAR-001",
+   "goal": "북부 요새를 지키기",
+   "conflict": "교단의 대규모 공세",
+   "turn": "소율이 서하를 감싸고 전사한다",
+   "hook": "도윤이 홀로 교단 진영으로 걸어간다",
+   "tension": 5,
+   "characters": [
+    "CHAR-001",
+    "CHAR-002",
+    "CHAR-006",
+    "CHAR-004",
+    "CHAR-009"
+   ],
+   "reveals": [
+    "교단은 요새의 약점을 알고 있다"
+   ],
+   "wordCount": 7400
+  },
+  {
+   "no": 7,
+   "title": "배신의 계절",
+   "arc": "ARC-03",
+   "pov": "CHAR-002",
+   "goal": "교단과의 밀약을 이행하기",
+   "conflict": "서하가 도윤을 막아선다",
+   "turn": "도윤이 기사단을 배신하고 대사제 편에 선다",
+   "hook": "무진이 '네 오빠가 기다린다'고 말한다",
+   "tension": 5,
+   "characters": [
+    "CHAR-002",
+    "CHAR-001",
+    "CHAR-004"
+   ],
+   "reveals": [
+    "도윤은 오래전부터 교단과 내통했다"
+   ],
+   "wordCount": 6100
+  },
+  {
+   "no": 8,
+   "title": "잿빛 왕관",
+   "arc": "ARC-03",
+   "pov": "CHAR-001",
+   "goal": "서준을 만나기",
+   "conflict": "서준이 교단 간부로 나타난다",
+   "turn": "서준이 왕관을 서하에게 넘기고 사라진다",
+   "hook": "왕관이 서하의 각인에 반응한다",
+   "tension": 4,
+   "characters": [
+    "CHAR-001",
+    "CHAR-005",
+    "CHAR-006",
+    "CHAR-004"
+   ],
+   "reveals": [
+    "서준은 교단 간부다"
+   ],
+   "wordCount": 7000
+  },
+  {
+   "no": 9,
+   "title": "탈출",
+   "arc": "ARC-03",
+   "pov": "CHAR-003",
+   "goal": "왕관을 지키며 항구를 빠져나가기",
+   "conflict": "카엘의 집요한 추격",
+   "turn": "서하가 한낮에 월광 각인을 사용한다",
+   "hook": "",
+   "tension": 3,
+   "characters": [
+    "CHAR-003",
+    "CHAR-001",
+    "CHAR-009",
+    "CHAR-007"
+   ],
+   "reveals": [],
+   "wordCount": 5600
+  },
+  {
+   "no": 10,
+   "title": "회색성으로",
+   "arc": "ARC-03",
+   "pov": "CHAR-001",
+   "goal": "대사제와 대면하기",
+   "conflict": "무진이 왕관의 진짜 주인을 주장한다",
+   "turn": "왕관이 서하를 거부하는 듯한 환영을 보인다",
+   "hook": "연화의 목소리: '이제 대가를 받을 때다'",
+   "tension": 5,
+   "characters": [
+    "CHAR-001",
+    "CHAR-004",
+    "CHAR-005",
+    "CHAR-003"
+   ],
+   "reveals": [
+    "왕관은 피가 아니라 맹세에 반응한다"
+   ],
+   "wordCount": 7200
+  }
+ ],
+ "promises": [
+  {
+   "id": "PRM-001",
+   "title": "서준은 어디에 있나",
+   "planted": 1,
+   "payoff": 8,
+   "state": "paid"
+  },
+  {
+   "id": "PRM-002",
+   "title": "연화가 받을 '대가'",
+   "planted": 4,
+   "payoff": null,
+   "state": "active"
+  },
+  {
+   "id": "PRM-003",
+   "title": "잿빛 왕관의 진짜 주인",
+   "planted": 8,
+   "payoff": null,
+   "state": "planted"
+  },
+  {
+   "id": "PRM-004",
+   "title": "카엘의 뺨 흉터",
+   "planted": 2,
+   "payoff": 9,
+   "state": "paid"
+  }
+ ],
+ "issues": [
+  {
+   "id": "ISS-001",
+   "severity": "error",
+   "category": "인물",
+   "title": "사망한 인물이 다시 등장해요",
+   "message": "한소율은 6화 벨카르 공방전에서 숨을 거뒀는데, 8화에서 회상 표시 없이 대사를 하고 행동합니다. 독자는 소율이 살아 있는 것으로 오해할 수 있어요.",
+   "refs": [
+    "CHAR-006",
+    "EVT-008"
+   ],
+   "chapter": 8,
+   "evidence": [
+    {
+     "doc": "manuscript/CH-006.md",
+     "quote": "소율의 손이 서하의 소매에서 힘없이 미끄러졌다. 숨은 더 이상 이어지지 않았다."
+    },
+    {
+     "doc": "manuscript/CH-008.md",
+     "quote": "\"늦었잖아.\" 소율이 투덜거리며 서하의 어깨를 툭 쳤다."
+    }
+   ],
+   "suggestions": [
+    "8화 장면을 회상(꿈·환영)으로 바꾸고 장면 전환을 분명히 표시하세요.",
+    "소율을 살릴 계획이라면 6화의 사망 묘사를 '중상'으로 고치세요.",
+    "8화의 대사를 다른 기사단 동료에게 옮기세요."
+   ]
+  },
+  {
+   "id": "ISS-002",
+   "severity": "error",
+   "category": "타임라인",
+   "title": "같은 날 두 곳에 있는 주인공",
+   "message": "서하가 3월 28일에 하란 항구(5화)와 벨카르 요새(6화)에 동시에 있습니다. 설정상 두 곳은 말로 닷새 거리예요.",
+   "refs": [
+    "CHAR-001",
+    "EVT-007",
+    "EVT-008",
+    "LOC-003",
+    "LOC-004"
+   ],
+   "chapter": 6,
+   "evidence": [
+    {
+     "doc": "manuscript/CH-005.md",
+     "quote": "축제 사흘째, 3월 28일 밤. 하란 항구는 불꽃으로 가득했다."
+    },
+    {
+     "doc": "manuscript/CH-006.md",
+     "quote": "3월 28일 새벽, 벨카르의 성벽 위에서 서하는 검을 뽑았다."
+    }
+   ],
+   "suggestions": [
+    "5화 축제 날짜를 3월 22일 이전으로 당기세요.",
+    "6화를 4월 초로 미루고, 7화 이후 날짜도 함께 조정하세요."
+   ]
+  },
+  {
+   "id": "ISS-003",
+   "severity": "warning",
+   "category": "지식",
+   "title": "알기 전에 이미 아는 비밀",
+   "message": "서하는 8화에서 서준의 흑염 문장을 보고서야 오빠가 교단에 있다는 걸 알게 되는데, 5화에서 이미 확신에 찬 말로 털어놓습니다.",
+   "refs": [
+    "CHAR-001",
+    "CHAR-005",
+    "EVT-010"
+   ],
+   "chapter": 5,
+   "evidence": [
+    {
+     "doc": "manuscript/CH-005.md",
+     "quote": "\"오빠는... 교단에 있어. 난 알아.\""
+    },
+    {
+     "doc": "manuscript/CH-008.md",
+     "quote": "서준의 가슴에 새겨진 흑염 문장을 보고서야 서하는 모든 것을 깨달았다."
+    }
+   ],
+   "suggestions": [
+    "5화 대사를 의심 수준으로 약하게 바꾸세요. 예: \"혹시 오빠가 교단과...\"",
+    "5화 이전에 서하가 단서를 얻는 장면을 추가하세요."
+   ]
+  },
+  {
+   "id": "ISS-004",
+   "severity": "warning",
+   "category": "복선",
+   "title": "오래 회수되지 않은 복선: 연화의 '대가'",
+   "message": "4화에서 심은 '대가는 나중에' 복선이 6화가 지나도록 진전이 없습니다. 10화 훅에서 다시 언급만 되었어요.",
+   "refs": [
+    "PRM-002",
+    "CHAR-008",
+    "EVT-006"
+   ],
+   "chapter": 4,
+   "evidence": [
+    {
+     "doc": "manuscript/CH-004.md",
+     "quote": "\"대가는 나중에 받겠다. 잊지 마라, 아가씨.\""
+    }
+   ],
+   "suggestions": [
+    "11~12화에 회수 장면을 계획하세요.",
+    "7~9화 중 한 곳에 대가의 정체를 암시하는 짧은 장면을 넣으세요."
+   ]
+  },
+  {
+   "id": "ISS-005",
+   "severity": "warning",
+   "category": "흐름",
+   "title": "다음 화로 끌어당기는 훅이 없어요",
+   "message": "9화는 모두가 잠드는 장면으로 조용히 끝납니다. 앞뒤 화에 비해 긴장이 풀리고 다음 화를 읽을 이유가 약해요.",
+   "refs": [
+    "CHAR-003"
+   ],
+   "chapter": 9,
+   "evidence": [
+    {
+     "doc": "manuscript/CH-009.md",
+     "quote": "배는 조용히 항구를 떠났고, 모두가 깊은 잠에 들었다."
+    }
+   ],
+   "suggestions": [
+    "마지막 문단에 작은 이상 징후를 넣으세요. 예: 왕관이 어둠 속에서 혼자 빛난다.",
+    "10화 첫 장면(회색성의 연기)을 9화 끝에 미리 보여 주세요."
+   ]
+  },
+  {
+   "id": "ISS-006",
+   "severity": "warning",
+   "category": "설정",
+   "title": "세계관 규칙과 어긋남: 한낮의 월광 각인",
+   "message": "월광 각인은 달빛 아래에서만 발동한다는 규칙(4화)이 있는데, 9화에서 정오에 발동합니다.",
+   "refs": [
+    "RULE-001",
+    "CHAR-001",
+    "EVT-012"
+   ],
+   "chapter": 9,
+   "evidence": [
+    {
+     "doc": "manuscript/CH-004.md",
+     "quote": "각인은 달빛 아래에서만 깨어난다."
+    },
+    {
+     "doc": "manuscript/CH-009.md",
+     "quote": "정오의 햇살 아래, 서하의 손등에서 은빛 각인이 타올랐다."
+    }
+   ],
+   "suggestions": [
+    "9화 탈출 시각을 밤으로 바꾸세요.",
+    "왕관이 각인을 증폭한다는 설정을 8화에 먼저 심어 두세요."
+   ]
+  },
+  {
+   "id": "ISS-007",
+   "severity": "info",
+   "category": "관계",
+   "title": "호칭이 갑자기 바뀌어요",
+   "message": "하람은 5화까지 서하를 '기사님'이라 부르다가 9화에서 계기 없이 '서하야'라고 부릅니다.",
+   "refs": [
+    "CHAR-003",
+    "CHAR-001"
+   ],
+   "chapter": 9,
+   "evidence": [
+    {
+     "doc": "manuscript/CH-005.md",
+     "quote": "\"기사님, 불꽃 보러 가실래요?\""
+    },
+    {
+     "doc": "manuscript/CH-009.md",
+     "quote": "\"서하야, 뛰어!\""
+    }
+   ],
+   "suggestions": [
+    "두 사람이 가까워지며 호칭을 바꾸는 짧은 장면을 넣으세요.",
+    "의도한 변화가 아니라면 9화 호칭을 '기사님'으로 통일하세요."
+   ]
+  },
+  {
+   "id": "ISS-008",
+   "severity": "info",
+   "category": "문장",
+   "title": "설명 문단이 길게 이어져요",
+   "message": "3화 중반에 하란 상단의 역사 설명이 약 1,800자 이어집니다. 3화 분량(9,800자)도 다른 화보다 40% 이상 깁니다.",
+   "refs": [
+    "FAC-03",
+    "CHAR-007"
+   ],
+   "chapter": 3,
+   "evidence": [
+    {
+     "doc": "manuscript/CH-003.md",
+     "quote": "하란 상단은 300년 전 어느 어부의 작은 배 한 척에서 시작되었다. …(설명 1,800자 연속)"
+    }
+   ],
+   "suggestions": [
+    "설명을 하람과 마르덴의 대화 속으로 나눠 넣으세요.",
+    "역사 일부는 이후 화로 미루세요."
+   ]
+  }
+ ],
+ "coverage": [
+  {
+   "check": "인물 생존·상태 일관성",
+   "status": "checked"
+  },
+  {
+   "check": "관계 변화 근거",
+   "status": "checked"
+  },
+  {
+   "check": "작중 날짜·장소 충돌",
+   "status": "checked"
+  },
+  {
+   "check": "인물별 정보 획득 순서",
+   "status": "checked"
+  },
+  {
+   "check": "세계관 규칙 위반",
+   "status": "checked"
+  },
+  {
+   "check": "복선 심기·회수",
+   "status": "checked"
+  },
+  {
+   "check": "화별 훅·긴장 곡선",
+   "status": "checked"
+  },
+  {
+   "check": "호칭·말투 일관성",
+   "status": "checked"
+  },
+  {
+   "check": "설명 밀도·분량",
+   "status": "checked"
+  },
+  {
+   "check": "맞춤법·띄어쓰기",
+   "status": "skipped",
+   "reason": "맞춤법 검사기가 연결되어 있지 않아요."
+  },
+  {
+   "check": "문체 가이드 준수",
+   "status": "skipped",
+   "reason": "style/ 폴더에 문체 가이드 문서가 아직 없어요."
+  }
+ ]
+}</script>
+<script>
+(function () {
+'use strict';
+var D = JSON.parse(document.getElementById('nh-data').textContent);
+var $ = function (s) { return document.querySelector(s); };
+var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+var r1 = function (n) { return Math.round(n * 10) / 10; };
+
+/* ---------- indexes ---------- */
+var byId = {};
+D.entities.forEach(function (e) { byId[e.id] = e; });
+D.events.forEach(function (e) { byId[e.id] = Object.assign({ type: 'event', name: e.title }, e); });
+D.promises.forEach(function (p) { byId[p.id] = Object.assign({ type: 'promise', name: p.title }, p); });
+var maxCh = Math.max.apply(null, D.chapters.map(function (c) { return c.no; }));
+var chByNo = {}; D.chapters.forEach(function (c) { chByNo[c.no] = c; });
+var issuesByRef = {}, issuesByCh = {};
+D.issues.forEach(function (i) {
+  (i.refs || []).forEach(function (r) { (issuesByRef[r] = issuesByRef[r] || []).push(i); });
+  if (i.chapter != null) (issuesByCh[i.chapter] = issuesByCh[i.chapter] || []).push(i);
+});
+var nm = function (id) { return byId[id] ? byId[id].name : id; };
+var SEV = { error: { label: '오류', cls: 'err' }, warning: { label: '주의', cls: 'warn' }, info: { label: '참고', cls: 'info' } };
+var SEV_ORDER = ['error', 'warning', 'info'];
+var TYPE_LABEL = { character: '인물', location: '장소', faction: '세력', item: '물건', rule: '설정 규칙', event: '사건', promise: '복선' };
+var KIND_LABEL = { family: '가족', ally: '협력', enemy: '적대', romance: '연애', member: '소속', located: '위치', other: '기타' };
+var KIND_COLOR = { family: '#9a6b2f', ally: '#2e86c1', enemy: '#d63c3c', romance: '#d6338a', member: '#6c5ce7', located: '#2f9e5b', other: '#7f8c8d' };
+var STATE_LABEL = { planted: '심음', active: '진행 중', paid: '회수 완료', dropped: '폐기' };
+var PALETTE = ['#3b6fd8', '#c2410c', '#b7791f', '#0f766e', '#7c3aed'];
+var LOC_PALETTE = ['#2f9e5b', '#2e86c1', '#d68910', '#8e44ad', '#c0392b'];
+var FAC_COLOR = {}, LOC_COLOR = {};
+D.entities.filter(function (e) { return e.type === 'faction'; }).forEach(function (f, i) { FAC_COLOR[f.id] = PALETTE[i % PALETTE.length]; });
+D.entities.filter(function (e) { return e.type === 'location'; }).forEach(function (l, i) { LOC_COLOR[l.id] = LOC_PALETTE[i % LOC_PALETTE.length]; });
+var TYPE_COLOR = { location: '#2f9e5b', item: '#8e44ad', rule: '#0f766e', event: '#555', promise: '#555' };
+function colorOf(e) {
+  if (!e) return '#999';
+  if (e.type === 'character') return FAC_COLOR[e.faction] || '#7f8c8d';
+  if (e.type === 'faction') return FAC_COLOR[e.id] || '#555';
+  return TYPE_COLOR[e.type] || '#999';
+}
+var relValid = function (r, ch) { return r.validFrom <= ch && (r.validTo == null || ch <= r.validTo); };
+var OVERDUE_GAP = 5; // 회수 없이 이만큼 화가 지나면 '지연'
+var isOverdue = function (p) { return p.payoff == null && p.state !== 'dropped' && (maxCh - p.planted) >= OVERDUE_GAP; };
+var sevBadge = function (s) { return '<span class="sev ' + SEV[s].cls + '">' + SEV[s].label + '</span>'; };
+function refBtn(id, ch) {
+  return '<button class="ref" data-ref="' + esc(id) + '"' + (ch ? ' data-ch="' + ch + '"' : '') + ' style="--c:' + colorOf(byId[id]) + '">' + esc(nm(id)) + '</button>';
+}
+function chTitle(no) { var c = chByNo[no]; return no + '화' + (c ? ' 「' + esc(c.title) + '」' : ''); }
+
+/* ---------- navigation ---------- */
+function show(tab) {
+  document.querySelectorAll('#tabs button').forEach(function (b) { var on = b.dataset.tab === tab; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
+  document.querySelectorAll('.tab').forEach(function (s) { s.classList.toggle('on', s.id === 'tab-' + tab); });
+  hideTip();
+}
+function flash(sel) {
+  var el = document.querySelector(sel); if (!el) return;
+  el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
+}
+function goRef(id, ch) {
+  var t = byId[id]; if (!t) return;
+  if (t.type === 'event') { show('timeline'); selectEvent(id); flash('#tl-detail'); }
+  else if (t.type === 'promise') { show('promises'); flash('#prm-' + id); }
+  else {
+    show('graph');
+    setChapter(ch ? Math.max(ch, t.firstChapter || 1) : Math.max(G.ch, t.firstChapter || 1));
+    selectNode(id);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+}
+function goIssue(id) { show('report'); repFilter = '전체'; renderReport(); flash('#iss-' + id); }
+$('#tabs').addEventListener('click', function (e) { var b = e.target.closest('button[data-tab]'); if (b) show(b.dataset.tab); });
+document.addEventListener('click', function (e) {
+  var r = e.target.closest('[data-ref]'); if (r) { goRef(r.dataset.ref, r.dataset.ch ? +r.dataset.ch : null); return; }
+  var i = e.target.closest('[data-issue]'); if (i) { goIssue(i.dataset.issue); return; }
+  var c = e.target.closest('[data-card]'); if (c) { show('flow'); flash('#card-' + c.dataset.card); }
+});
+
+/* ---------- tooltip ---------- */
+var tip = $('#tip');
+function showTip(html, e) { tip.innerHTML = html; tip.style.display = 'block'; moveTip(e); }
+function moveTip(e) {
+  var x = e.clientX + 14, y = e.clientY + 14, w = tip.offsetWidth, h = tip.offsetHeight;
+  if (x + w > innerWidth - 8) x = e.clientX - w - 14;
+  if (y + h > innerHeight - 8) y = e.clientY - h - 14;
+  tip.style.left = x + 'px'; tip.style.top = y + 'px';
+}
+function hideTip() { tip.style.display = 'none'; }
+
+/* ---------- header ---------- */
+function renderHeader() {
+  $('#title').textContent = D.project.title;
+  document.title = D.project.title + ' · novel-harness 대시보드';
+  var m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(D.project.updatedAt || '');
+  $('#updated').textContent = '마지막 갱신 ' + (m ? m[1] + '년 ' + (+m[2]) + '월 ' + (+m[3]) + '일 ' + m[4] + ':' + m[5] : (D.project.updatedAt || '-')) + ' · ' + D.chapters.length + '화까지 반영';
+  $('#badges').innerHTML = SEV_ORDER.map(function (s) {
+    var n = D.issues.filter(function (i) { return i.severity === s; }).length;
+    return '<button class="badge ' + SEV[s].cls + '" data-sev="' + s + '">' + SEV[s].label + '<b>' + n + '</b></button>';
+  }).join('');
+  $('#badges').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-sev]'); if (!b) return;
+    show('report'); repFilter = '전체'; renderReport(); flash('#grp-' + b.dataset.sev);
+  });
+}
+
+/* ---------- overview ---------- */
+function sparkline(chs) {
+  var w = 120, h = 34, n = chs.length;
+  var pts = chs.map(function (no, i) { var t = chByNo[no] ? chByNo[no].tension : 0; return [n > 1 ? 6 + i * (w - 12) / (n - 1) : w / 2, h - 5 - (t - 1) * (h - 10) / 4]; });
+  return '<svg width="' + w + '" height="' + h + '" aria-label="긴장도"><polyline fill="none" stroke="#3b5bdb" stroke-width="2" points="' + pts.map(function (p) { return r1(p[0]) + ',' + r1(p[1]); }).join(' ') + '"/>' +
+    pts.map(function (p) { return '<circle cx="' + r1(p[0]) + '" cy="' + r1(p[1]) + '" r="2.5" fill="#3b5bdb"/>'; }).join('') + '</svg>';
+}
+function renderOverview() {
+  var cnt = function (t) { return D.entities.filter(function (e) { return e.type === t; }).length; };
+  var words = D.chapters.reduce(function (s, c) { return s + (c.wordCount || 0); }, 0);
+  var prop = D.relations.filter(function (r) { return r.status === 'proposed'; }).length;
+  var over = D.promises.filter(isOverdue).length;
+  var paid = D.promises.filter(function (p) { return p.state === 'paid'; }).length;
+  var stats = [
+    ['연재', D.chapters.length + '화'], ['총 분량', words.toLocaleString('ko-KR') + '자'],
+    ['등장인물', cnt('character') + '명'], ['세력 · 장소', cnt('faction') + ' · ' + cnt('location')],
+    ['관계', D.relations.length + '개' + (prop ? ' <span class="chip prop">미확정 ' + prop + '</span>' : '')],
+    ['주요 사건', D.events.length + '건'],
+    ['복선', paid + '/' + D.promises.length + ' 회수' + (over ? ' <span class="chip err">지연 ' + over + '</span>' : '')]
+  ];
+  var top = D.issues.slice().sort(function (a, b) { return SEV_ORDER.indexOf(a.severity) - SEV_ORDER.indexOf(b.severity); });
+  var chars = D.entities.filter(function (e) { return e.type === 'character'; });
+  $('#tab-overview').innerHTML =
+    '<div class="grid stats">' + stats.map(function (s) { return '<div class="card stat"><div class="k">' + s[0] + '</div><div class="v">' + s[1] + '</div></div>'; }).join('') + '</div>' +
+    '<div class="grid two" style="margin-top:14px">' +
+      '<div class="card"><h2 class="sec-title">먼저 확인해 보세요 <span class="hint">검수에서 찾은 문제</span></h2><ul class="list">' +
+        top.map(function (i) { return '<li>' + sevBadge(i.severity) + '<span class="chip">' + esc(i.category) + '</span><button class="rowbtn" data-issue="' + esc(i.id) + '">' + esc(i.title) + '</button><span class="hint">' + (i.chapter ? i.chapter + '화' : '') + '</span></li>'; }).join('') +
+      '</ul></div>' +
+      '<div class="card"><h2 class="sec-title">이야기 구성 <span class="hint">아크별 긴장도 흐름</span></h2>' +
+        D.arcs.map(function (a) { return '<div class="arcrow"><div style="flex:1"><div class="t">' + esc(a.title) + ' <span class="hint">' + a.chapters[0] + '~' + a.chapters[a.chapters.length - 1] + '화</span></div><div class="g">' + esc(a.goal) + '</div></div>' + sparkline(a.chapters) + '</div>'; }).join('') +
+      '</div>' +
+    '</div>' +
+    '<div class="card" style="margin-top:14px"><h2 class="sec-title">등장인물 <span class="hint">누르면 관계도에서 보여요</span></h2>' +
+      chars.map(function (c) { return refBtn(c.id); }).join('') + '</div>';
+}
+
+/* ---------- relationship graph ---------- */
+var G = { W: 960, H: 600, nodes: [], byId: {}, ch: maxCh, sel: null, showProposed: true };
+var appear = {}; D.chapters.forEach(function (c) { c.characters.forEach(function (id) { appear[id] = (appear[id] || 0) + 1; }); });
+function radius(n) { return n.e.type === 'character' ? 17 + Math.min(9, appear[n.id] || 0) : 17; }
+(function initGraph() {
+  var ids = [];
+  var add = function (id) { if (byId[id] && ids.indexOf(id) < 0) ids.push(id); };
+  D.entities.forEach(function (e) { if (e.type === 'character') add(e.id); });
+  D.relations.forEach(function (r) { add(r.from); add(r.to); });
+  G.nodes = ids.map(function (id) { return { id: id, e: byId[id] }; });
+  G.nodes.forEach(function (n) { G.byId[n.id] = n; });
+  var idx = {}; G.nodes.forEach(function (n, i) { idx[n.id] = i; });
+  var links = [], seen = {};
+  D.relations.forEach(function (r) { var k = [r.from, r.to].sort().join('|'); if (!seen[k]) { seen[k] = 1; links.push([idx[r.from], idx[r.to], 0.03]); } });
+  // 같은 세력끼리 약하게 끌어당겨 무리 짓기
+  G.nodes.forEach(function (a, i) { G.nodes.forEach(function (b, j) { if (j > i && a.e.faction && a.e.faction === b.e.faction) links.push([i, j, 0.008]); }); });
+  layout(G.nodes, links);
+})();
+function layout(nodes, links) {
+  var W = G.W, H = G.H, n = nodes.length, cx = W / 2, cy = H / 2;
+  nodes.forEach(function (d, i) { var a = 2 * Math.PI * i / n; d.x = cx + Math.cos(a) * 240; d.y = cy + Math.sin(a) * 200; d.vx = 0; d.vy = 0; });
+  var ITER = 600, REP = 70000, LEN = 250, GRAV = 0.0015;
+  for (var it = 0; it < ITER; it++) {
+    var t = 1 - it / ITER;
+    for (var i = 0; i < n; i++) for (var j = i + 1; j < n; j++) {
+      var a = nodes[i], b = nodes[j], dx = a.x - b.x, dy = a.y - b.y, d2 = dx * dx + dy * dy;
+      if (d2 < 1) { dx = 1; dy = (i - j) * 0.3; d2 = dx * dx + dy * dy; }
+      var d = Math.sqrt(d2), f = REP / d2, fx = dx / d * f, fy = dy / d * f;
+      a.vx += fx; a.vy += fy; b.vx -= fx; b.vy -= fy;
+    }
+    links.forEach(function (l) {
+      var a = nodes[l[0]], b = nodes[l[1]], dx = b.x - a.x, dy = b.y - a.y, d = Math.sqrt(dx * dx + dy * dy) || 1, f = (d - LEN) * l[2];
+      a.vx += dx / d * f; a.vy += dy / d * f; b.vx -= dx / d * f; b.vy -= dy / d * f;
+      if (l[2] < 0.02) return;
+      // 관계선 한가운데(라벨 자리)에 다른 점이 겹치지 않게 밀어냄
+      var mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+      nodes.forEach(function (p, k) {
+        if (k === l[0] || k === l[1]) return;
+        var ex = p.x - mx, ey = p.y - my, e2 = Math.max(ex * ex + ey * ey, 25), e = Math.sqrt(e2), g = REP * 0.6 / e2;
+        p.vx += ex / e * g; p.vy += ey / e * g;
+      });
+    });
+    nodes.forEach(function (p) {
+      p.vx += (cx - p.x) * GRAV; p.vy += (cy - p.y) * GRAV;
+      var v = Math.sqrt(p.vx * p.vx + p.vy * p.vy), cap = 40;
+      if (v > cap) { p.vx *= cap / v; p.vy *= cap / v; }
+      p.x += p.vx * t; p.y += p.vy * t; p.vx *= 0.55; p.vy *= 0.55;
+      p.x = Math.max(60, Math.min(W - 60, p.x)); p.y = Math.max(50, Math.min(H - 60, p.y));
+    });
+  }
+}
+function towards(p, q, dist) { var dx = q.x - p.x, dy = q.y - p.y, d = Math.sqrt(dx * dx + dy * dy) || 1; return { x: r1(p.x + dx / d * dist), y: r1(p.y + dy / d * dist) }; }
+function visibleEdges(ch) {
+  return D.relations.filter(function (r) {
+    return relValid(r, ch) && (G.showProposed || r.status !== 'proposed') && (byId[r.from].firstChapter || 1) <= ch && (byId[r.to].firstChapter || 1) <= ch;
+  });
+}
+function renderGraph() {
+  var ch = G.ch, edges = visibleEdges(ch);
+  var vis = {}; G.nodes.forEach(function (n) { if ((n.e.firstChapter || 1) <= ch) vis[n.id] = 1; });
+  var nb = {}; if (G.sel) { nb[G.sel] = 1; edges.forEach(function (r) { if (r.from === G.sel) nb[r.to] = 1; if (r.to === G.sel) nb[r.from] = 1; }); }
+  var defs = Object.keys(KIND_COLOR).map(function (k) { return '<marker id="arr-' + k + '" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0L10,5L0,10z" fill="' + KIND_COLOR[k] + '"/></marker>'; }).join('');
+  var groups = {}, order = [];
+  edges.forEach(function (r) { var k = [r.from, r.to].sort().join('|'); if (!groups[k]) { groups[k] = []; order.push(k); } groups[k].push(r); });
+  var eh = '', lh = '';
+  order.forEach(function (k) {
+    var list = groups[k], ab = k.split('|'), A = G.byId[ab[0]], B = G.byId[ab[1]];
+    var dx = B.x - A.x, dy = B.y - A.y, len = Math.sqrt(dx * dx + dy * dy) || 1, nx = -dy / len, ny = dx / len;
+    list.forEach(function (r, i) {
+      var off = (i - (list.length - 1) / 2) * 44;
+      var mx = (A.x + B.x) / 2 + nx * off, my = (A.y + B.y) / 2 + ny * off;
+      var q = { x: r1((A.x + B.x) / 2 + nx * off * 2), y: r1((A.y + B.y) / 2 + ny * off * 2) };
+      var s = G.byId[r.from], t = G.byId[r.to];
+      var p0 = towards(s, q, radius(s) + 3), p1 = towards(t, q, radius(t) + (r.directed ? 4 : 3));
+      var dim = G.sel && r.from !== G.sel && r.to !== G.sel ? ' dim' : '';
+      var col = KIND_COLOR[r.kind] || '#888', prop = r.status === 'proposed';
+      var title = nm(r.from) + (r.directed ? ' → ' : ' ↔ ') + nm(r.to) + ' · ' + r.label + ' (' + KIND_LABEL[r.kind] + ', ' + r.validFrom + '화~' + (r.validTo ? r.validTo + '화' : '') + ')' + (prop ? ' · 미확정' : '');
+      eh += '<path class="edge' + (prop ? ' proposed' : '') + dim + '" stroke="' + col + '" d="M' + p0.x + ',' + p0.y + ' Q' + q.x + ',' + q.y + ' ' + p1.x + ',' + p1.y + '"' + (r.directed ? ' marker-end="url(#arr-' + r.kind + ')"' : '') + '><title>' + esc(title) + '</title></path>';
+      var label = r.label + (prop ? ' ?' : ''), w = label.length * 12 + 14;
+      lh += '<g class="elabel' + dim + '" transform="translate(' + r1(mx) + ',' + r1(my) + ')"><rect x="' + (-w / 2) + '" y="-10" width="' + w + '" height="20" rx="10" style="stroke:' + col + '"' + (prop ? ' stroke-dasharray="3 2"' : '') + '/><text>' + esc(label) + '</text><title>' + esc(title) + '</title></g>';
+    });
+  });
+  var nh = '';
+  G.nodes.forEach(function (n) {
+    if (!vis[n.id]) return;
+    var e = n.e, r = radius(n), c = colorOf(e), iss = issuesByRef[n.id] || [];
+    var cls = 'node' + (G.sel && !nb[n.id] ? ' dim' : '') + (G.sel === n.id ? ' sel' : '');
+    var shape;
+    if (e.type === 'character') shape = '<circle class="shape" r="' + r + '" fill="' + c + '"/>';
+    else if (e.type === 'item') shape = '<rect class="shape" x="' + (-r * 0.8) + '" y="' + (-r * 0.8) + '" width="' + (r * 1.6) + '" height="' + (r * 1.6) + '" transform="rotate(45)" fill="' + c + '"/>';
+    else shape = '<rect class="shape" x="' + (-r) + '" y="' + (-r) + '" width="' + (2 * r) + '" height="' + (2 * r) + '" rx="6" fill="' + c + '"/>';
+    var words = e.name.split(/\s+/), last = words[words.length - 1], ini = words.length > 1 || last.length <= 2 ? last.slice(0, 3) : last.length === 3 ? last.slice(1) : last.slice(1, 4);
+    nh += '<g class="' + cls + '" data-node="' + n.id + '" transform="translate(' + r1(n.x) + ',' + r1(n.y) + ')">' +
+      (iss.length ? '<circle class="ring" r="' + (r + 6) + '"/>' : '') + shape +
+      '<text class="ini"' + (ini.length > 2 ? ' style="font-size:10px"' : '') + '>' + esc(ini) + '</text><text class="nlabel" y="' + (r + 18) + '">' + esc(e.name) + '</text>' +
+      (iss.length ? '<circle class="ib" cx="' + (r * 0.75) + '" cy="' + (-r * 0.75) + '" r="8"/><text class="ibt" x="' + (r * 0.75) + '" y="' + (-r * 0.75) + '">' + iss.length + '</text>' : '') +
+      '<title>' + esc(e.name + ' (' + TYPE_LABEL[e.type] + ')' + (iss.length ? ' · 검수 항목 ' + iss.length + '건' : '')) + '</title></g>';
+  });
+  $('#graph').innerHTML = '<svg viewBox="0 0 ' + G.W + ' ' + G.H + '" role="img" aria-label="' + ch + '화 시점 인물 관계도"><defs>' + defs + '</defs>' +
+    '<text x="16" y="28" font-size="14" font-weight="700" fill="#8a909a">' + ch + '화 시점</text>' + eh + lh + nh + '</svg>';
+  // 이 화의 변화
+  var plus = D.relations.filter(function (r) { return r.validFrom === ch && ch > 1; });
+  var minus = D.relations.filter(function (r) { return r.validTo === ch - 1; });
+  $('#changes').innerHTML = (plus.length || minus.length) ? ch + '화의 변화: ' +
+    plus.map(function (r) { return '<span class="plus">+ ' + esc(nm(r.from)) + '–' + esc(nm(r.to)) + ' ' + esc(r.label) + '</span>'; }).concat(
+    minus.map(function (r) { return '<span class="minus">− ' + esc(nm(r.from)) + '–' + esc(nm(r.to)) + ' ' + esc(r.label) + ' 끝</span>'; })).join(' · ')
+    : '<span class="muted">' + ch + '화에는 관계 변화가 없어요.</span>';
+}
+function renderLegend() {
+  var facs = D.entities.filter(function (e) { return e.type === 'faction'; });
+  $('#legend').innerHTML = facs.map(function (f) { return '<span><i class="dot" style="background:' + FAC_COLOR[f.id] + '"></i>' + esc(f.name) + '</span>'; }).join('') +
+    '<span><i class="dot" style="background:#7f8c8d"></i>무소속</span><span><i class="dot" style="background:' + TYPE_COLOR.item + ';border-radius:2px;transform:rotate(45deg)"></i>물건</span>' +
+    Object.keys(KIND_LABEL).filter(function (k) { return D.relations.some(function (r) { return r.kind === k; }); }).map(function (k) { return '<span><i class="lline" style="border-color:' + KIND_COLOR[k] + '"></i>' + KIND_LABEL[k] + '</span>'; }).join('') +
+    '<span><i class="lline" style="border-top-style:dashed;border-color:#888"></i>미확정</span><span><i class="dot" style="border:2.5px solid var(--err)"></i>검수 문제 있음</span>';
+}
+function setChapter(ch) { G.ch = ch; $('#ch-slider').value = ch; $('#ch-out').textContent = ch + '화'; renderGraph(); renderSide(); }
+function selectNode(id) { G.sel = id; renderGraph(); renderSide(); }
+function renderSide() {
+  var id = G.sel, e = byId[id];
+  if (!e) {
+    $('#side').innerHTML = '<h3>인물을 눌러 보세요</h3><p class="empty">관계도에서 점을 누르면 그 인물의 요약, 지금 화 시점의 관계, 등장 사건, 검수에서 걸린 문제를 여기에 보여 드려요.</p><p class="empty">위쪽 슬라이더로 화를 옮기면 그 시점에 유효한 관계만 남아요. 예를 들어 6화와 7화를 비교해 보세요.</p>';
+    return;
+  }
+  var rels = D.relations.filter(function (r) { return (r.from === id || r.to === id) && relValid(r, G.ch); });
+  var past = D.relations.filter(function (r) { return (r.from === id || r.to === id) && !relValid(r, G.ch); });
+  var evs = D.events.filter(function (ev) { return ev.participants.indexOf(id) >= 0 || ev.location === id; });
+  var iss = issuesByRef[id] || [];
+  var relHtml = function (r, faded) {
+    var other = r.from === id ? r.to : r.from, arrow = r.directed ? (r.from === id ? '→' : '←') : '↔';
+    return '<div class="rel"' + (faded ? ' style="opacity:.6"' : '') + '>' + arrow + ' ' + refBtn(other, G.ch) + ' <b>' + esc(r.label) + '</b> <span class="chip" style="color:' + KIND_COLOR[r.kind] + '">' + KIND_LABEL[r.kind] + '</span>' +
+      (r.status === 'proposed' ? ' <span class="chip prop">미확정</span>' : '') + ' <span class="hint">' + r.validFrom + '화~' + (r.validTo ? r.validTo + '화' : '') + '</span>' +
+      (r.evidence ? '<span class="q">' + esc(r.evidence.quote) + ' — ' + esc(r.evidence.doc) + '</span>' : '') + '</div>';
+  };
+  $('#side').innerHTML =
+    '<div class="hint">' + TYPE_LABEL[e.type] + (e.faction ? ' · <span style="color:' + FAC_COLOR[e.faction] + '">' + esc(nm(e.faction)) + '</span>' : '') + (e.firstChapter ? ' · ' + e.firstChapter + '화 첫 등장' : '') + (e.status === 'proposed' ? ' · <span class="chip prop">미확정</span>' : '') + '</div>' +
+    '<h3>' + esc(e.name) + '</h3>' + (e.aliases && e.aliases.length ? '<div class="hint">다른 이름: ' + e.aliases.map(esc).join(', ') + '</div>' : '') +
+    '<p style="margin:10px 0 0">' + esc(e.summary) + '</p>' +
+    (iss.length ? '<h4>검수에서 걸린 문제 ' + iss.length + '건</h4><ul class="list">' + iss.map(function (i) { return '<li>' + sevBadge(i.severity) + '<button class="rowbtn" data-issue="' + esc(i.id) + '">' + esc(i.title) + '</button></li>'; }).join('') + '</ul>' : '') +
+    '<h4>' + G.ch + '화 시점의 관계</h4>' + (rels.length ? rels.map(function (r) { return relHtml(r); }).join('') : '<div class="empty">이 시점에 이어진 관계가 없어요.</div>') +
+    (past.length ? '<h4>다른 시점의 관계</h4>' + past.map(function (r) { return relHtml(r, true); }).join('') : '') +
+    '<h4>관련 사건</h4>' + (evs.length ? '<ul class="list">' + evs.map(function (ev) { return '<li><span class="chip">' + ev.chapter + '화</span><button class="rowbtn" data-ref="' + ev.id + '">' + esc(ev.title) + '</button><span class="hint">' + esc(ev.storyTime) + '</span></li>'; }).join('') + '</ul>' : '<div class="empty">기록된 사건이 없어요.</div>');
+}
+(function bindGraph() {
+  var el = $('#graph'), drag = null, bg = false;
+  el.addEventListener('pointerdown', function (e) {
+    var g = e.target.closest('[data-node]');
+    if (!g) { bg = true; return; }
+    drag = { n: G.byId[g.dataset.node], sx: e.clientX, sy: e.clientY, moved: false };
+    e.preventDefault();
+  });
+  window.addEventListener('pointermove', function (e) {
+    if (!drag) return;
+    if (!drag.moved && Math.abs(e.clientX - drag.sx) + Math.abs(e.clientY - drag.sy) < 5) return;
+    drag.moved = true;
+    var svg = el.querySelector('svg'), pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY;
+    var p = pt.matrixTransform(svg.getScreenCTM().inverse());
+    drag.n.x = Math.max(30, Math.min(G.W - 30, p.x)); drag.n.y = Math.max(30, Math.min(G.H - 40, p.y));
+    renderGraph();
+  });
+  window.addEventListener('pointerup', function () {
+    if (drag && !drag.moved) selectNode(drag.n.id === G.sel ? null : drag.n.id);
+    else if (bg && !drag) selectNode(null);
+    drag = null; bg = false;
+  });
+  $('#ch-slider').max = maxCh;
+  $('#ch-slider').addEventListener('input', function (e) { setChapter(+e.target.value); });
+  $('#show-prop').addEventListener('change', function (e) { G.showProposed = e.target.checked; renderGraph(); renderSide(); });
+})();
+
+/* ---------- timeline ---------- */
+var TL = { sel: null };
+function renderTimeline() {
+  var score = {};
+  D.events.forEach(function (ev) { ev.participants.forEach(function (p) { score[p] = (score[p] || 0) + 2; }); });
+  var chars = D.entities.filter(function (e) { return e.type === 'character'; })
+    .sort(function (a, b) { return ((score[b.id] || 0) + (appear[b.id] || 0)) - ((score[a.id] || 0) + (appear[a.id] || 0)); });
+  var L = 120, CW = 92, TOP = 66, LH = 50, W = L + CW * maxCh + 16, H = TOP + LH * chars.length + 12;
+  var cx = function (ch) { return L + CW * (ch - 0.5); };
+  var laneY = {}; chars.forEach(function (c, i) { laneY[c.id] = TOP + LH * i + LH / 2; });
+  var evByCh = {}; D.events.forEach(function (ev) { (evByCh[ev.chapter] = evByCh[ev.chapter] || []).push(ev); });
+  var evX = {};
+  Object.keys(evByCh).forEach(function (k) {
+    var list = evByCh[k].sort(function (a, b) { return a.storyTime < b.storyTime ? -1 : a.storyTime > b.storyTime ? 1 : 0; });
+    list.forEach(function (ev, i) { evX[ev.id] = cx(ev.chapter) + (i - (list.length - 1) / 2) * 26; });
+  });
+  var issueEv = {}; D.issues.forEach(function (i) { i.refs.forEach(function (r) { if (byId[r] && byId[r].type === 'event') (issueEv[r] = issueEv[r] || []).push(i); }); });
+  var year = (D.events[0] && D.events[0].storyTime.split('-')[0]) || '';
+  var s = '';
+  // 아크 배경 + 화 머리글
+  var arcOf = {}; D.arcs.forEach(function (a, ai) { a.chapters.forEach(function (c) { arcOf[c] = ai; }); });
+  for (var ch = 1; ch <= maxCh; ch++) {
+    var x0 = L + CW * (ch - 1);
+    s += '<rect x="' + x0 + '" y="' + (TOP - 8) + '" width="' + CW + '" height="' + (H - TOP) + '" fill="' + (arcOf[ch] % 2 ? '#f7f8fc' : '#fff') + '"/>';
+    s += '<line x1="' + x0 + '" x2="' + x0 + '" y1="' + (TOP - 8) + '" y2="' + H + '" stroke="#eceae4"/>';
+    var evs = evByCh[ch] || [], dates = evs.map(function (e) { return e.storyTime.slice(5).replace('-', '.'); }).sort();
+    var dl = dates.length ? (dates[0] === dates[dates.length - 1] ? dates[0] : dates[0] + '~' + dates[dates.length - 1]) : '–';
+    s += '<text x="' + cx(ch) + '" y="22" text-anchor="middle" font-size="14" font-weight="700" fill="#22252b" data-card="' + ch + '" style="cursor:pointer">' + ch + '화</text>';
+    s += '<text x="' + cx(ch) + '" y="40" text-anchor="middle" font-size="11.5" fill="#8a909a">' + esc(dl) + '</text>';
+  }
+  s += '<text x="12" y="22" font-size="12" fill="#8a909a">화</text><text x="12" y="40" font-size="12" fill="#8a909a">작중 ' + esc(year) + '년</text>';
+  // 레인
+  chars.forEach(function (c) {
+    var y = laneY[c.id];
+    s += '<line x1="' + L + '" x2="' + (W - 16) + '" y1="' + y + '" y2="' + y + '" stroke="#e4e2dc" stroke-dasharray="2 4"/>';
+    s += '<circle cx="16" cy="' + y + '" r="6" fill="' + colorOf(c) + '"/><text x="28" y="' + (y + 5) + '" font-size="13.5" font-weight="600" fill="#22252b" data-ref="' + c.id + '" style="cursor:pointer">' + esc(c.name) + '</text>';
+    D.chapters.forEach(function (chp) {
+      if (chp.characters.indexOf(c.id) < 0) return;
+      var pov = chp.pov === c.id;
+      s += '<rect x="' + (L + CW * (chp.no - 1) + 6) + '" y="' + (y - 7) + '" width="' + (CW - 12) + '" height="14" rx="7" fill="' + colorOf(c) + '" opacity="' + (pov ? 0.45 : 0.16) + '"><title>' + esc(c.name + ' · ' + chp.no + '화 등장' + (pov ? ' (시점 인물)' : '')) + '</title></rect>';
+    });
+  });
+  // 이슈가 걸린 인물-화 칸
+  D.issues.forEach(function (i) {
+    if (!i.chapter) return;
+    i.refs.forEach(function (r) {
+      if (laneY[r] == null) return;
+      s += '<rect x="' + (L + CW * (i.chapter - 1) + 2) + '" y="' + (laneY[r] - LH / 2 + 3) + '" width="' + (CW - 4) + '" height="' + (LH - 6) + '" rx="8" fill="none" stroke="#d63c3c" stroke-width="1.5" stroke-dasharray="4 3" data-issue="' + i.id + '" style="cursor:pointer"><title>' + esc(SEV[i.severity].label + ': ' + i.title) + '</title></rect>';
+    });
+  });
+  // 사건 연결선 + 표식
+  D.events.forEach(function (ev) {
+    var ys = ev.participants.filter(function (p) { return laneY[p] != null; }).map(function (p) { return laneY[p]; });
+    if (ys.length > 1) s += '<line x1="' + evX[ev.id] + '" x2="' + evX[ev.id] + '" y1="' + Math.min.apply(null, ys) + '" y2="' + Math.max.apply(null, ys) + '" stroke="' + (LOC_COLOR[ev.location] || '#999') + '" stroke-width="' + (TL.sel === ev.id ? 3 : 1.5) + '" opacity=".5"/>';
+  });
+  D.events.forEach(function (ev) {
+    var sel = TL.sel === ev.id, hasIss = !!issueEv[ev.id];
+    ev.participants.forEach(function (p) {
+      if (laneY[p] == null) return;
+      var x = evX[ev.id], y = laneY[p];
+      s += '<g class="ev" data-ev="' + ev.id + '">' + (hasIss ? '<circle cx="' + x + '" cy="' + y + '" r="' + (sel ? 14 : 12) + '" fill="#fdecec" stroke="#d63c3c" stroke-width="2"/>' : '') +
+        '<circle cx="' + x + '" cy="' + y + '" r="' + (sel ? 9.5 : 7.5) + '" fill="' + (LOC_COLOR[ev.location] || '#999') + '" stroke="' + (sel ? '#22252b' : '#fff') + '" stroke-width="2"/></g>';
+    });
+  });
+  $('#timeline').innerHTML = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="인물별 타임라인">' + s + '</svg>';
+  $('#tl-legend').innerHTML = D.entities.filter(function (e) { return e.type === 'location'; }).map(function (l) { return '<span><i class="dot" style="background:' + LOC_COLOR[l.id] + '"></i>' + esc(l.name) + '</span>'; }).join('') +
+    '<span><i class="dot" style="background:#fdecec;border:2px solid #d63c3c"></i>검수 문제와 연결된 사건</span><span><i class="lline" style="border-color:#d63c3c;border-top-style:dashed"></i>문제가 발견된 화·인물 칸</span><span>진한 막대 = 그 화의 시점 인물</span>';
+  renderEventDetail();
+}
+function selectEvent(id) { TL.sel = id; renderTimeline(); }
+function renderEventDetail() {
+  var ev = byId[TL.sel];
+  if (!ev) { $('#tl-detail').innerHTML = '<span class="hint">사건 점을 누르면 자세한 내용이 여기에 나와요.</span>'; return; }
+  var effects = D.events.filter(function (e) { return e.causes.indexOf(ev.id) >= 0; });
+  var iss = issuesByRef[ev.id] || [];
+  $('#tl-detail').innerHTML = '<div class="hint">' + chTitle(ev.chapter) + ' · 작중 ' + esc(ev.storyTime) + ' · ' + esc(nm(ev.location)) + '</div><h3 style="margin:4px 0 6px">' + esc(ev.title) + '</h3><p style="margin:0 0 8px">' + esc(ev.summary) + '</p>' +
+    '<div>참여 인물: ' + ev.participants.map(function (p) { return refBtn(p, ev.chapter); }).join('') + '</div>' +
+    (ev.causes.length ? '<div>원인 사건: ' + ev.causes.map(function (c) { return refBtn(c); }).join('') + '</div>' : '') +
+    (effects.length ? '<div>이어지는 사건: ' + effects.map(function (c) { return refBtn(c.id); }).join('') + '</div>' : '') +
+    (iss.length ? '<ul class="list" style="margin-top:6px">' + iss.map(function (i) { return '<li>' + sevBadge(i.severity) + '<button class="rowbtn" data-issue="' + i.id + '">' + esc(i.title) + '</button></li>'; }).join('') + '</ul>' : '');
+}
+(function bindTimeline() {
+  var el = $('#timeline');
+  el.addEventListener('mouseover', function (e) {
+    var g = e.target.closest('[data-ev]'); if (!g) return;
+    var ev = byId[g.dataset.ev], iss = issuesByRef[ev.id] || [];
+    showTip('<b>' + esc(ev.title) + '</b><div>' + ev.chapter + '화 · 작중 ' + esc(ev.storyTime) + ' · ' + esc(nm(ev.location)) + '</div><div>' + esc(ev.summary) + '</div><div class="muted" style="color:#c9ccd2">' + ev.participants.map(nm).map(esc).join(', ') + '</div>' +
+      iss.map(function (i) { return '<div class="w">⚠ ' + esc(i.title) + '</div>'; }).join(''), e);
+  });
+  el.addEventListener('mousemove', function (e) { if (e.target.closest('[data-ev]')) moveTip(e); });
+  el.addEventListener('mouseout', function (e) { if (e.target.closest('[data-ev]')) hideTip(); });
+  el.addEventListener('click', function (e) { var g = e.target.closest('[data-ev]'); if (g) selectEvent(g.dataset.ev); });
+})();
+
+/* ---------- story flow ---------- */
+function renderFlow() {
+  var W = 1000, L = 54, R = 20, T = 34, TH = 140, BT = 206, BH = 64, H = 300;
+  var xw = (W - L - R) / maxCh, cx = function (no) { return L + xw * (no - 0.5); };
+  var ty = function (t) { return T + TH - (t - 1) * TH / 4; };
+  var maxW = Math.max.apply(null, D.chapters.map(function (c) { return c.wordCount || 0; }));
+  var avg = D.chapters.reduce(function (s, c) { return s + c.wordCount; }, 0) / D.chapters.length;
+  var s = '';
+  D.arcs.forEach(function (a, i) {
+    var a0 = Math.min.apply(null, a.chapters), a1 = Math.max.apply(null, a.chapters);
+    s += '<rect x="' + r1(L + xw * (a0 - 1)) + '" y="4" width="' + r1(xw * (a1 - a0 + 1)) + '" height="' + (H - 30) + '" fill="' + (i % 2 ? '#f7f8fc' : '#fbfaf7') + '"/>';
+    s += '<text x="' + r1(L + xw * (a0 - 1) + 8) + '" y="20" font-size="12.5" font-weight="700" fill="#5b616b">' + esc(a.title) + '</text>';
+  });
+  for (var t = 1; t <= 5; t++) s += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + ty(t) + '" y2="' + ty(t) + '" stroke="#eceae4"/><text x="' + (L - 8) + '" y="' + (ty(t) + 4) + '" text-anchor="end" font-size="11" fill="#8a909a">' + t + '</text>';
+  s += '<text x="6" y="' + (T + TH / 2) + '" font-size="11.5" fill="#5b616b" transform="rotate(-90 12 ' + (T + TH / 2) + ')" text-anchor="middle">긴장도</text>';
+  // 분량 막대
+  D.chapters.forEach(function (c) {
+    var h = c.wordCount / maxW * BH, over = c.wordCount > avg * 1.3;
+    s += '<rect x="' + r1(cx(c.no) - xw * 0.28) + '" y="' + r1(BT + BH - h) + '" width="' + r1(xw * 0.56) + '" height="' + r1(h) + '" rx="3" fill="' + (over ? '#f4c27a' : '#c9d3f2') + '"><title>' + c.no + '화 ' + c.wordCount.toLocaleString('ko-KR') + '자' + (over ? ' (평균보다 30% 이상 김)' : '') + '</title></rect>';
+    s += '<text x="' + r1(cx(c.no)) + '" y="' + r1(BT + BH - h - 4) + '" text-anchor="middle" font-size="10.5" fill="#5b616b">' + (c.wordCount / 1000).toFixed(1) + 'k</text>';
+    s += '<text x="' + r1(cx(c.no)) + '" y="' + (H - 10) + '" text-anchor="middle" font-size="12.5" font-weight="700" fill="#22252b" data-card="' + c.no + '" style="cursor:pointer">' + c.no + '화</text>';
+  });
+  var ay = BT + BH - avg / maxW * BH;
+  s += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + r1(ay) + '" y2="' + r1(ay) + '" stroke="#8a909a" stroke-dasharray="4 4"/><text x="' + (L - 8) + '" y="' + r1(ay + 4) + '" text-anchor="end" font-size="10.5" fill="#8a909a">평균</text>';
+  s += '<text x="6" y="' + (BT + BH / 2) + '" font-size="11.5" fill="#5b616b" transform="rotate(-90 12 ' + (BT + BH / 2) + ')" text-anchor="middle">분량</text>';
+  // 긴장도 선
+  var pts = D.chapters.map(function (c) { return r1(cx(c.no)) + ',' + r1(ty(c.tension)); }).join(' ');
+  s += '<polyline points="' + pts + '" fill="none" stroke="#3b5bdb" stroke-width="2.5" stroke-linejoin="round"/>';
+  D.chapters.forEach(function (c) {
+    var noHook = !c.hook, x = r1(cx(c.no)), y = r1(ty(c.tension));
+    s += '<g data-card="' + c.no + '" style="cursor:pointer"><circle cx="' + x + '" cy="' + y + '" r="6" fill="' + (noHook ? '#fff4e0' : '#fff') + '" stroke="' + (noHook ? '#c77700' : '#3b5bdb') + '" stroke-width="2.5"/>' +
+      (noHook ? '<text x="' + x + '" y="' + (y - 12) + '" text-anchor="middle" font-size="11" font-weight="700" fill="#c77700">훅 없음</text>' : '') +
+      '<title>' + c.no + '화 「' + esc(c.title) + '」 긴장도 ' + c.tension + (noHook ? ' · 훅 없음' : '') + '</title></g>';
+  });
+  $('#flow-chart').innerHTML = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="화별 긴장도와 분량">' + s + '</svg>';
+
+  $('#flow-cards').innerHTML = D.arcs.map(function (a) {
+    return '<section class="arc"><div class="arc-h"><h3>' + esc(a.title) + '</h3><span class="chip">' + a.chapters[0] + '~' + a.chapters[a.chapters.length - 1] + '화</span><span class="hint">아크 목표: ' + esc(a.goal) + '</span></div><div class="grid cards">' +
+      a.chapters.map(function (no) {
+        var c = chByNo[no]; if (!c) return '';
+        var iss = issuesByCh[no] || [], noHook = !c.hook;
+        var row = function (k, v) { return '<dt>' + k + '</dt><dd>' + (v ? esc(v) : '<span class="missing">비어 있음</span>') + '</dd>'; };
+        return '<article class="card chcard' + (noHook ? ' nohook' : '') + '" id="card-' + no + '"><div class="hd"><div><div class="hint">' + no + '화</div><h4>' + esc(c.title) + '</h4></div>' +
+          (noHook ? '<span class="sev warn">⚠ 훅 없음</span>' : '') + '</div>' +
+          '<div class="meta">시점 ' + refBtn(c.pov, no) + '<span title="긴장도 ' + c.tension + '/5" class="tdots">' + '●'.repeat(c.tension) + '<span style="color:#d5d9e6">' + '●'.repeat(5 - c.tension) + '</span></span></div>' +
+          '<dl>' + row('목표', c.goal) + row('갈등', c.conflict) + row('전환', c.turn) + row('훅', c.hook) + '</dl>' +
+          (c.reveals && c.reveals.length ? '<div class="hint">밝혀지는 것: ' + c.reveals.map(esc).join(' · ') + '</div>' : '') +
+          '<div class="meta">' + c.wordCount.toLocaleString('ko-KR') + '자 · 등장 ' + c.characters.length + '명' +
+          iss.map(function (i) { return '<button class="sev ' + SEV[i.severity].cls + '" style="border:0" data-issue="' + i.id + '" title="' + esc(i.title) + '">' + SEV[i.severity].label + ' · ' + esc(i.category) + '</button>'; }).join('') + '</div></article>';
+      }).join('') + '</div></section>';
+  }).join('');
+}
+
+/* ---------- promises ---------- */
+function renderPromises() {
+  var L = 230, CW = 70, T = 40, RH = 46, W = L + CW * maxCh + 20, H = T + RH * D.promises.length + 14;
+  var cx = function (ch) { return L + CW * (ch - 0.5); };
+  var s = '<defs><pattern id="stripe" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="8" height="8" fill="#fbd5d5"/><rect width="4" height="8" fill="#f3a5a5"/></pattern></defs>';
+  for (var ch = 1; ch <= maxCh; ch++) {
+    s += '<line x1="' + (L + CW * (ch - 1)) + '" x2="' + (L + CW * (ch - 1)) + '" y1="' + (T - 10) + '" y2="' + H + '" stroke="#eceae4"/>';
+    s += '<text x="' + cx(ch) + '" y="24" text-anchor="middle" font-size="12.5" font-weight="700" fill="#5b616b">' + ch + '화</text>';
+  }
+  D.promises.forEach(function (p, i) {
+    var y = T + RH * i + RH / 2, over = isOverdue(p), end = p.payoff || maxCh;
+    var fill = p.state === 'paid' ? '#b7e4c7' : p.state === 'dropped' ? '#dcdcdc' : over ? 'url(#stripe)' : '#c9d3f2';
+    var stroke = p.state === 'paid' ? '#2f9e5b' : p.state === 'dropped' ? '#999' : over ? '#d63c3c' : '#3b5bdb';
+    s += '<text x="12" y="' + (y + 1) + '" font-size="13.5" font-weight="600" fill="#22252b" data-ref="' + p.id + '" style="cursor:pointer">' + esc(p.title) + '</text>';
+    s += '<text x="12" y="' + (y + 17) + '" font-size="11.5" fill="' + (over ? '#d63c3c' : '#8a909a') + '">' + STATE_LABEL[p.state] + (over ? ' · 회수 지연 (' + (maxCh - p.planted) + '화째)' : '') + '</text>';
+    s += '<rect x="' + cx(p.planted) + '" y="' + (y - 9) + '" width="' + Math.max(4, cx(end) - cx(p.planted) + (p.payoff ? 0 : CW / 2 - 4)) + '" height="18" rx="9" fill="' + fill + '" stroke="' + stroke + '" stroke-width="1.5"' + (p.payoff ? '' : ' stroke-dasharray="5 3"') + '><title>' + esc(p.title + ': ' + p.planted + '화 심음' + (p.payoff ? ' → ' + p.payoff + '화 회수' : ' → 아직 회수 안 됨')) + '</title></rect>';
+    s += '<circle cx="' + cx(p.planted) + '" cy="' + y + '" r="7" fill="#fff" stroke="' + stroke + '" stroke-width="2.5"/>';
+    if (p.payoff) s += '<circle cx="' + cx(p.payoff) + '" cy="' + y + '" r="8" fill="' + stroke + '"/><path d="M' + (cx(p.payoff) - 4) + ',' + y + ' l3,3 l5,-6" stroke="#fff" stroke-width="2" fill="none"/>';
+    else s += '<text x="' + (cx(maxCh) + CW / 2 - 8) + '" y="' + (y + 4) + '" text-anchor="end" font-size="11" font-weight="700" fill="' + stroke + '">?</text>';
+  });
+  $('#prm-chart').innerHTML = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="복선 지도">' + s + '</svg>' +
+    '<div class="legend"><span><i class="dot" style="border:2.5px solid #3b5bdb"></i>심은 화</span><span><i class="dot" style="background:#2f9e5b"></i>회수한 화</span><span><i class="lline" style="border-color:#3b5bdb;border-top-style:dashed"></i>아직 회수 전</span><span><i class="dot" style="background:#f3a5a5"></i>회수 지연(심은 지 ' + OVERDUE_GAP + '화 이상)</span></div>';
+  $('#prm-board').innerHTML = ['planted', 'active', 'paid', 'dropped'].map(function (st) {
+    var list = D.promises.filter(function (p) { return p.state === st; });
+    return '<div class="col card"><h4>' + STATE_LABEL[st] + '<span class="hint">' + list.length + '</span></h4>' +
+      (list.length ? list.map(function (p) {
+        var over = isOverdue(p), iss = issuesByRef[p.id] || [];
+        return '<div class="pcard' + (over ? ' over' : '') + '" id="prm-' + p.id + '"><div class="t">' + esc(p.title) + '</div><div class="s">' + p.planted + '화 심음' + (p.payoff ? ' → ' + p.payoff + '화 회수' : ' · 회수 전 (' + (maxCh - p.planted) + '화 경과)') + '</div>' +
+          (over ? '<div style="margin-top:4px"><span class="chip err">회수 지연</span></div>' : '') +
+          iss.map(function (i) { return '<div style="margin-top:4px">' + sevBadge(i.severity) + ' <button class="rowbtn" data-issue="' + i.id + '" style="font-size:13px">' + esc(i.title) + '</button></div>'; }).join('') + '</div>';
+      }).join('') : '<div class="hint">없음</div>') + '</div>';
+  }).join('');
+}
+
+/* ---------- report ---------- */
+var repFilter = '전체';
+function renderReport() {
+  var cats = ['전체'].concat(D.issues.map(function (i) { return i.category; }).filter(function (c, i, a) { return a.indexOf(c) === i; }));
+  $('#filters').innerHTML = cats.map(function (c) {
+    var n = c === '전체' ? D.issues.length : D.issues.filter(function (i) { return i.category === c; }).length;
+    return '<button data-cat="' + esc(c) + '" class="' + (c === repFilter ? 'on' : '') + '">' + esc(c) + ' ' + n + '</button>';
+  }).join('');
+  var shown = D.issues.filter(function (i) { return repFilter === '전체' || i.category === repFilter; });
+  $('#report').innerHTML = SEV_ORDER.map(function (sev) {
+    var list = shown.filter(function (i) { return i.severity === sev; });
+    if (!list.length) return '';
+    return '<h2 class="group-h" id="grp-' + sev + '">' + sevBadge(sev) + ' ' + list.length + '건 <span class="hint">' + { error: '이야기 사실이 서로 맞지 않아요. 꼭 고쳐야 해요.', warning: '독자가 어색하게 느낄 수 있어요.', info: '참고만 하세요. 의도한 것이라면 그대로 둬도 돼요.' }[sev] + '</span></h2>' +
+      list.map(function (i) {
+        return '<article class="card issue ' + SEV[sev].cls + '" id="iss-' + i.id + '"><header>' + sevBadge(sev) + '<span class="chip">' + esc(i.category) + '</span><h3>' + esc(i.title) + '</h3><span class="id">' + esc(i.id) + '</span></header><dl>' +
+          '<dt>위치</dt><dd>' + (i.chapter ? (chByNo[i.chapter] ? '<button class="ref" data-card="' + i.chapter + '" style="--c:#3b5bdb">' + chTitle(i.chapter) + '</button>' : i.chapter + '화') : '') + i.refs.map(function (r) { return refBtn(r, i.chapter); }).join('') + '</dd>' +
+          '<dt>왜 문제인가요?</dt><dd>' + esc(i.message) + '</dd>' +
+          '<dt>근거 (원고 인용)</dt><dd>' + i.evidence.map(function (ev) { return '<blockquote>' + esc(ev.quote) + '<cite>' + esc(ev.doc) + '</cite></blockquote>'; }).join('') + '</dd>' +
+          '<dt>이렇게 고쳐 보세요</dt><dd><ol>' + i.suggestions.map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('') + '</ol></dd></dl></article>';
+      }).join('');
+  }).join('') || '<p class="hint">이 분류에는 문제가 없어요.</p>';
+  var ck = D.coverage.filter(function (c) { return c.status === 'checked'; }), sk = D.coverage.filter(function (c) { return c.status !== 'checked'; });
+  $('#coverage').innerHTML =
+    '<div class="card"><h3 style="font-size:15px;margin-bottom:6px"><span class="ck">✓</span> 검사한 항목 ' + ck.length + '</h3><ul class="list">' + ck.map(function (c) { return '<li><span class="ck">✓</span>' + esc(c.check) + '</li>'; }).join('') + '</ul></div>' +
+    '<div class="card"><h3 style="font-size:15px;margin-bottom:6px"><span class="sk">–</span> 건너뛴 항목 ' + sk.length + '</h3><ul class="list">' + (sk.length ? sk.map(function (c) { return '<li style="display:block"><span class="sk">–</span> <b>' + esc(c.check) + '</b><div class="hint">' + esc(c.reason || '사유 없음') + '</div></li>'; }).join('') : '<li class="hint">모든 항목을 검사했어요.</li>') + '</ul>' +
+    '<p class="hint">건너뛴 항목은 “문제 없음”이 아니라 “아직 확인하지 않음”이라는 뜻이에요.</p></div>';
+}
+$('#filters').addEventListener('click', function (e) { var b = e.target.closest('[data-cat]'); if (b) { repFilter = b.dataset.cat; renderReport(); } });
+
+/* ---------- boot ---------- */
+renderHeader();
+renderOverview();
+renderLegend();
+setChapter(maxCh);
+renderTimeline();
+renderFlow();
+renderPromises();
+renderReport();
+})();
+</script>
+</body>
+</html>

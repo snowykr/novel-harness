@@ -30,6 +30,16 @@
 | 91 | blackzhanzhan/novel_agent | Flask + Dify, 작품별 Git 저장소 | `world_model.md`(고정 규칙과 가설 분리) | ETag 검사, 저장 시 리뷰 무효화, 오래된 리뷰로는 확정 불가 | 경로 지정 커밋, draft 브랜치 → merge | **커밋 결합 리뷰 무효화**, draft 브랜치 / hard reset 롤백 |
 | 0 | hanariago/korean-webnovel-ai-writer | 한국어 Claude Code plugin + stdlib Python | `ledger/{entities,facts,timeline,episode-meta}.yaml`, 약속(복선) 문서 | 화 순서, 별칭 충돌, 참조, 약속 상태기계(planted→active→paid/dropped), Write/Edit 경로 가드, 한국어 가독성(M1)과 말투(M2) 검사 | staging → 한 번의 로컬 커밋 | **한국어 원장과 검사 스크립트** / `add -A` 후 롤백이 HEAD를 복원하지 못함 |
 
+## 추가 조사 (v1 방향 전환: 검수·시각화·비개발자 UX)
+
+| ★ | 대상 | 확인한 것 | 가져올 것 / 주의 |
+|---|---|---|---|
+| 219 | goat-si/goat (MIT) | 자체 데스크톱/모바일 앱. Codex는 `codex app-server` JSON-RPC, Claude Code는 `stream-json`으로 구동. 에이전트 지침에서 표 → `mermaid` → `chart-json` → `live-html` 순서를 권장(`crates/goat2-host-core/src/core/instructions.rs:181`). Mermaid는 Pele로 SVG 렌더링하고 DOMPurify를 적용. `live-html`은 `sandbox="allow-scripts allow-forms"`, CSP `default-src 'none'`. `artifact.*`로 버전 관리(`expectedVersion`) | **가장 가벼운 표현부터**, 다시 볼 결과물만 보존, 고정 템플릿에 이스케이프한 텍스트만 넣기. 단, goat의 렌더러가 Codex·Claude 기본 UI에서도 동작하는 것은 아님 |
+| 71.5k | code-yeongyu/oh-my-openagent (SUL 1.0) | OpenCode, Codex Light, Native가 별도 배포물. Codex 훅: PreToolUse `permissionDecision: deny`, PostToolUse `decision:block`, Stop 재개, SubagentStop 증거 영수증 검사, SessionStart/PostCompact 규칙 재주입. 설치기가 훅 정의 SHA-256으로 `trusted_hash` 기록 | 훅 패턴(조기 거부, 증거 검사, 멱등 체크포인트, 상태 주입). **라이선스 때문에 코드 재사용 불가, 패턴만 독립 구현** |
+| - | ChatGPT.app 번들 `visualize` 1.0.132 | `$visualize` 스킬: HTML 조각(1MB 미만, fetch 금지)을 쓰고 최종 응답에 `visualize{"path":"/abs/..html"}` 한 줄 출력. 기본 폭 736px, `"mode":"wide"`는 최대 1024px. `plan` 스킬의 diagrams 레퍼런스는 "Mermaid 렌더링 여부는 뷰어 확인 후"라고 명시 | Codex 앱 전용 대화형 그림 경로. 플러그인 간 의존성 필드가 없으므로 가용할 때만 사용 |
+| - | Codex 공식 `google-drive` 플러그인 0.1.7 | `skills`(Drive/Docs/Sheets/Slides/댓글) + `apps` 커넥터. Docs `_batch_update_document`(직접 수정, 제안 모드 아님), `write_control.requiredRevisionId`, 댓글 `bulk_update_file_comments`, Sheets `get_range`/`batch_update_spreadsheet`, `list_file_revisions`/`fetch_file_revision` | Docs 모드의 원격 I/O 전담. 우리 MCP는 넘겨받은 본문만 검사. 버전 이름 지정과 이전 버전 복원 도구는 확인하지 못함 |
+| - | Codex CLI 렌더링 | 로컬 0.146.0. Mermaid TUI 렌더링은 0.156.0(PR #46054)부터, 미지원·오류 도형은 원문 표시 | CLI에서는 표·화살표와 파일 경로를 기본으로 |
+
 ## 공통 관찰
 
 1. **정본 판정을 코드로 하는 프로젝트는 소수다.** 대부분 "필수 검사"를 프롬프트에 적어 두는 수준이다. 코드 게이트가 있는 곳(webnovel-writer, inkos, korean-webnovel, novel_agent)도 의미 판단은 모델에 맡긴다. 강제 가능한 것은 스키마, 참조 무결성, 상태기계, 시간 순서, 해시 결합, 경로 권한이다.

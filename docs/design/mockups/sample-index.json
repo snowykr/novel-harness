@@ -1,0 +1,102 @@
+{
+  "project": { "title": "잿빛 왕관의 계승자", "updatedAt": "2026-12-17T14:20:00+09:00" },
+  "entities": [
+    { "id": "CHAR-001", "type": "character", "name": "이서하", "aliases": ["서하", "은빛 검"], "summary": "은월기사단의 견습 기사. 3년 전 실종된 오빠 서준을 찾고 있으며, 4화에서 월광 각인을 각성한다.", "status": "canon", "faction": "FAC-01", "firstChapter": 1 },
+    { "id": "CHAR-002", "type": "character", "name": "강도윤", "aliases": ["단장", "강 경"], "summary": "은월기사단장이자 서하의 스승. 상단과 비밀 거래를 해 왔고 7화에서 교단 편으로 돌아선다.", "status": "canon", "faction": "FAC-01", "firstChapter": 1 },
+    { "id": "CHAR-003", "type": "character", "name": "유하람", "aliases": ["하람", "상단 아가씨"], "summary": "하란 상단의 후계자. 아버지 몰래 서하를 돕고 서하에게 마음을 품는다.", "status": "canon", "faction": "FAC-03", "firstChapter": 3 },
+    { "id": "CHAR-004", "type": "character", "name": "백무진", "aliases": ["대사제", "흑염의 목소리"], "summary": "흑염교단의 대사제. 잿빛 왕관을 되찾아 옛 왕조를 부활시키려 한다.", "status": "canon", "faction": "FAC-02", "firstChapter": 2 },
+    { "id": "CHAR-005", "type": "character", "name": "이서준", "aliases": ["서준", "오라버니"], "summary": "서하의 오빠. 실종된 뒤 교단 간부가 되었으나 속내는 알 수 없다. 8화에서 왕관을 서하에게 넘긴다.", "status": "canon", "faction": "FAC-02", "firstChapter": 8 },
+    { "id": "CHAR-006", "type": "character", "name": "한소율", "aliases": ["소율"], "summary": "서하의 기사단 동기이자 단짝. 6화 벨카르 공방전에서 서하를 감싸고 전사한다.", "status": "canon", "faction": "FAC-01", "firstChapter": 1 },
+    { "id": "CHAR-007", "type": "character", "name": "유마르덴", "aliases": ["마르덴", "상단주"], "summary": "하란 상단주이자 하람의 아버지. 이익을 위해 기사단장과도, 교단과도 거래한다.", "status": "canon", "faction": "FAC-03", "firstChapter": 3 },
+    { "id": "CHAR-008", "type": "character", "name": "연화", "aliases": ["안개숲의 마녀"], "summary": "안개숲에 사는 마녀. 서하와 '대가는 나중에'라는 계약을 맺는다.", "status": "canon", "firstChapter": 4 },
+    { "id": "CHAR-009", "type": "character", "name": "카엘", "aliases": ["그림자"], "summary": "교단의 암살자. 무진의 명으로 서하를 추적한다. 뺨에 오래된 흉터가 있다.", "status": "canon", "faction": "FAC-02", "firstChapter": 2 },
+    { "id": "FAC-01", "type": "faction", "name": "은월기사단", "aliases": ["기사단"], "summary": "회색성을 지키는 왕국 기사단.", "status": "canon", "firstChapter": 1 },
+    { "id": "FAC-02", "type": "faction", "name": "흑염교단", "aliases": ["교단"], "summary": "옛 왕조의 부활을 꿈꾸는 비밀 교단.", "status": "canon", "firstChapter": 1 },
+    { "id": "FAC-03", "type": "faction", "name": "하란 상단", "aliases": ["상단"], "summary": "남부 항구를 장악한 거대 상단.", "status": "canon", "firstChapter": 3 },
+    { "id": "LOC-001", "type": "location", "name": "회색성", "aliases": ["왕도"], "summary": "왕국의 수도. 은월기사단 본부가 있다.", "status": "canon", "firstChapter": 1 },
+    { "id": "LOC-002", "type": "location", "name": "안개숲", "aliases": [], "summary": "회색성 서쪽의 마법 숲. 연화가 산다.", "status": "canon", "firstChapter": 4 },
+    { "id": "LOC-003", "type": "location", "name": "하란 항구", "aliases": ["항구"], "summary": "남부 최대의 무역항. 벨카르 요새까지 말로 닷새 거리.", "status": "canon", "firstChapter": 3 },
+    { "id": "LOC-004", "type": "location", "name": "벨카르 요새", "aliases": ["북부 요새"], "summary": "북쪽 국경의 요새. 교단과의 최전선.", "status": "canon", "firstChapter": 6 },
+    { "id": "ITEM-001", "type": "item", "name": "잿빛 왕관", "aliases": ["왕관"], "summary": "옛 왕조의 상징. 진짜 주인의 피에만 반응한다고 전해진다.", "status": "canon", "firstChapter": 2 },
+    { "id": "RULE-001", "type": "rule", "name": "월광 각인", "aliases": ["각인"], "summary": "달빛 아래에서만 발동하는 고대 문장의 힘.", "status": "canon", "firstChapter": 4 }
+  ],
+  "relations": [
+    { "id": "REL-001", "from": "CHAR-001", "to": "CHAR-005", "label": "남매", "kind": "family", "validFrom": 1, "validTo": null, "directed": false, "status": "canon", "evidence": { "doc": "manuscript/CH-001.md", "chapter": 1, "quote": "오빠가 사라진 지 꼭 3년째 되는 밤이었다." } },
+    { "id": "REL-002", "from": "CHAR-002", "to": "CHAR-001", "label": "스승과 제자", "kind": "ally", "validFrom": 1, "validTo": 6, "directed": true, "status": "canon", "evidence": { "doc": "manuscript/CH-001.md", "chapter": 1, "quote": "\"검을 낮춰라, 서하. 내가 가르친 대로.\"" } },
+    { "id": "REL-003", "from": "CHAR-002", "to": "CHAR-001", "label": "배신", "kind": "enemy", "validFrom": 7, "validTo": null, "directed": true, "status": "canon", "evidence": { "doc": "manuscript/CH-007.md", "chapter": 7, "quote": "도윤의 검끝이 처음으로 서하를 향했다." } },
+    { "id": "REL-004", "from": "CHAR-001", "to": "CHAR-006", "label": "단짝 동기", "kind": "ally", "validFrom": 1, "validTo": 6, "directed": false, "status": "canon", "evidence": { "doc": "manuscript/CH-001.md", "chapter": 1, "quote": "소율은 언제나처럼 서하의 등 뒤를 지켰다." } },
+    { "id": "REL-005", "from": "CHAR-003", "to": "CHAR-001", "label": "연심", "kind": "romance", "validFrom": 5, "validTo": null, "directed": true, "status": "proposed", "evidence": { "doc": "plot/arcs/ARC-02.yaml", "chapter": 5, "quote": "하람의 감정선은 5화 축제에서 시작 (작가 메모, 원고 미확정)" } },
+    { "id": "REL-006", "from": "CHAR-007", "to": "CHAR-003", "label": "부녀", "kind": "family", "validFrom": 3, "validTo": null, "directed": false, "status": "canon", "evidence": { "doc": "manuscript/CH-003.md", "chapter": 3, "quote": "\"아버지, 이 사람들은 손님이에요.\"" } },
+    { "id": "REL-007", "from": "CHAR-009", "to": "CHAR-004", "label": "주종", "kind": "member", "validFrom": 2, "validTo": null, "directed": true, "status": "canon", "evidence": { "doc": "manuscript/CH-002.md", "chapter": 2, "quote": "카엘은 대사제의 그림자 앞에 무릎을 꿇었다." } },
+    { "id": "REL-008", "from": "CHAR-002", "to": "CHAR-004", "label": "밀약", "kind": "ally", "validFrom": 7, "validTo": null, "directed": false, "status": "canon", "evidence": { "doc": "manuscript/CH-007.md", "chapter": 7, "quote": "\"약속대로 요새는 열렸소, 대사제.\"" } },
+    { "id": "REL-009", "from": "CHAR-005", "to": "CHAR-004", "label": "교단 간부", "kind": "member", "validFrom": 8, "validTo": null, "directed": true, "status": "canon", "evidence": { "doc": "manuscript/CH-008.md", "chapter": 8, "quote": "서준의 가슴에 새겨진 흑염 문장이 번뜩였다." } },
+    { "id": "REL-010", "from": "CHAR-001", "to": "CHAR-008", "label": "계약", "kind": "other", "validFrom": 4, "validTo": null, "directed": false, "status": "canon", "evidence": { "doc": "manuscript/CH-004.md", "chapter": 4, "quote": "\"대가는 나중에 받겠다. 잊지 마라, 아가씨.\"" } },
+    { "id": "REL-011", "from": "CHAR-009", "to": "CHAR-001", "label": "추적", "kind": "enemy", "validFrom": 2, "validTo": null, "directed": true, "status": "canon", "evidence": { "doc": "manuscript/CH-002.md", "chapter": 2, "quote": "그 얼굴이다. 카엘은 소리 없이 지붕 위를 따라 걸었다." } },
+    { "id": "REL-012", "from": "CHAR-007", "to": "CHAR-002", "label": "비밀 거래", "kind": "other", "validFrom": 3, "validTo": 6, "directed": false, "status": "canon", "evidence": { "doc": "manuscript/CH-003.md", "chapter": 3, "quote": "장부 마지막 줄에 익숙한 서명이 있었다. 강도윤." } },
+    { "id": "REL-013", "from": "CHAR-001", "to": "CHAR-003", "label": "동행", "kind": "ally", "validFrom": 3, "validTo": null, "directed": false, "status": "canon", "evidence": { "doc": "manuscript/CH-003.md", "chapter": 3, "quote": "\"저도 같이 가겠어요. 길은 제가 더 잘 알아요.\"" } },
+    { "id": "REL-014", "from": "CHAR-008", "to": "CHAR-005", "label": "옛 스승", "kind": "other", "validFrom": 4, "validTo": null, "directed": true, "status": "canon", "evidence": { "doc": "manuscript/CH-004.md", "chapter": 4, "quote": "\"네 오라비도 그 자리에 서 있었지.\"" } },
+    { "id": "REL-015", "from": "CHAR-001", "to": "ITEM-001", "label": "소유", "kind": "other", "validFrom": 8, "validTo": null, "directed": true, "status": "canon", "evidence": { "doc": "manuscript/CH-008.md", "chapter": 8, "quote": "서준은 왕관을 서하의 품에 밀어 넣었다." } }
+  ],
+  "events": [
+    { "id": "EVT-001", "title": "회색성 습격", "storyTime": "1024-03-02", "chapter": 1, "participants": ["CHAR-001", "CHAR-002", "CHAR-006"], "location": "LOC-001", "summary": "흑염 기사들이 회색성을 습격한다. 도윤이 서하를 구한다.", "causes": [] },
+    { "id": "EVT-002", "title": "서준의 인장 발견", "storyTime": "1024-03-03", "chapter": 1, "participants": ["CHAR-001", "CHAR-006"], "location": "LOC-001", "summary": "습격자의 시체에서 서준의 인장이 나온다.", "causes": ["EVT-001"] },
+    { "id": "EVT-003", "title": "카엘의 첫 추적", "storyTime": "1024-03-05", "chapter": 2, "participants": ["CHAR-009", "CHAR-001"], "location": "LOC-001", "summary": "무진의 명을 받은 카엘이 서하를 찾아낸다.", "causes": ["EVT-002"] },
+    { "id": "EVT-004", "title": "하람과의 만남", "storyTime": "1024-03-09", "chapter": 3, "participants": ["CHAR-001", "CHAR-003"], "location": "LOC-003", "summary": "서준의 흔적을 좇아 온 항구에서 하람을 만난다.", "causes": ["EVT-002"] },
+    { "id": "EVT-005", "title": "비밀 장부 발견", "storyTime": "1024-03-10", "chapter": 3, "participants": ["CHAR-001", "CHAR-003", "CHAR-007"], "location": "LOC-003", "summary": "상단 장부에서 기사단장 도윤의 서명을 발견한다.", "causes": ["EVT-004"] },
+    { "id": "EVT-006", "title": "연화와의 계약", "storyTime": "1024-03-14", "chapter": 4, "participants": ["CHAR-001", "CHAR-008", "CHAR-003"], "location": "LOC-002", "summary": "각인의 비밀을 얻는 대신 '대가는 나중에' 치르기로 한다.", "causes": ["EVT-005"] },
+    { "id": "EVT-007", "title": "항구 축제의 밤", "storyTime": "1024-03-28", "chapter": 5, "participants": ["CHAR-003", "CHAR-001", "CHAR-009"], "location": "LOC-003", "summary": "하람이 마음을 전하려 하지만 카엘이 나타난다.", "causes": ["EVT-006"] },
+    { "id": "EVT-008", "title": "벨카르 공방전 · 소율 전사", "storyTime": "1024-03-28", "chapter": 6, "participants": ["CHAR-001", "CHAR-002", "CHAR-006", "CHAR-004"], "location": "LOC-004", "summary": "교단의 대공세. 소율이 서하를 감싸고 숨을 거둔다.", "causes": ["EVT-003"] },
+    { "id": "EVT-009", "title": "도윤의 배신", "storyTime": "1024-04-02", "chapter": 7, "participants": ["CHAR-002", "CHAR-001", "CHAR-004"], "location": "LOC-004", "summary": "도윤이 요새 문을 열고 대사제 편에 선다.", "causes": ["EVT-005", "EVT-008"] },
+    { "id": "EVT-010", "title": "서준의 정체", "storyTime": "1024-04-05", "chapter": 8, "participants": ["CHAR-001", "CHAR-005"], "location": "LOC-004", "summary": "서준이 교단 간부로 나타나고, 서하는 그제야 진실을 안다.", "causes": ["EVT-009"] },
+    { "id": "EVT-011", "title": "잿빛 왕관 인계", "storyTime": "1024-04-06", "chapter": 8, "participants": ["CHAR-001", "CHAR-005"], "location": "LOC-004", "summary": "서준이 왕관을 서하에게 넘기고 사라진다.", "causes": ["EVT-010"] },
+    { "id": "EVT-012", "title": "한낮의 탈출", "storyTime": "1024-04-11", "chapter": 9, "participants": ["CHAR-001", "CHAR-003", "CHAR-009"], "location": "LOC-003", "summary": "카엘의 추격 속에 서하가 한낮에 각인을 쓰며 배로 탈출한다.", "causes": ["EVT-011"] },
+    { "id": "EVT-013", "title": "회색성 귀환", "storyTime": "1024-04-15", "chapter": 10, "participants": ["CHAR-001", "CHAR-003"], "location": "LOC-001", "summary": "왕관을 품고 폐허가 된 회색성으로 돌아온다.", "causes": ["EVT-012"] },
+    { "id": "EVT-014", "title": "대사제와의 대면", "storyTime": "1024-04-16", "chapter": 10, "participants": ["CHAR-001", "CHAR-004", "CHAR-005"], "location": "LOC-001", "summary": "무진이 왕관의 진짜 주인을 주장하며 서하 앞에 선다.", "causes": ["EVT-013"] }
+  ],
+  "arcs": [
+    { "id": "ARC-01", "title": "잿빛 서막", "chapters": [1, 2, 3], "goal": "서준의 흔적을 찾아 회색성을 떠난다" },
+    { "id": "ARC-02", "title": "안개와 각인", "chapters": [4, 5, 6], "goal": "월광 각인을 얻고 첫 상실을 겪는다" },
+    { "id": "ARC-03", "title": "배신의 계절", "chapters": [7, 8, 9, 10], "goal": "배신과 진실 속에서 왕관을 지킨다" }
+  ],
+  "chapters": [
+    { "no": 1, "title": "회색성의 밤", "arc": "ARC-01", "pov": "CHAR-001", "goal": "습격에서 살아남기", "conflict": "정체불명의 흑염 기사들이 성을 습격한다", "turn": "도윤이 서하를 구하며 서준의 이름을 입에 올린다", "hook": "습격자의 시체에서 서준의 인장이 발견된다", "tension": 3, "characters": ["CHAR-001", "CHAR-002", "CHAR-006"], "reveals": ["서준이 3년 전 실종되었다"], "wordCount": 6200 },
+    { "no": 2, "title": "그림자의 추적", "arc": "ARC-01", "pov": "CHAR-009", "goal": "인장을 가진 견습 기사를 찾기", "conflict": "기사단의 경계가 삼엄하다", "turn": "카엘이 서하의 얼굴에서 서준을 본다", "hook": "카엘이 '왕관의 피'라고 중얼거린다", "tension": 2, "characters": ["CHAR-009", "CHAR-004", "CHAR-001"], "reveals": ["교단이 잿빛 왕관을 찾고 있다"], "wordCount": 5400 },
+    { "no": 3, "title": "하란의 항구", "arc": "ARC-01", "pov": "CHAR-001", "goal": "서준의 흔적을 좇아 항구로 가기", "conflict": "상단이 정보를 대가로 위험한 의뢰를 요구한다", "turn": "하람이 몰래 장부를 보여준다", "hook": "장부에 단장 도윤의 서명이 있다", "tension": 3, "characters": ["CHAR-001", "CHAR-003", "CHAR-007"], "reveals": ["상단과 기사단장의 비밀 거래"], "wordCount": 9800 },
+    { "no": 4, "title": "안개숲의 마녀", "arc": "ARC-02", "pov": "CHAR-001", "goal": "월광 각인의 비밀을 알아내기", "conflict": "연화가 대가 없는 도움은 없다며 계약을 요구한다", "turn": "서하가 '대가는 나중에'라는 조건으로 계약한다", "hook": "각인이 깨어나며 서하의 눈이 은빛으로 빛난다", "tension": 4, "characters": ["CHAR-001", "CHAR-008", "CHAR-003"], "reveals": ["월광 각인은 달빛 아래에서만 발동한다", "연화는 서준을 알고 있다"], "wordCount": 6800 },
+    { "no": 5, "title": "항구의 축제", "arc": "ARC-02", "pov": "CHAR-003", "goal": "서하에게 마음을 전하기", "conflict": "상단주가 하람의 혼처를 정해 버린다", "turn": "서하가 '오빠는 교단에 있다'고 털어놓는다", "hook": "축제 불꽃 사이로 카엘의 모습이 보인다", "tension": 2, "characters": ["CHAR-003", "CHAR-001", "CHAR-007", "CHAR-009"], "reveals": [], "wordCount": 5900 },
+    { "no": 6, "title": "벨카르 공방전", "arc": "ARC-02", "pov": "CHAR-001", "goal": "북부 요새를 지키기", "conflict": "교단의 대규모 공세", "turn": "소율이 서하를 감싸고 전사한다", "hook": "도윤이 홀로 교단 진영으로 걸어간다", "tension": 5, "characters": ["CHAR-001", "CHAR-002", "CHAR-006", "CHAR-004", "CHAR-009"], "reveals": ["교단은 요새의 약점을 알고 있다"], "wordCount": 7400 },
+    { "no": 7, "title": "배신의 계절", "arc": "ARC-03", "pov": "CHAR-002", "goal": "교단과의 밀약을 이행하기", "conflict": "서하가 도윤을 막아선다", "turn": "도윤이 기사단을 배신하고 대사제 편에 선다", "hook": "무진이 '네 오빠가 기다린다'고 말한다", "tension": 5, "characters": ["CHAR-002", "CHAR-001", "CHAR-004"], "reveals": ["도윤은 오래전부터 교단과 내통했다"], "wordCount": 6100 },
+    { "no": 8, "title": "잿빛 왕관", "arc": "ARC-03", "pov": "CHAR-001", "goal": "서준을 만나기", "conflict": "서준이 교단 간부로 나타난다", "turn": "서준이 왕관을 서하에게 넘기고 사라진다", "hook": "왕관이 서하의 각인에 반응한다", "tension": 4, "characters": ["CHAR-001", "CHAR-005", "CHAR-006", "CHAR-004"], "reveals": ["서준은 교단 간부다"], "wordCount": 7000 },
+    { "no": 9, "title": "탈출", "arc": "ARC-03", "pov": "CHAR-003", "goal": "왕관을 지키며 항구를 빠져나가기", "conflict": "카엘의 집요한 추격", "turn": "서하가 한낮에 월광 각인을 사용한다", "hook": "", "tension": 3, "characters": ["CHAR-003", "CHAR-001", "CHAR-009", "CHAR-007"], "reveals": [], "wordCount": 5600 },
+    { "no": 10, "title": "회색성으로", "arc": "ARC-03", "pov": "CHAR-001", "goal": "대사제와 대면하기", "conflict": "무진이 왕관의 진짜 주인을 주장한다", "turn": "왕관이 서하를 거부하는 듯한 환영을 보인다", "hook": "연화의 목소리: '이제 대가를 받을 때다'", "tension": 5, "characters": ["CHAR-001", "CHAR-004", "CHAR-005", "CHAR-003"], "reveals": ["왕관은 피가 아니라 맹세에 반응한다"], "wordCount": 7200 }
+  ],
+  "promises": [
+    { "id": "PRM-001", "title": "서준은 어디에 있나", "planted": 1, "payoff": 8, "state": "paid" },
+    { "id": "PRM-002", "title": "연화가 받을 '대가'", "planted": 4, "payoff": null, "state": "active" },
+    { "id": "PRM-003", "title": "잿빛 왕관의 진짜 주인", "planted": 8, "payoff": null, "state": "planted" },
+    { "id": "PRM-004", "title": "카엘의 뺨 흉터", "planted": 2, "payoff": 9, "state": "paid" }
+  ],
+  "issues": [
+    { "id": "ISS-001", "severity": "error", "category": "인물", "title": "사망한 인물이 다시 등장해요", "message": "한소율은 6화 벨카르 공방전에서 숨을 거뒀는데, 8화에서 회상 표시 없이 대사를 하고 행동합니다. 독자는 소율이 살아 있는 것으로 오해할 수 있어요.", "refs": ["CHAR-006", "EVT-008"], "chapter": 8, "evidence": [ { "doc": "manuscript/CH-006.md", "quote": "소율의 손이 서하의 소매에서 힘없이 미끄러졌다. 숨은 더 이상 이어지지 않았다." }, { "doc": "manuscript/CH-008.md", "quote": "\"늦었잖아.\" 소율이 투덜거리며 서하의 어깨를 툭 쳤다." } ], "suggestions": ["8화 장면을 회상(꿈·환영)으로 바꾸고 장면 전환을 분명히 표시하세요.", "소율을 살릴 계획이라면 6화의 사망 묘사를 '중상'으로 고치세요.", "8화의 대사를 다른 기사단 동료에게 옮기세요."] },
+    { "id": "ISS-002", "severity": "error", "category": "타임라인", "title": "같은 날 두 곳에 있는 주인공", "message": "서하가 3월 28일에 하란 항구(5화)와 벨카르 요새(6화)에 동시에 있습니다. 설정상 두 곳은 말로 닷새 거리예요.", "refs": ["CHAR-001", "EVT-007", "EVT-008", "LOC-003", "LOC-004"], "chapter": 6, "evidence": [ { "doc": "manuscript/CH-005.md", "quote": "축제 사흘째, 3월 28일 밤. 하란 항구는 불꽃으로 가득했다." }, { "doc": "manuscript/CH-006.md", "quote": "3월 28일 새벽, 벨카르의 성벽 위에서 서하는 검을 뽑았다." } ], "suggestions": ["5화 축제 날짜를 3월 22일 이전으로 당기세요.", "6화를 4월 초로 미루고, 7화 이후 날짜도 함께 조정하세요."] },
+    { "id": "ISS-003", "severity": "warning", "category": "지식", "title": "알기 전에 이미 아는 비밀", "message": "서하는 8화에서 서준의 흑염 문장을 보고서야 오빠가 교단에 있다는 걸 알게 되는데, 5화에서 이미 확신에 찬 말로 털어놓습니다.", "refs": ["CHAR-001", "CHAR-005", "EVT-010"], "chapter": 5, "evidence": [ { "doc": "manuscript/CH-005.md", "quote": "\"오빠는... 교단에 있어. 난 알아.\"" }, { "doc": "manuscript/CH-008.md", "quote": "서준의 가슴에 새겨진 흑염 문장을 보고서야 서하는 모든 것을 깨달았다." } ], "suggestions": ["5화 대사를 의심 수준으로 약하게 바꾸세요. 예: \"혹시 오빠가 교단과...\"", "5화 이전에 서하가 단서를 얻는 장면을 추가하세요."] },
+    { "id": "ISS-004", "severity": "warning", "category": "복선", "title": "오래 회수되지 않은 복선: 연화의 '대가'", "message": "4화에서 심은 '대가는 나중에' 복선이 6화가 지나도록 진전이 없습니다. 10화 훅에서 다시 언급만 되었어요.", "refs": ["PRM-002", "CHAR-008", "EVT-006"], "chapter": 4, "evidence": [ { "doc": "manuscript/CH-004.md", "quote": "\"대가는 나중에 받겠다. 잊지 마라, 아가씨.\"" } ], "suggestions": ["11~12화에 회수 장면을 계획하세요.", "7~9화 중 한 곳에 대가의 정체를 암시하는 짧은 장면을 넣으세요."] },
+    { "id": "ISS-005", "severity": "warning", "category": "흐름", "title": "다음 화로 끌어당기는 훅이 없어요", "message": "9화는 모두가 잠드는 장면으로 조용히 끝납니다. 앞뒤 화에 비해 긴장이 풀리고 다음 화를 읽을 이유가 약해요.", "refs": ["CHAR-003"], "chapter": 9, "evidence": [ { "doc": "manuscript/CH-009.md", "quote": "배는 조용히 항구를 떠났고, 모두가 깊은 잠에 들었다." } ], "suggestions": ["마지막 문단에 작은 이상 징후를 넣으세요. 예: 왕관이 어둠 속에서 혼자 빛난다.", "10화 첫 장면(회색성의 연기)을 9화 끝에 미리 보여 주세요."] },
+    { "id": "ISS-006", "severity": "warning", "category": "설정", "title": "세계관 규칙과 어긋남: 한낮의 월광 각인", "message": "월광 각인은 달빛 아래에서만 발동한다는 규칙(4화)이 있는데, 9화에서 정오에 발동합니다.", "refs": ["RULE-001", "CHAR-001", "EVT-012"], "chapter": 9, "evidence": [ { "doc": "manuscript/CH-004.md", "quote": "각인은 달빛 아래에서만 깨어난다." }, { "doc": "manuscript/CH-009.md", "quote": "정오의 햇살 아래, 서하의 손등에서 은빛 각인이 타올랐다." } ], "suggestions": ["9화 탈출 시각을 밤으로 바꾸세요.", "왕관이 각인을 증폭한다는 설정을 8화에 먼저 심어 두세요."] },
+    { "id": "ISS-007", "severity": "info", "category": "관계", "title": "호칭이 갑자기 바뀌어요", "message": "하람은 5화까지 서하를 '기사님'이라 부르다가 9화에서 계기 없이 '서하야'라고 부릅니다.", "refs": ["CHAR-003", "CHAR-001"], "chapter": 9, "evidence": [ { "doc": "manuscript/CH-005.md", "quote": "\"기사님, 불꽃 보러 가실래요?\"" }, { "doc": "manuscript/CH-009.md", "quote": "\"서하야, 뛰어!\"" } ], "suggestions": ["두 사람이 가까워지며 호칭을 바꾸는 짧은 장면을 넣으세요.", "의도한 변화가 아니라면 9화 호칭을 '기사님'으로 통일하세요."] },
+    { "id": "ISS-008", "severity": "info", "category": "문장", "title": "설명 문단이 길게 이어져요", "message": "3화 중반에 하란 상단의 역사 설명이 약 1,800자 이어집니다. 3화 분량(9,800자)도 다른 화보다 40% 이상 깁니다.", "refs": ["FAC-03", "CHAR-007"], "chapter": 3, "evidence": [ { "doc": "manuscript/CH-003.md", "quote": "하란 상단은 300년 전 어느 어부의 작은 배 한 척에서 시작되었다. …(설명 1,800자 연속)" } ], "suggestions": ["설명을 하람과 마르덴의 대화 속으로 나눠 넣으세요.", "역사 일부는 이후 화로 미루세요."] }
+  ],
+  "coverage": [
+    { "check": "인물 생존·상태 일관성", "status": "checked" },
+    { "check": "관계 변화 근거", "status": "checked" },
+    { "check": "작중 날짜·장소 충돌", "status": "checked" },
+    { "check": "인물별 정보 획득 순서", "status": "checked" },
+    { "check": "세계관 규칙 위반", "status": "checked" },
+    { "check": "복선 심기·회수", "status": "checked" },
+    { "check": "화별 훅·긴장 곡선", "status": "checked" },
+    { "check": "호칭·말투 일관성", "status": "checked" },
+    { "check": "설명 밀도·분량", "status": "checked" },
+    { "check": "맞춤법·띄어쓰기", "status": "skipped", "reason": "맞춤법 검사기가 연결되어 있지 않아요." },
+    { "check": "문체 가이드 준수", "status": "skipped", "reason": "style/ 폴더에 문체 가이드 문서가 아직 없어요." }
+  ]
+}
