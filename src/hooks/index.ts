@@ -26,6 +26,8 @@ export function normalizeHookEvent(event: string): string {
     .toLowerCase();
 }
 
+const STOP_FAILED_MESSAGE = '[novel-harness] 이번 턴의 변경을 이력에 남기지 못했을 수 있어요(미보존). 다음 턴에 다시 해 볼게요.';
+
 /** 이미 파싱된 훅 입력으로 처리기를 실행한다. 예외는 fail-open. */
 export async function dispatchHook(
   event: string,
@@ -38,7 +40,10 @@ export async function dispatchHook(
   try {
     return { output: await handler(input, { event: name, cwd }) };
   } catch (err) {
-    return { output: {}, error: `훅 처리 중 오류(fail-open): ${(err as Error).message}` };
+    const error = `훅 처리 중 오류(fail-open): ${(err as Error).message}`;
+    // Stop은 턴을 막지 않되, 기록이 남지 않았을 수 있음을 작가에게 알린다.
+    if (name === 'stop') return { output: { systemMessage: STOP_FAILED_MESSAGE }, error };
+    return { output: {}, error };
   }
 }
 

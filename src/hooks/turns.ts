@@ -38,21 +38,24 @@ export interface QuestionReplyAnswer {
 }
 
 const REPLY_BLOCK = /<send_user_message_question_reply>([\s\S]*?)<\/send_user_message_question_reply>/g;
+/** 닫히지 않은 답 블록: 열린 태그부터 끝까지. */
+const UNCLOSED_REPLY = /<send_user_message_question_reply>[\s\S]*$/;
 
 /**
- * 질문 창 답 블록을 푼다. `rest`는 풀린 블록을 뺀 나머지 원문이다(블록 안 질문 문장은 모델이 쓴 것이라 작가 발화 대조에서 뺀다).
- * 풀리지 않는 블록은 `rest`에 그대로 남고 예외를 내지 않는다(훅은 fail-open).
+ * 질문 창 답 블록을 푼다. `rest`는 답 블록을 모두 뺀 나머지 원문이다(블록 안 질문 문장은 모델이 쓴 것이라 작가 발화 대조에서 뺀다).
+ * 풀리지 않는(깨진·닫히지 않은) 블록은 질문과 답을 가를 수 없어 `rest`에서도 빼고 답도 만들지 않는다.
+ * 원문은 턴 기록 `text`에 그대로 남는다. 예외는 내지 않는다(훅은 fail-open).
  */
 export function parseQuestionReplies(text: string): { answers: QuestionReplyAnswer[]; rest: string } {
   const answers: QuestionReplyAnswer[] = [];
-  const rest = text.replace(REPLY_BLOCK, (block, body: string) => {
+  const closed = text.replace(REPLY_BLOCK, (_block, body: string) => {
     let items: unknown;
     try {
       items = JSON.parse(body.trim());
     } catch {
-      return block;
+      return '';
     }
-    if (!Array.isArray(items)) return block;
+    if (!Array.isArray(items)) return '';
     for (const it of items) {
       if (!it || typeof it !== 'object') continue;
       const { question, answer } = it as { question?: unknown; answer?: unknown };
@@ -63,7 +66,7 @@ export function parseQuestionReplies(text: string): { answers: QuestionReplyAnsw
     }
     return '';
   });
-  return { answers, rest };
+  return { answers, rest: closed.replace(UNCLOSED_REPLY, '') };
 }
 
 export interface TurnInput {
@@ -129,7 +132,7 @@ export async function readTurns(ws: Workspace): Promise<TurnRecord[]> {
   return parseTurns(raw);
 }
 
-/** 작가 발화로 대조할 글: 풀린 질문 창 답 블록을 뺀 원문 + 풀린 답들. */
+/** 작가 발화로 대조할 글: 질문 창 답 블록(깨진 것 포함)을 모두 뺀 원문 + 풀린 답들. */
 function authorWords(t: TurnRecord): string[] {
   return [parseQuestionReplies(t.text).rest, ...(t.answers ?? []).map((a) => a.answer)];
 }

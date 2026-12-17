@@ -3,10 +3,11 @@
  * Codex는 `mcp_tool` 훅(nh_hook 도구)으로, 다른 호스트는 `nh hook <event>` 명령으로 같은 처리기를 부른다.
  */
 import path from 'node:path';
-import { exists } from '../core/fsx.js';
+import { NhError } from '../core/errors.js';
+import { exists, writeJson } from '../core/fsx.js';
 import { checkpointTurn } from '../core/history/index.js';
 import { workspaceStatus } from '../core/status.js';
-import { discoverWorkspaceRoot, openWorkspace, type Workspace } from '../core/workspace.js';
+import { NH_PATHS, discoverWorkspaceRoot, openWorkspace, readUnsaved, type Workspace } from '../core/workspace.js';
 import { denyReason, detectProtectedWrite } from './guard.js';
 import { bufferPendingTurn, recordTurn } from './turns.js';
 import type { HookContext, HookHandler } from './index.js';
@@ -46,7 +47,12 @@ export const sessionStart: HookHandler = async (_input, ctx) => {
     );
   }
   const st = await workspaceStatus(ws);
-  const lines = [`${TAG} 작품 폴더: ${ws.root}`, ...st.summary.slice(0, 6), rulesLine(ws.root)];
+  // 미보존 경고는 작가가 꼭 알아야 하는 남는 문제라 요약 자르기 전에 맨 앞에 둔다.
+  const unsaved = st.unsaved.length
+    ? [`이력에 남기지 못한 변경(미보존) ${st.unsaved.length}건이 있어요. 작가에게 먼저 알려 주세요.`]
+    : [];
+  const rest = st.summary.filter((l) => !l.startsWith('미보존 기록'));
+  const lines = [`${TAG} 작품 폴더: ${ws.root}`, ...unsaved, ...rest.slice(0, 6), rulesLine(ws.root)];
   return context('SessionStart', lines.join('\n'));
 };
 
@@ -115,11 +121,39 @@ export const preToolUse: HookHandler = async (input, ctx) => {
 
 // ───────────────────────── Stop ─────────────────────────
 
+/** Stop 기록이 예외로 멈추면 `.nh/unsaved.json`에 남겨 다음 세션에서 알린다(작품 락 없이, 원자적 쓰기). 기록도 못 하면 조용히 넘긴다. */
+async function recordStopFailure(ws: Workspace, message: string): Promise<void> {
+  try {
+    const unsaved = await readUnsaved(ws);
+    // 경로를 알 수 없어 비워 둔다. 다음에 기록이 보존되면 이 표시도 지워진다.
+    unsaved.push({ ts: new Date().toISOString(), title: '턴 기록 저장', paths: [], error: message });
+    await writeJson(ws.abs(NH_PATHS.unsaved), unsaved);
+  } catch {
+    // fail-open
+  }
+}
+
+/** 작가에게 보일 짧은 이유(경로·영어 오류문을 그대로 내보이지 않는다). */
+function stopFailureReason(err: unknown): string {
+  const code = err instanceof NhError ? err.code : undefined;
+  if (code === 'git-missing') return 'Git을 찾지 못했어요. 다음 턴에 다시 해 볼게요.';
+  if (code === 'locked') return '다른 작업이 작품을 쓰고 있었어요. 다음 턴에 다시 해 볼게요.';
+  return '다음 턴에 다시 해 볼게요.';
+}
+
 export const stop: HookHandler = async (_input, ctx) => {
   const ws = await findWorkspace(ctx.cwd);
   if (!ws) return {};
   // 바뀐 작가 파일과 `.nh/` 보존 상태(관찰·질문함·턴 기록 등)를 턴마다 기록한다.
-  const { changed, result, state } = await checkpointTurn(ws);
+  // 기록이 예외로 멈춰도(Git 없음, 락 대기 초과 등) 턴은 막지 않고 알림만 남긴다.
+  let outcome: Awaited<ReturnType<typeof checkpointTurn>>;
+  try {
+    outcome = await checkpointTurn(ws);
+  } catch (err) {
+    await recordStopFailure(ws, err instanceof Error ? err.message : String(err));
+    return { systemMessage: `${TAG} 이번 턴의 변경을 이력에 남기지 못했어요(미보존). ${stopFailureReason(err)}` };
+  }
+  const { changed, result, state } = outcome;
   if (result && !result.preserved) {
     return { systemMessage: `${TAG} 바뀐 파일 ${changed.length}개를 이력에 남기지 못했어요(미보존). ${result.error ?? ''}`.trim() };
   }

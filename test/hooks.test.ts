@@ -72,18 +72,32 @@ ${replyBlock([{ question: '이렇게 기록할까요?', answer: '맞아요, 기�
     expect(ev.map((e) => e.quote)).toEqual(['의도예요', '맞아요, 기록해 주세요', '참고로 한 마디']);
   });
 
-  it('풀리지 않는 블록은 원문만 남기고 예외를 내지 않는다', async () => {
+  it('풀리지 않는 블록은 원문만 남기고 예외를 내지 않는다. 그 블록은 작가 발화 대조에서 빠진다', async () => {
     const ws = await plainWorkspace();
-    const prompt = '<send_user_message_question_reply>\n[{"question":"어느 쪽이요?","answer":"앞쪽이요"\n</send_user_message_question_reply>';
-    expect(parseQuestionReplies(prompt)).toEqual({ answers: [], rest: prompt });
+    const prompt = '블록 밖 말\n<send_user_message_question_reply>\n[{"question":"어느 쪽이요?","answer":"앞쪽이요"\n</send_user_message_question_reply>';
+    expect(parseQuestionReplies(prompt)).toEqual({ answers: [], rest: '블록 밖 말\n' });
     expect(parseQuestionReplies('<send_user_message_question_reply>{"answer":"x"}</send_user_message_question_reply>').answers).toEqual([]);
     const r = await dispatchHook('UserPromptSubmit', { cwd: ws.root, prompt, turn_id: 'turn-bad' });
     expect(r.error).toBeUndefined();
     const [t] = await readTurns(ws);
     expect(t!.text).toBe(prompt);
     expect(t).not.toHaveProperty('answers');
-    // 남은 원문에는 그대로 대조된다.
-    expect((await turnEvidence(ws, ['앞쪽이요'])).map((e) => e.turnRef)).toEqual(['turn-bad']);
+    // 깨진 블록 안의 글(모델이 쓴 질문 포함)은 질문과 답을 가를 수 없어 증거가 아니다. 블록 밖 말은 증거다.
+    expect(await turnEvidence(ws, ['어느 쪽이요?'])).toEqual([]);
+    expect(await turnEvidence(ws, ['앞쪽이요'])).toEqual([]);
+    expect((await turnEvidence(ws, ['블록 밖 말'])).map((e) => e.turnRef)).toEqual(['turn-bad']);
+  });
+
+  it('닫히지 않은 답 블록도 질문 문장을 증거로 인정하지 않는다', async () => {
+    const ws = await plainWorkspace();
+    const prompt = '좋아요\n<send_user_message_question_reply>\n[{"question":"이대로 확정할까요?","answer":"네"}]';
+    expect(parseQuestionReplies(prompt)).toEqual({ answers: [], rest: '좋아요\n' });
+    await dispatchHook('UserPromptSubmit', { cwd: ws.root, prompt, turn_id: 'turn-open' });
+    expect((await readTurns(ws))[0]!.text).toBe(prompt);
+    expect(await turnEvidence(ws, ['이대로 확정할까요?'])).toEqual([]);
+    // 잘 풀린 블록 뒤에 깨진 블록이 있어도 풀린 답은 그대로 인정된다.
+    const mixed = `${replyBlock([{ question: '복선 회수는요?', answer: '9화에요' }])}\n<send_user_message_question_reply>{"question":"모델 문장"`;
+    expect(parseQuestionReplies(mixed)).toEqual({ answers: [{ question: '복선 회수는요?', answer: '9화에요' }], rest: '\n' });
   });
 });
 
@@ -185,6 +199,66 @@ describe('쓰기 가드(휴리스틱)', () => {
     // 작품이 아닌 폴더의 원고/는 막지 않는다.
     expect(await hit('Bash', { command: 'echo x > 원고/a.md' }, outside)).toBeNull();
   });
+
+  it('큰따옴표 안 백슬래시는 POSIX 규칙대로(\\ \\" \\$ \\` 만 이스케이프) 읽는다', () => {
+    expect(splitShell('touch "C:\\Users\\a b\\설정집\\x.md"', 'posix')[0]!.words).toEqual(['touch', 'C:\\Users\\a b\\설정집\\x.md']);
+    expect(splitShell('echo "a\\"b\\$c\\\\d\\e"', 'posix')[0]!.words).toEqual(['echo', 'a"b$c\\d\\e']);
+    // 따옴표 밖에서는 백슬래시가 다음 글자를 그대로 만든다.
+    expect(splitShell('rm 원고/새\\ 문서.md', 'posix')[0]!.words).toEqual(['rm', '원고/새 문서.md']);
+  });
+
+  it('도구의 workdir와 같은 명령 안 cd·pushd를 따라간다', async () => {
+    const ws = await plainWorkspace();
+    const outside = await makeTmp('밖');
+    dirs.push(outside);
+    const hit = (toolInput: unknown, cwd = outside) => detectProtectedWrite({ toolName: 'exec_command', toolInput, cwd });
+    // Codex exec의 workdir
+    expect(await hit({ cmd: 'rm 1화.md', workdir: path.join(ws.root, '원고') })).toMatchObject({ dir: '원고', rel: '원고/1화.md' });
+    expect(await hit({ cmd: 'echo x > 설정집/a.md', workdir: ws.root })).toMatchObject({ dir: '설정집' });
+    expect(await hit({ cmd: 'echo x > 검수/a.md', workdir: ws.root })).toBeNull();
+    // 글자 그대로의 cd
+    expect(await hit({ command: `cd "${ws.root}" && rm 원고/1화.md` })).toMatchObject({ dir: '원고', rel: '원고/1화.md' });
+    expect(await hit({ command: `cd "${path.join(ws.root, '원고')}" && echo x > 2화.md` })).toMatchObject({ rel: '원고/2화.md' });
+    expect(await hit({ command: 'cd 원고; touch new.md' }, ws.root)).toMatchObject({ rel: '원고/new.md' });
+    expect(await hit({ command: `pushd "${ws.root}" && popd && rm 원고/1화.md` })).toBeNull();
+    expect(await hit({ command: `pushd "${ws.root}" >/dev/null && mv 줄거리/a.md /tmp/a.md` })).toMatchObject({ dir: '줄거리' });
+    expect(await hit({ command: ['bash', '-lc', `cd '${ws.root}/설정집' && sed -i '' s/a/b/ 인물.md`] })).toMatchObject({ dir: '설정집' });
+    // 읽기만 하면 cd를 해도 막지 않는다.
+    expect(await hit({ command: `cd "${ws.root}" && cat 원고/1화.md > /tmp/out.txt` })).toBeNull();
+    // 대상 폴더를 알 수 없는 cd 뒤의 쓰기 + 보호 폴더 언급은 걸린다.
+    expect(await hit({ command: 'cd "$WORK"/원고 && rm 1화.md' }, ws.root)).toMatchObject({ dir: '원고' });
+    expect(await hit({ command: 'cd - && cd 설정집 && echo x > a.md' }, ws.root)).toMatchObject({ dir: '설정집' });
+    expect(await hit({ command: 'cd "$WORK" && rm 1화.md' }, ws.root)).toBeNull();
+    expect(await hit({ command: 'cd "$WORK" && ls 원고' }, ws.root)).toBeNull();
+  });
+
+  it('링크로 원고·설정집을 가리켜도 실제 경로로 잡는다', async () => {
+    const ws = await plainWorkspace();
+    const outside = await makeTmp('밖');
+    dirs.push(outside);
+    const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+    // 작품 안의 링크 폴더 → 원고
+    await fs.symlink(path.join(ws.root, '원고'), path.join(ws.root, '링크'), linkType);
+    // 작품 밖의 링크 → 설정집
+    await fs.symlink(path.join(ws.root, '설정집'), path.join(outside, '별칭'), linkType);
+    const hit = (toolName: string, toolInput: unknown, cwd: string) => detectProtectedWrite({ toolName, toolInput, cwd });
+    expect(await hit('Bash', { command: 'echo x > 링크/1화.md' }, ws.root)).toMatchObject({ dir: '원고', rel: '원고/1화.md' });
+    expect(await hit('Bash', { command: 'touch "링크/새 파일.md"' }, ws.root)).toMatchObject({ dir: '원고' });
+    expect(await hit('Write', { file_path: path.join(outside, '별칭', '인물', '이서하.md') }, outside)).toMatchObject({ dir: '설정집' });
+    expect(await hit('Bash', { command: "rm '별칭/새 폴더/없는 파일.md'" }, outside)).toMatchObject({ dir: '설정집' });
+    // 작품 폴더 자체가 링크 뒤에 있어도(작업 폴더가 링크 경로)
+    await fs.symlink(ws.root, path.join(outside, '작품 링크'), linkType);
+    expect(await hit('Bash', { command: 'rm 원고/1화.md' }, path.join(outside, '작품 링크'))).toMatchObject({ dir: '원고' });
+    expect(await hit('Bash', { command: `echo x > "${path.join(outside, '작품 링크', '검수 메모.md')}"` }, outside)).toBeNull();
+  });
+
+  it('.nh는 대소문자를 가리지 않고, 셸 문법 낱말 뒤 명령도 본다', async () => {
+    const ws = await plainWorkspace();
+    const hit = (command: string) => detectProtectedWrite({ toolName: 'Bash', toolInput: { command }, cwd: ws.root });
+    expect(await hit('rm .NH/questions.json')).toMatchObject({ dir: '.nh' });
+    expect(await hit('if true; then rm 원고/1화.md; fi')).toMatchObject({ dir: '원고' });
+    expect(await hit('for f in a; do touch 줄거리/$f.md; done')).toMatchObject({ dir: '줄거리' });
+  });
 });
 
 describe('훅 처리기', () => {
@@ -196,6 +270,16 @@ describe('훅 처리기', () => {
     expect(out.additionalContext).toContain('《달의 성》');
     expect(out.additionalContext).toContain(`workspace="${ws.root}"`);
     expect(out.additionalContext).toContain('원고/는 절대 고치지 않아요');
+  });
+
+  it('SessionStart는 미보존 경고를 요약 앞에 둔다(잘리지 않게)', async () => {
+    const ws = await plainWorkspace();
+    await fs.writeFile(ws.abs('.nh/unsaved.json'), JSON.stringify([{ ts: new Date().toISOString(), title: '턴 기록 저장', paths: [], error: 'x' }]));
+    const r = await dispatchHook('SessionStart', { cwd: ws.root });
+    const lines = (r.output.hookSpecificOutput as { additionalContext: string }).additionalContext.split('\n');
+    expect(lines[1]).toContain('미보존');
+    expect(lines.filter((l) => l.includes('미보존'))).toHaveLength(1);
+    expect(lines[2]).toContain('《달의 성》');
   });
 
   it('SessionStart는 등록 전 작품 폴더에 등록을 안내한다', async () => {
