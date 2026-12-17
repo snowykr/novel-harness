@@ -22,6 +22,11 @@ description: 원고·설정집·줄거리를 읽고 인물·관계·사건·순�
 3. **축별로 뽑기**(도구 설명의 모양을 따름):
    - 인물·세력·장소·규칙·물건·용어 → `entity` (별칭 포함)
    - 속성·상태(나이, 생사, 능력 조건, 소속) → `fact` (`kind`: 사실/믿음/소문/추론 구분 — 인물이 믿는 것과 사실을 섞지 않기)
+     - **검사는 `nh_observe_submit` 설명의 "fact 관례" 모양만 읽어요.** 특히 아래 네 가지는 꼭 그 모양으로 내요(안 그러면 이동 시간·규칙 위반·지식 역전을 못 잡아요):
+       - 이동 시간: `{subject:"은하 항구", predicate:"이동:서리 요새", value:"말로 닷새"}`
+       - 규칙 조건: `{subject:"달빛 각인", predicate:"조건:빛", value:"달빛"}` + `예외`. 규칙을 쓰는 장면은 event participants에 `"달빛 각인"`을 넣고 `{subject:<사건 id>, predicate:"빛", value:"햇살"}`
+       - 지식 사용: `knowledge{who, fact:"비밀 서고 암호 '물안개'", learnedAt:<사건 id>}` + 그 정보를 쓰는 사건에 `{subject:<사건 id>, predicate:"사용 지식", value:<같은 문장>}`
+       - 생사: `{subject:"하준", predicate:"상태", value:"사망", validFrom:<죽음 사건 id>}`
    - 관계(스승, 남매, 배신, 연심…) → `relation` (대칭 여부, 시작·끝 사건)
    - 사건 → `event`, 사건 사이 순서·간격("사흘 뒤", "그 전날") → `orderConstraint` (달력 날짜를 지어내지 않기)
      - 사건에는 짧은 영문 `id`(예: `hajunDeath`)를 직접 붙이고, `orderConstraint`의 a/b·`validFrom`/`validTo`·`learnedAt`에는 그 id만 써요(한글 사건 이름은 거부돼요). 아직 내지 않은 사건을 가리키려면 같은 묶음에 그 event를 함께 넣어요.

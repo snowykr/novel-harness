@@ -83,6 +83,20 @@ describe('검수 흐름', () => {
     expect(qs.some((q) => q.raisedBy === 'timeline.travel-time')).toBe(true);
   });
 
+  it('이동 시간 설정이 없으면 같은 길은 작품 전체에서 한 번만 묻는다', async () => {
+    dir = await copyFixture();
+    const ws = (await initWorkspace(dir, { mode: 'local-plain', title: '달의 성' })).workspace;
+    await scanSources(ws);
+    const raw = JSON.parse(await fs.readFile(OBS_FILE, 'utf8')) as { observations: { id?: string }[] };
+    const res = await ingestObservations(ws, raw.observations.filter((o) => !o.id?.startsWith('F-route-')), 'test');
+    expect(res.rejected).toEqual([]);
+    await runChecks(ws, { scope: { mode: 'whole' } });
+    const asks = (await loadQuestions(ws)).questions.filter((q) => q.kind === 'missing-setting' && q.raisedBy === 'timeline.travel-time');
+    expect(asks.length).toBeGreaterThan(0);
+    const texts = asks.map((q) => q.question);
+    expect(new Set(texts).size).toBe(texts.length);
+  });
+
   it('판 검사는 인용 대조를 통과한 판단 영수증이 있어야 확인함이 된다', async () => {
     const ws = await setup({ confirm: true, widening: 2 });
     const first = await runChecks(ws, { scope: { mode: 'axis', target: '구조' } });

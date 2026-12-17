@@ -21,6 +21,19 @@ const SHAPE_HELP = [
   '"의도적으로 없음"은 {"none": true}, 모르면 필드를 비운다.',
 ].join('\n');
 
+/** 검사가 읽는 fact 관례. 이 모양이 아니면 해당 검사가 사실을 못 읽어 "못 본 칸"이나 엉뚱한 질문이 된다. */
+const FACT_VOCAB = [
+  'fact 관례(검사가 이 모양만 읽는다. subject·predicate를 아래 글자 그대로):',
+  '- 이동 시간: subject=출발 장소, predicate="이동:<도착 장소>", value="말로 닷새"(수단+기간). 방위: predicate="방위:<다른 장소>". 포함: predicate="포함".',
+  '- 생사·파괴: subject=인물·장소·물건, predicate="상태", value="사망"/"파괴", validFrom=그 사건 id. 회상 장면: subject=사건 id, predicate="회상".',
+  '- 세계 규칙·물건 조건: subject=규칙 이름, predicate="조건:<항목>", value=필요한 값(예 조건:빛=달빛). "예외"(없으면 "(없음)"), "대가", "적용 대상", "주기".',
+  '  규칙·물건을 쓰는 사건은 participants에 그 규칙·물건 이름을 넣고, 사건 사실 subject=사건 id, predicate=<항목>(예 "빛"), value=그 장면의 값(예 "햇살"). 조건 값과 같은 말 체계의 짧은 단어로.',
+  '- 지식 사용: subject=그 정보를 쓰는 사건 id, predicate="사용 지식", value=knowledge.fact와 글자까지 같은 문장. 이미 아는 사실: subject=인물, predicate="앎", validFrom=사건 id.',
+  '- 인과: subject=결과 사건 id, predicate="선행 조건", value=선행 사건 id.',
+  '- 표기: subject=바른 표기, predicate="틀린 표기", value=틀린 표기. 말투: subject=말하는 인물, predicate="말투:<듣는 인물>", value=존댓말|반말. 피할 표현: predicate="금지 표현".',
+  '- 인물: "나이", "혈통", "소속"(value=세력), "수장", "상관", "소유자", "동기", "원하는 것", "두려워하는 것". 시간에 따라 바뀌면 validFrom/validTo.',
+].join('\n');
+
 export function register(server: McpServer, ctx: ToolContext): void {
   server.registerTool(
     'nh_observe_submit',
@@ -29,7 +42,7 @@ export function register(server: McpServer, ctx: ToolContext): void {
       description:
         '원문에서 뽑은 관찰(인물·관계·사건·순서·지식·복선·화 카드 등) 묶음을 제출한다. core가 인용을 원문과 글자 그대로 대조하고, ' +
         '대조되지 않은 관찰은 거부 사유(가장 가까운 원문 포함)와 함께 돌려준다. 통과한 관찰은 미확정으로 저장된다. ' +
-        `/ Submit a batch of observations; every quote is verified against source text.\n${SHAPE_HELP}`,
+        `/ Submit a batch of observations; every quote is verified against source text.\n${SHAPE_HELP}\n${FACT_VOCAB}`,
       inputSchema: {
         workspace: workspaceArg,
         extractedBy: z.string().min(1).describe('추출한 모델·에이전트 이름 / Extractor id'),

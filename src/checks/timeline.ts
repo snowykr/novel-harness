@@ -162,6 +162,8 @@ const travelTime: CheckSpec = {
     const chars = ctx.entitiesOf('character').map((e) => e.id);
     const res = ctx.memoize('travel', () => gate.travel(chars));
     const routeFacts = ctx.facts.filter((f) => /^(?:이동|경로)\s*[:：]/.test(f.predicate));
+    // 같은 길의 이동 시간은 작품 전체에서 한 번만 묻는다(장면마다 같은 질문이 쌓이지 않게).
+    const askedPairs = new Set<string>();
     return ctx.scenes().map((s): CellOutcome => {
       const u: CoverageUnit = { type: 'scene', id: s.key };
       const evs = eventsInScene(gate, s.key);
@@ -193,7 +195,6 @@ const travelTime: CheckSpec = {
       }
       // 이동 시간 설정이 없고, 두 장면 사이 간격 상한이 알려져 있어 결과가 달라질 수 있을 때만 묻는다
       const missing = res.missing.filter((x) => ids.has(x.later) && Math.min(gate.query!.maxGap(x.x, x.y), gate.query!.maxGap(x.y, x.x)) < Infinity);
-      const askedPairs = new Set<string>();
       for (const x of missing) {
         const k = pairId(x.from, x.to);
         if (askedPairs.has(k)) continue;
