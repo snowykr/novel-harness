@@ -109,7 +109,7 @@ export function register(server: McpServer, ctx: ToolContext): void {
 
 - `src/hooks/index.ts`의 `HOOK_HANDLERS['<event>']`에 처리기를 넣는다. 이벤트 이름은 kebab-case(`session-start`, `user-prompt-submit`, `pre-tool-use`, `subagent-stop`, `stop`).
 - 처리기는 stdin JSON 객체를 받고 JSON 객체를 돌려준다. 예외는 fail-open(`{}` + stderr 한 줄)으로 처리된다. 체크포인트는 `checkpoint(ws, title, paths)`.
-- 기본 처리기는 `src/hooks/handlers.ts`(SessionStart·UserPromptSubmit·PreToolUse·Stop), 쓰기 가드 휴리스틱은 `src/hooks/guard.ts`, 작가 입력 턴 기록은 `src/hooks/turns.ts`(`readTurns(ws)`).
+- 기본 처리기는 `src/hooks/handlers.ts`(SessionStart·UserPromptSubmit·PreToolUse·Stop), 쓰기 가드 휴리스틱은 `src/hooks/guard.ts`, 작가 입력 턴 기록은 `src/hooks/turns.ts`(`readTurns(ws)`). 작품 등록 전 입력은 OS 임시 폴더 `novel-harness-pending-turns/<폴더 실제 경로 sha256 앞 16자>.jsonl`(0600, 최근 20개·24시간)에 보류됐다가 `nh_init`·`nh init`이 `flushPendingTurns`로 `.nh/turns/turns.jsonl`에 옮긴다.
 - Codex는 `plugin/hooks/hooks.json`의 `mcp_tool` 훅으로 MCP 도구 `nh_hook`(`src/mcp/tools/hooks.ts`)을 부르고, 다른 호스트는 `nh hook <event>`를 부른다. 둘 다 `dispatchHook`을 쓴다. 자세한 형식과 실측은 `docs/dev/install.md`.
 
 ## 7. 지켜야 할 것

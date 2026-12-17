@@ -4,6 +4,9 @@ import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { openWorkspace } from '../src/core/workspace.js';
+import { dispatchHook } from '../src/hooks/index.js';
+import { pendingTurnsFile, readTurns } from '../src/hooks/turns.js';
 import { copyFixture, DIST, LAUNCHER, rmTmp } from './helpers.js';
 
 const CORE_TOOLS = [
@@ -70,8 +73,15 @@ describe('MCP 서버(plugin/bin/nh mcp, stdio)', () => {
   });
 
   it('nh_init → nh_scan → nh_status가 픽스처 사본에서 동작한다', async () => {
+    // 등록 전 첫 메시지(등록 동의)는 임시 보류됐다가 nh_init에서 턴 기록으로 옮겨진다.
+    await dispatchHook('UserPromptSubmit', { cwd: dir, prompt: '이 폴더 소설 작업 시작하고 싶어. 깃은 안 쓸게', session_id: 's-1', turn_id: 'turn-1' });
     const init = jsonOf(await client.callTool({ name: 'nh_init', arguments: { mode: 'local-plain', title: '달의 성' } }));
     expect(init.ok).toBe(true);
+    expect(init.pendingTurns).toBe(1);
+    const ws = await openWorkspace(dir);
+    const turns = await readTurns(ws);
+    expect(turns.map((t) => [t.turnRef, t.sessionId, t.text])).toEqual([['turn-1', 's-1', '이 폴더 소설 작업 시작하고 싶어. 깃은 안 쓸게']]);
+    await expect(fs.access(await pendingTurnsFile(dir))).rejects.toThrow();
     // 이미 있던 작가 문서(아이디어 포함 23개)를 첫 버전으로 남긴다.
     expect(init.baseline).toEqual({ files: 23, preserved: true });
     const scan = jsonOf(await client.callTool({ name: 'nh_scan', arguments: {} }));

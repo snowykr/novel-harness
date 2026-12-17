@@ -9,6 +9,7 @@ import { loadObservations } from './core/observe.js';
 import { scanSources } from './core/sources.js';
 import { modeLabel, workspaceStatus } from './core/status.js';
 import { initWorkspace, openWorkspace } from './core/workspace.js';
+import { flushPendingTurns } from './hooks/turns.js';
 import { WorkspaceModeSchema, HistoryKindSchema } from './core/types.js';
 import { runHook } from './hooks/index.js';
 import { NH_VERSION } from './version.js';
@@ -99,6 +100,7 @@ async function cmdInit(p: Parsed): Promise<number> {
     ...(home ? { gdocsHomeDocId: home } : {}),
   });
   out(`《${res.workspace.config.title}》을(를) ${modeLabel(mode.data)} 방식으로 등록했어요: ${res.workspace.root}`);
+  await flushPendingTurns(res.workspace);
   const base = await checkpointAuthorFiles(res.workspace);
   if (base.changed.length > 0) {
     out(base.result?.preserved ? `이미 있던 문서 ${base.changed.length}개를 첫 버전으로 기록했어요.` : `이미 있던 문서 ${base.changed.length}개의 첫 기록은 남기지 못했어요.`);

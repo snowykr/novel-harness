@@ -8,7 +8,7 @@ import { checkpointAuthorFiles } from '../core/history/index.js';
 import { workspaceStatus } from '../core/status.js';
 import { discoverWorkspaceRoot, openWorkspace, type Workspace } from '../core/workspace.js';
 import { denyReason, detectProtectedWrite } from './guard.js';
-import { recordTurn } from './turns.js';
+import { bufferPendingTurn, recordTurn } from './turns.js';
 import type { HookContext, HookHandler } from './index.js';
 
 const TAG = '[novel-harness]';
@@ -74,18 +74,21 @@ export function isReadOnlyTrigger(prompt: string): boolean {
 
 export const userPromptSubmit: HookHandler = async (input, ctx) => {
   const ws = await findWorkspace(ctx.cwd);
-  if (!ws) return {};
   const prompt = str(input.prompt) ?? '';
   if (prompt.trim()) {
     const turnId = str(input.turn_id);
     const sessionId = str(input.session_id);
-    await recordTurn(ws, {
+    const turn = {
       prompt,
       ...(turnId ? { turnId } : {}),
       ...(sessionId ? { sessionId } : {}),
       host: str(input.host) ?? 'codex',
-    });
+    };
+    // 등록 전(작품 폴더 없음)이면 OS 임시 폴더에 보류했다가 nh_init이 옮긴다(등록 동의 증거).
+    if (ws) await recordTurn(ws, turn);
+    else await bufferPendingTurn(ctx.cwd, turn);
   }
+  if (!ws) return {};
   if (!isReadOnlyTrigger(prompt)) return {};
   return context(
     'UserPromptSubmit',

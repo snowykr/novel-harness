@@ -3,6 +3,8 @@
  * 질문 레인(nh_answer)이 `hook-turn` 증거로 대조한다(question-loop.md §6).
  */
 import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { appendLine } from '../core/fsx.js';
 import { sha256 } from '../core/hash.js';
 import { NH_PATHS, type Workspace } from '../core/workspace.js';
@@ -30,10 +32,10 @@ export interface TurnInput {
   at?: Date;
 }
 
-export async function recordTurn(ws: Workspace, input: TurnInput): Promise<TurnRecord> {
+function makeRecord(input: TurnInput): TurnRecord {
   const text = input.prompt.normalize('NFC');
   const digest = sha256(text);
-  const rec: TurnRecord = {
+  return {
     turnRef: input.turnId && input.turnId.trim() ? input.turnId : `t-${digest.slice(0, 8)}`,
     sessionId: input.sessionId ?? '',
     at: (input.at ?? new Date()).toISOString(),
@@ -41,19 +43,15 @@ export async function recordTurn(ws: Workspace, input: TurnInput): Promise<TurnR
     text,
     host: input.host ?? 'codex',
   };
+}
+
+export async function recordTurn(ws: Workspace, input: TurnInput): Promise<TurnRecord> {
+  const rec = makeRecord(input);
   await appendLine(ws.abs(TURNS_FILE), JSON.stringify(rec));
   return rec;
 }
 
-/** 기록된 턴 전부(오래된 순). 파일이 없으면 빈 배열, 깨진 줄은 건너뛴다. */
-export async function readTurns(ws: Workspace): Promise<TurnRecord[]> {
-  let raw: string;
-  try {
-    raw = await fs.readFile(ws.abs(TURNS_FILE), 'utf8');
-  } catch (err) {
-    if ((err as { code?: string }).code === 'ENOENT') return [];
-    throw err;
-  }
+function parseTurns(raw: string): TurnRecord[] {
   const out: TurnRecord[] = [];
   for (const line of raw.split('\n')) {
     if (!line.trim()) continue;
@@ -67,4 +65,68 @@ export async function readTurns(ws: Workspace): Promise<TurnRecord[]> {
     }
   }
   return out;
+}
+
+/** 기록된 턴 전부(오래된 순). 파일이 없으면 빈 배열, 깨진 줄은 건너뛴다. */
+export async function readTurns(ws: Workspace): Promise<TurnRecord[]> {
+  let raw: string;
+  try {
+    raw = await fs.readFile(ws.abs(TURNS_FILE), 'utf8');
+  } catch (err) {
+    if ((err as { code?: string }).code === 'ENOENT') return [];
+    throw err;
+  }
+  return parseTurns(raw);
+}
+
+// ───────────── 등록 전 턴(보류 기록) ─────────────
+// 작품 폴더(.nh)가 아직 없을 때의 입력(등록 동의 등)은 OS 임시 폴더에 폴더 실제 경로 해시별로 잠시 모아 두고
+// (작가 폴더에는 아무것도 쓰지 않음), nh_init이 등록하면서 `.nh/turns/turns.jsonl`로 옮긴다.
+// 내 계정만 읽을 수 있게(0700/0600) 두고, 최근 PENDING_MAX개·PENDING_TTL_MS 안의 것만 남긴다.
+
+export const PENDING_MAX = 20;
+export const PENDING_TTL_MS = 24 * 60 * 60 * 1000;
+
+async function realDir(dir: string): Promise<string> {
+  try {
+    return (await fs.realpath(dir)).normalize('NFC');
+  } catch {
+    return path.resolve(dir).normalize('NFC');
+  }
+}
+
+/** 폴더의 보류 턴 파일(OS 임시 폴더, 실제 경로 sha256 앞 16자). */
+export async function pendingTurnsFile(dir: string): Promise<string> {
+  return path.join(os.tmpdir(), 'novel-harness-pending-turns', `${sha256(await realDir(dir)).slice(0, 16)}.jsonl`);
+}
+
+async function readPending(file: string, now: number): Promise<TurnRecord[]> {
+  let raw: string;
+  try {
+    raw = await fs.readFile(file, 'utf8');
+  } catch (err) {
+    if ((err as { code?: string }).code === 'ENOENT') return [];
+    throw err;
+  }
+  return parseTurns(raw).filter((t) => now - Date.parse(t.at) <= PENDING_TTL_MS);
+}
+
+/** 작품 등록 전 폴더에서 들어온 입력을 보류 기록에 더한다. */
+export async function bufferPendingTurn(dir: string, input: TurnInput): Promise<TurnRecord> {
+  const rec = makeRecord(input);
+  const file = await pendingTurnsFile(dir);
+  await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
+  const kept = [...(await readPending(file, Date.parse(rec.at))), rec].slice(-PENDING_MAX);
+  await fs.writeFile(file, kept.map((t) => `${JSON.stringify(t)}\n`).join(''), { mode: 0o600 });
+  await fs.chmod(file, 0o600);
+  return rec;
+}
+
+/** 보류 기록을 작품의 `.nh/turns/turns.jsonl`로 옮기고 임시 파일을 지운다. 옮긴 턴 수를 돌려준다. */
+export async function flushPendingTurns(ws: Workspace, now = new Date()): Promise<number> {
+  const file = await pendingTurnsFile(ws.root);
+  const pending = await readPending(file, now.getTime());
+  for (const t of pending) await appendLine(ws.abs(TURNS_FILE), JSON.stringify(t));
+  await fs.rm(file, { force: true });
+  return pending.length;
 }

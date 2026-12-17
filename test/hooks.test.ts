@@ -1,4 +1,5 @@
 import { promises as fs } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -8,7 +9,7 @@ import { scanSources } from '../src/core/sources.js';
 import { dispatchHook, normalizeHookEvent, runHook } from '../src/hooks/index.js';
 import { detectProtectedWrite, patchTargets, shellWriteTargets, splitShell } from '../src/hooks/guard.js';
 import { isReadOnlyTrigger } from '../src/hooks/handlers.js';
-import { readTurns } from '../src/hooks/turns.js';
+import { PENDING_MAX, PENDING_TTL_MS, bufferPendingTurn, flushPendingTurns, pendingTurnsFile, readTurns } from '../src/hooks/turns.js';
 import { DIST, LAUNCHER, copyFixture, makeTmp, rmTmp } from './helpers.js';
 
 const dirs: string[] = [];
@@ -46,6 +47,32 @@ describe('훅 디스패처', () => {
       const r = await dispatchHook(ev, { cwd: dir, prompt: '검수해줘' });
       expect(r).toEqual({ output: {} });
     }
+    expect(await fs.readdir(dir)).toEqual([]);
+    await fs.rm(await pendingTurnsFile(dir), { force: true });
+  });
+
+  it('등록 전 입력은 작품 폴더가 아닌 OS 임시 폴더에 보류되고, 등록하면 턴 기록으로 옮겨진다', async () => {
+    const dir = await copyFixture();
+    dirs.push(dir);
+    const file = await pendingTurnsFile(dir);
+    expect(file.startsWith(os.tmpdir())).toBe(true);
+    // 하루 넘은 기록은 버린다
+    await bufferPendingTurn(dir, { prompt: '어제 일', at: new Date(Date.now() - PENDING_TTL_MS - 60_000) });
+    for (let i = 0; i < PENDING_MAX + 2; i++) await bufferPendingTurn(dir, { prompt: `메시지 ${i}` });
+    await dispatchHook('UserPromptSubmit', { cwd: dir, prompt: '이 폴더 작품으로 등록해줘', session_id: 's-9', turn_id: 'turn-9' });
+    await expect(fs.access(path.join(dir, '.nh'))).rejects.toThrow();
+    if (process.platform !== 'win32') expect((await fs.stat(file)).mode & 0o777).toBe(0o600);
+    const ws = (await initWorkspace(dir, { mode: 'local-plain', title: '달의 성' })).workspace;
+    expect(await flushPendingTurns(ws)).toBe(PENDING_MAX);
+    const turns = await readTurns(ws);
+    expect(turns).toHaveLength(PENDING_MAX);
+    expect(turns.at(-1)).toMatchObject({ turnRef: 'turn-9', sessionId: 's-9', text: '이 폴더 작품으로 등록해줘' });
+    expect(turns.some((t) => t.text === '어제 일')).toBe(false);
+    await expect(fs.access(file)).rejects.toThrow();
+    // 등록 뒤에는 바로 작품 턴 기록에 남는다
+    await dispatchHook('UserPromptSubmit', { cwd: dir, prompt: '설정 정리해줘' });
+    expect((await readTurns(ws)).at(-1)!.text).toBe('설정 정리해줘');
+    await expect(fs.access(file)).rejects.toThrow();
   });
 });
 
