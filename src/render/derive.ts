@@ -120,6 +120,10 @@ export function settingsGraph(vm: VM, opts: { width?: number; height?: number; i
   const index = new Map(sorted.map((e, i) => [e.id, i]));
   const area = width * height;
   const k = Math.sqrt(area / Math.max(1, n)) * 0.75;
+  // 중심 인력: 연결이 없는 점이 밀려 멀리 나가면 화면 맞춤 때 연결된 점들이 한 줄로 뭉친다.
+  // 반발(n·k²/R)과 R≈화면 반지름에서 균형을 이루게 잡는다.
+  const radius = Math.min(width, height) * 0.42;
+  const gravity = (n * k * k) / (radius * radius);
   let temp = width / 8;
   const iters = n > 1 ? 260 : 0;
   for (let it = 0; it < iters; it++) {
@@ -160,9 +164,8 @@ export function settingsGraph(vm: VM, opts: { width?: number; height?: number; i
     for (let i = 0; i < n; i++) {
       const p = pos[i]!;
       const dv = disp[i]!;
-      // 가운데로 약하게 당긴다(떨어진 성분이 멀리 가지 않게).
-      dv.x += (cx - p.x) * 0.02 * k / 10;
-      dv.y += (cy - p.y) * 0.02 * k / 10;
+      dv.x += (cx - p.x) * gravity;
+      dv.y += (cy - p.y) * gravity;
       const d = Math.max(0.01, Math.hypot(dv.x, dv.y));
       p.x += (dv.x / d) * Math.min(d, temp);
       p.y += (dv.y / d) * Math.min(d, temp);
