@@ -14,7 +14,7 @@ const SHAPE_HELP = [
   'event {label, storyLabel?, participants[], place?, chapter?, scene?, anchor?}',
   'orderConstraint {a, b(사건 id), relation: before|after|same-time|overlaps|during, gap?{min?,max?,unit: 시간|일|주|달|년, approx}, expression?, source:{doc,quote}}',
   'knowledge {who(인물 id|reader), fact, learnedAt?(사건 id), learnedIn:{doc,quote}, revealedAt?{chapter,scene?,paragraph?}}',
-  'promise {label, plantedIn:{doc,quote}, progress:[{doc,quote}], paidIn?, state: planted|active|paid|dropped|미끼, plan?, softTarget?}',
+  'promise {label, plantedIn:{doc,quote}, progress:[{doc,quote}], paidIn?, state: planted|active|paid|dropped|미끼, plan?, softTarget?}: plantedIn·progress·paidIn은 원고 문장(몇 화인지가 여기서 정해진다). 줄거리/복선 문서 문장은 evidence와 plan에.',
   'chapterCard {chapterNo, title?, arc?, pov?, goal?, conflict?, turn?, result?, hook?, tension?(1-5), length?, scenes[], source: plan|observed}',
   'arc {label, chapters?{from,to}, goal?, conflict?, startState?, endState?, turningPoints[]}',
   'premise {protagonist?, desire?, obstacle?, stakes?} · styleSample {label?}',
