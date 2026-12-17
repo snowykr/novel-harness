@@ -76,9 +76,18 @@ describe('검수 도구(MCP stdio)', () => {
 
     // 판단 과제: 기준·읽을 범위·제출 형식을 함께 준다.
     const tasksRes = await client.callTool({ name: 'nh_judgment_tasks', arguments: { workspace: dir, chapter: '5화' } });
-    expect((tasksRes as ToolText).content[0]!.text).toMatch(/^AI 판단 대기 \d+칸 — 5화 \d+\./);
-    const tasks = jsonOf(tasksRes) as { total: number; output: { tool: string }; tasks: { checkId: string; chapter: number; rubric: { question: string }; read: { doc: string }[] }[] };
+    expect((tasksRes as ToolText).content[0]!.text).toMatch(/^AI 판단 대기 \d+칸 — 2묶음 1차례: 5화 \d+, 5화 맞춤법 1\./);
+    const tasks = jsonOf(tasksRes) as {
+      total: number;
+      agents: number;
+      groups: { group: string; kind: string; count: number; wave: number }[];
+      output: { tool: string };
+      tasks: { checkId: string; chapter: number; group: string; rubric: { question: string }; read: { doc: string }[] }[];
+    };
     expect(tasks.output.tool).toBe('nh_judgment_submit');
+    expect(tasks.agents).toBe(2);
+    expect(tasks.groups.map((g) => [g.kind, g.wave])).toEqual([['chapters', 1], ['spelling', 1]]);
+    expect(tasks.tasks.filter((t) => t.group === tasks.groups[1]!.group).map((t) => t.checkId)).toEqual(['style.spelling']);
     expect(tasks.tasks.every((t) => t.chapter === 5 && t.rubric.question && t.read.length > 0)).toBe(true);
     expect(tasks.tasks.map((t) => t.checkId)).toEqual(expect.arrayContaining(['structure.chapter-beats', 'structure.hook', 'style.spelling']));
 

@@ -5,16 +5,17 @@ import { initWorkspace, type Workspace } from '../src/core/workspace.js';
 import { scanSources } from '../src/core/sources.js';
 import { splitParagraphs } from '../src/core/locator.js';
 import { ingestObservations, loadObservations, loadRoster } from '../src/core/observe.js';
-import { buildExtractPlan, planExtraction, type ExtractPlan, type ExtractUnit, type PlanDoc } from '../src/core/extract-plan.js';
+import { MIN_UNIT_CHARS, buildExtractPlan, planExtraction, type ExtractPlan, type ExtractUnit, type PlanDoc } from '../src/core/extract-plan.js';
 import { FIXTURE, copyFixture, makeTmp, rmTmp } from './helpers.js';
 
 const units = (p: Pick<ExtractPlan, 'waves'>) => p.waves.flat();
 const ofKind = (p: Pick<ExtractPlan, 'waves'>, kind: ExtractUnit['kind']) => units(p).filter((u) => u.kind === kind);
+const flows = (p: Pick<ExtractPlan, 'waves'>) => units(p).filter((u) => u.family === 'flow');
 
-/** 모든 문단이 정확히 한 묶음에만 들어가는지(빠짐·겹침 없음). */
+/** 모든 문단이 정확히 한 묶음에만 들어가는지(빠짐·겹침 없음). 원고는 flow 묶음 기준(cast는 같은 범위). */
 function expectExactCover(plan: Pick<ExtractPlan, 'waves'>, docs: { id: string; text: string }[]) {
   const seen = new Map<string, number>();
-  for (const u of units(plan)) for (const r of u.ranges) for (let n = r.fromParagraph; n <= r.toParagraph; n++) {
+  for (const u of units(plan).filter((x) => x.family !== 'cast')) for (const r of u.ranges) for (let n = r.fromParagraph; n <= r.toParagraph; n++) {
     const key = `${r.doc}#${n}`;
     seen.set(key, (seen.get(key) ?? 0) + 1);
   }
@@ -25,17 +26,31 @@ function expectExactCover(plan: Pick<ExtractPlan, 'waves'>, docs: { id: string; 
   expect([...seen.values()].every((v) => v === 1)).toBe(true);
 }
 
-/** 원고 묶음은 화 순서대로 이어지고 서로 끼어들지 않는다. */
+/**
+ * 원고 범위는 화 순서대로 이어지고 서로 끼어들지 않으며 최대 3화다. 범위마다 flow·cast 두 묶음이 같은 범위·같은 wave이고,
+ * 사건 id는 flow만 만든다.
+ */
 function expectConsecutiveManuscript(plan: Pick<ExtractPlan, 'waves'>) {
-  const ms = ofKind(plan, 'manuscript');
+  const fs_ = flows(plan);
   let prevTo = 0;
-  for (const u of ms) {
+  for (const u of fs_) {
     const chs = u.ranges.map((r) => r.chapter!);
     expect(chs).toEqual([...chs].sort((a, b) => a - b));
     expect(u.chapters!.from).toBeGreaterThanOrEqual(prevTo);
     expect(u.chapters!.from - prevTo).toBeLessThanOrEqual(1);
+    expect(u.chapters!.to - u.chapters!.from).toBeLessThan(3);
+    expect(u.axes).toEqual(expect.arrayContaining(['event', 'orderConstraint', 'knowledge', 'promise', 'chapterCard']));
+    expect(u.eventIdPrefix).toBeTruthy();
     prevTo = u.chapters!.to;
+    const cast = units(plan).find((c) => c.unitId === u.unitId.replace(/-flow$/, '-cast'))!;
+    expect(cast.family).toBe('cast');
+    expect(cast.ranges).toEqual(u.ranges);
+    expect(cast.axes).toEqual(expect.arrayContaining(['entity', 'honorific', 'styleSample']));
+    expect(cast.axes).not.toContain('event');
+    expect(cast.eventIdPrefix).toBeUndefined();
+    expect(plan.waves.findIndex((w) => w.includes(cast))).toBe(plan.waves.findIndex((w) => w.includes(u)));
   }
+  expect(ofKind(plan, 'manuscript')).toHaveLength(fs_.length * 2);
 }
 
 async function readTree(root: string, sub: string): Promise<{ rel: string; text: string }[]> {
@@ -91,10 +106,15 @@ describe('nh_extract_plan on the 달의 성 fixture', () => {
     await rmTmp(dir);
   });
 
-  it('22개 문서를 문서 수가 아닌 분량으로 묶는다: 인물표 먼저, 3차례 이내, 원고는 화 순서', async () => {
+  it('22개 문서를 문서 수가 아닌 일의 양으로 묶는다: 인물표 1 · 설정 1 · 줄거리 1 · 원고 2구간×2 · 잇기 1, 4차례', async () => {
     const plan = await buildExtractPlan(ws);
-    expect(plan.summary.units).toBeLessThanOrEqual(8);
-    expect(plan.waves.length).toBeLessThanOrEqual(3);
+    const count = (kind: ExtractUnit['kind']) => ofKind(plan, kind).length;
+    expect([count('roster'), count('settings'), count('plan'), count('manuscript')]).toEqual([1, 1, 1, 4]);
+    expect(flows(plan).map((u) => u.chapters)).toEqual([{ from: 1, to: 3 }, { from: 4, to: 5 }]);
+    expect(plan.summary).toMatchObject({ units: 7, agents: 8, waves: 4, perWave: [1, 2, 4, 1], stitchAgents: 1 });
+    expect(plan.waves.map((w) => w.length)).toEqual([1, 2, 4]);
+    expect(units(plan).every((u) => u.chars <= 6000)).toBe(true);
+    expect(plan.options.budgets).toEqual({ roster: 6000, settings: 6000, plan: 6000, manuscript: 6000 });
     expect(plan.waves[0]!.every((u) => u.kind === 'roster')).toBe(true);
     const rosterDocs = new Set(ofKind(plan, 'roster').flatMap((u) => u.ranges.map((r) => r.doc)));
     expect(rosterDocs).toEqual(new Set(['설정집/인물/강도윤.md', '설정집/인물/리안.md', '설정집/인물/이세아.md', '설정집/인물/카엘.md', '설정집/인물/하준.md', '설정집/용어와 호칭.md', '설정집/장소/길과 거리.md']));
@@ -108,10 +128,12 @@ describe('nh_extract_plan on the 달의 성 fixture', () => {
     expect(await buildExtractPlan(ws)).toEqual(plan);
     // 작은 예산이면 원고가 여러 구간으로 나뉘고 경계마다 잇기가 생긴다
     const small = await buildExtractPlan(ws, { budgetChars: 3000 });
-    const ms = ofKind(small, 'manuscript');
+    const ms = flows(small);
     expect(ms.length).toBeGreaterThan(1);
     expectConsecutiveManuscript(small);
+    expect(ms.length).toBe(flows(small).length);
     expect(small.stitches).toHaveLength(ms.length - 1);
+    expect(small.summary.agents).toBe(units(small).length + small.summary.stitchAgents);
     small.stitches.forEach((s, i) => {
       expect(s.units).toEqual([ms[i]!.unitId, ms[i + 1]!.unitId]);
       expect(s.chapters).toEqual([ms[i]!.chapters!.to, ms[i + 1]!.chapters!.from]);
@@ -120,7 +142,8 @@ describe('nh_extract_plan on the 달의 성 fixture', () => {
       expect(s.after.toParagraph).toBe(lastR.toParagraph);
       expect(s.before.fromParagraph).toBe(ms[i + 1]!.ranges[0]!.fromParagraph);
     });
-    expect(new Set(units(small).map((u) => u.eventIdPrefix)).size).toBe(units(small).length);
+    const prefixed = units(small).filter((u) => u.eventIdPrefix);
+    expect(new Set(prefixed.map((u) => u.eventIdPrefix)).size).toBe(prefixed.length);
   });
 
   it('추출한 문서는 다시 잡지 않고, 바뀐 화만 계획한다', async () => {
@@ -133,7 +156,8 @@ describe('nh_extract_plan on the 달의 성 fixture', () => {
     expect(docs.has('원고/1화.md')).toBe(false);
     expect(docs.has('원고/2화.md')).toBe(true);
     const only = await buildExtractPlan(ws, { docs: ['원고/1화.md'] });
-    expect(units(only).map((u) => u.kind)).toEqual(['manuscript']);
+    expect(units(only).map((u) => [u.kind, u.family])).toEqual([['manuscript', 'flow'], ['manuscript', 'cast']]);
+    expect(only.summary).toMatchObject({ agents: 2, perWave: [2], stitchAgents: 0 });
     await expect(buildExtractPlan(ws, { docs: ['원고/없는 화.md'] })).rejects.toThrow(/등록되지 않은 문서/);
   });
 
@@ -175,13 +199,14 @@ describe('planExtraction packing', () => {
     }));
     const plan = planExtraction(docs);
     expect(plan.summary.units).toBeLessThanOrEqual(3);
-    expect(units(plan).every((u) => u.chars <= 16_000)).toBe(true);
+    expect(units(plan).every((u) => u.chars <= 6000 + MIN_UNIT_CHARS && u.chars >= MIN_UNIT_CHARS)).toBe(true);
     expectExactCover(plan, docs);
     // 순서를 섞어 넣어도 같은 계획
     expect(planExtraction([...docs].reverse())).toEqual(plan);
   });
 
-  it('6만 자 설정 문서 하나는 제목에서 잘라 예산 안의 4~5묶음이 된다', () => {
+  // 항목 하나(약 1550자)를 쪼개지 않으므로 묶음마다 항목 3개(약 4650자)씩 들어간다.
+  it('6만 자 설정 문서 하나는 제목에서 잘라 예산 안의 13~14묶음이 된다', () => {
     const lines = ['# 세계 설정'];
     for (let s = 1; s <= 40; s++) {
       lines.push(`## 항목 ${s}`);
@@ -191,11 +216,12 @@ describe('planExtraction packing', () => {
     const plan = planExtraction([doc]);
     const us = ofKind(plan, 'settings');
     expect(doc.text.length).toBeGreaterThan(55_000);
-    expect(us.length).toBeGreaterThanOrEqual(4);
-    expect(us.length).toBeLessThanOrEqual(5);
+    expect(us.length).toBeGreaterThanOrEqual(13);
+    expect(us.length).toBeLessThanOrEqual(14);
+    expect(plan.waves.map((w) => w.length)).toEqual([6, 6, us.length - 12]);
     const paras = splitParagraphs(doc.text);
     for (const u of us) {
-      expect(u.chars).toBeLessThanOrEqual(16_000);
+      expect(u.chars).toBeLessThanOrEqual(6000);
       const first = paras[u.ranges[0]!.fromParagraph - 1]!.text;
       expect(first).toMatch(/^#{1,2} /);
       if (u.ranges[0]!.fromParagraph > 1) expect(u.ranges[0]!.context).toBe('세계 설정');
@@ -215,7 +241,7 @@ describe('planExtraction packing', () => {
       chapters.push({ id: `원고/${c}화.md`, kind: '원고', axisHints: [], chapterNo: c, text: body.join('\n') });
     }
     const plan = planExtraction(chapters, { maxParallel: 4 });
-    const ms = ofKind(plan, 'manuscript');
+    const ms = flows(plan);
     expectConsecutiveManuscript(plan);
     expectExactCover(plan, chapters);
     expect(plan.waves.every((w) => w.length <= 4)).toBe(true);
@@ -235,6 +261,63 @@ describe('planExtraction packing', () => {
     const splitPlan = planExtraction(chapters.slice(0, 10));
     expect(ofKind(mergedPlan, 'manuscript').map((u) => u.chapters)).toEqual(ofKind(splitPlan, 'manuscript').map((u) => u.chapters));
     expect(ofKind(mergedPlan, 'manuscript').map((u) => u.chars)).toEqual(ofKind(splitPlan, 'manuscript').map((u) => u.chars));
+  });
+
+  it('5천 자 30화 원고는 화 범위 30개×2묶음, 한 차례 6개씩 여러 차례', () => {
+    const chapters: PlanDoc[] = Array.from({ length: 30 }, (_, i) => {
+      const body: string[] = [`# ${i + 1}화`];
+      while (body.join('\n').length < 5000) {
+        body.push(para(body.length));
+        if (body.length % 12 === 0) body.push('***');
+      }
+      return { id: `원고/${i + 1}화.md`, kind: '원고', axisHints: [], chapterNo: i + 1, text: body.join('\n') };
+    });
+    const plan = planExtraction(chapters);
+    const ms = ofKind(plan, 'manuscript');
+    expect(ms.length).toBeGreaterThanOrEqual(20);
+    expect(flows(plan)).toHaveLength(30);
+    expect(plan.waves.length).toBeGreaterThanOrEqual(5);
+    expect(plan.waves.every((w) => w.length <= 6)).toBe(true);
+    expect(plan.summary.perWave.every((n) => n <= 6)).toBe(true);
+    expect(plan.summary.agents).toBe(ms.length + plan.summary.stitchAgents);
+    expect(plan.summary.agents).toBe(plan.summary.perWave.reduce((a, b) => a + b, 0));
+    // 잇기 29개는 글자 수로 묶여 몇 명이 나눠 맡는다
+    expect(plan.stitches).toHaveLength(29);
+    expect(plan.summary.stitchAgents).toBeGreaterThan(1);
+    expect(plan.summary.stitchAgents).toBeLessThan(29);
+    expect(plan.stitches.map((s) => s.group)).toEqual([...plan.stitches.map((s) => s.group)].sort((a, b) => a - b));
+    expectConsecutiveManuscript(plan);
+    expectExactCover(plan, chapters);
+  });
+
+  it('작은 화는 3화까지만 한 구간에 모으고, 아주 작은 조각은 이웃에 붙인다', () => {
+    const tiny: PlanDoc[] = Array.from({ length: 9 }, (_, i) => ({ id: `원고/${i + 1}화.md`, kind: '원고', axisHints: [], chapterNo: i + 1, text: [`# ${i + 1}화`, para(1), para(2)].join('\n') }));
+    const plan = planExtraction(tiny);
+    expect(flows(plan).map((u) => u.chapters)).toEqual([{ from: 1, to: 3 }, { from: 4, to: 6 }, { from: 7, to: 9 }]);
+    expectConsecutiveManuscript(plan);
+    // 설정 끝에 남은 짧은 조각(800자 미만)은 따로 묶지 않고 앞 묶음에 붙는다
+    const lines = ['# 세계 설정'];
+    for (let p = 1; p <= 49; p++) lines.push(para(p));
+    const settings: PlanDoc = { id: '설정집/설정.md', kind: '설정집', axisHints: [], text: lines.join('\n') };
+    const sp = planExtraction([settings]);
+    expect(settings.text.length).toBeGreaterThan(6000);
+    expect(ofKind(sp, 'settings')).toHaveLength(1);
+    expectExactCover(sp, [settings]);
+  });
+
+  it('3천 자가 넘고 여러 갈래(규칙·연표·문체)를 섞은 설정 묶음은 제목 묶음으로 나눈다', () => {
+    const section = (title: string, n: number) => [`# ${title}`, ...Array.from({ length: n }, (_, p) => para(p))];
+    const doc: PlanDoc = { id: '설정집/세계.md', kind: '설정집', axisHints: [], text: [...section('세계 규칙', 10), ...section('연표', 10), ...section('문체', 10)].join('\n') };
+    expect(doc.text.length).toBeGreaterThan(3000);
+    const plan = planExtraction([doc]);
+    const us = ofKind(plan, 'settings');
+    expect(us).toHaveLength(3);
+    expect(us.map((u) => u.axes.includes('event'))).toEqual([false, true, false]);
+    expect(us[2]!.axes).toContain('styleSample');
+    expectExactCover(plan, [doc]);
+    // 갈래가 하나면 3천 자가 넘어도 예산까지 한 묶음
+    const one: PlanDoc = { ...doc, text: [...section('규칙 1', 10), ...section('규칙 2', 10), ...section('규칙 3', 10)].join('\n') };
+    expect(ofKind(planExtraction([one]), 'settings')).toHaveLength(1);
   });
 
   it('단계 순서: 인물표 → 설정·줄거리 → 원고, 한 차례에 maxParallel개까지', () => {

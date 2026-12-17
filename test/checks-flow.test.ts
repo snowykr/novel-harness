@@ -251,10 +251,32 @@ describe('검수 흐름', () => {
     expect(list.tasks.filter((t) => t.checkId === 'style.spelling').map((t) => t.read[0]!.doc)).toEqual(['원고/1화.md', '원고/2화.md', '원고/3화.md', '원고/4화.md', '원고/5화.md']);
     const pov = list.tasks.find((t) => t.checkId === 'knowledge.pov-leak');
     if (pov) expect(pov.read[0]!.toParagraph).toBeGreaterThanOrEqual(pov.read[0]!.fromParagraph!);
-    // 화별 묶음(병렬 판단용): 화 순서, 합계 = 과제 수
-    const chs = list.groups.filter((g) => g.chapter !== undefined).map((g) => g.chapter!);
-    expect(chs).toEqual([...chs].sort((a, b) => a - b));
+    // 판단 묶음(묶음 하나 = 서브에이전트 하나): 화 범위 최대 3화·약 6000자, 맞춤법은 따로, 책 전체 하나도 칸마다 하나도 아니다
+    expect(list.groups.map((g) => [g.label, g.count])).toEqual([['1~3화', 10], ['4~5화', 7], ['1~3화 맞춤법', 3], ['4~5화 맞춤법', 2]]);
     expect(list.groups.reduce((a, g) => a + g.count, 0)).toBe(list.total);
+    expect(list.agents).toBe(list.groups.length);
+    expect(list.agents).toBeGreaterThan(1);
+    expect(list.agents).toBeLessThan(list.total / 2);
+    expect(list.waves).toBe(Math.ceil(list.groups.length / list.maxParallel));
+    for (const g of list.groups) {
+      const ts = list.tasks.filter((t) => t.group === g.group);
+      expect(ts).toHaveLength(g.count);
+      expect(ts.every((t) => (t.checkId === 'style.spelling') === (g.kind === 'spelling'))).toBe(true);
+      if (g.kind === 'other') {
+        expect(ts.every((t) => t.chapter === undefined)).toBe(true);
+        continue;
+      }
+      expect(g.chapters!.to - g.chapters!.from).toBeLessThan(3);
+      expect(ts.every((t) => t.chapter! >= g.chapters!.from && t.chapter! <= g.chapters!.to)).toBe(true);
+      if (g.chapters!.from !== g.chapters!.to) expect(g.chars).toBeLessThanOrEqual(6000);
+    }
+    for (const kind of ['chapters', 'spelling'] as const) {
+      const rs = list.groups.filter((g) => g.kind === kind).map((g) => g.chapters!);
+      for (let i = 1; i < rs.length; i++) expect(rs[i]!.from).toBeGreaterThan(rs[i - 1]!.to);
+    }
+    // 같은 묶음의 과제는 이어서 나온다
+    const order = list.tasks.map((t) => t.group).filter((g, i, a) => i === 0 || a[i - 1] !== g);
+    expect(order).toEqual(list.groups.map((g) => g.group));
     expect(listJudgmentTasks(await buildContext(ws), { chapters: [5, 5] }).tasks.every((t) => t.chapter === 5)).toBe(true);
 
     await submitJudgment(ws, { checkId: 'structure.hook', unit: hook5.unit, verdict: 'pass', evidence: [{ doc: '원고/5화.md', quote: '철문 너머에서 아주 희미하게, 누군가 숨 쉬는 소리가 들려왔다.' }], submittedBy: 'test' }, await buildContext(ws));

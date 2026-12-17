@@ -191,8 +191,10 @@ export function register(server: McpServer, ctx: ToolContext): void {
       description:
         'AI가 원문을 읽고 판단해야 하는 검사 칸(화의 비트·끝 장치·시점 누출·동기 변화·처음 나온 용어·맞춤법 등) 중 아직 판단하지 않은 칸을 과제로 준다. ' +
         '과제마다 검사 기준(rubric), 읽을 원문 범위(read: nh_source_get의 doc·fromParagraph), 관련 기록(context), 제출 대상(checkId·unit)이 있다. ' +
-        '화별 groups로 나눠 서브에이전트에게 병렬로 맡길 수 있다. 판단은 nh_judgment_submit으로 내고 nh_check를 다시 돌린다. 파일을 쓰지 않는다. ' +
-        '/ List pending model-judgment cells with rubric, exact source ranges to read, related records, and the submit schema.',
+        '과제는 groups(화 범위 최대 3화·읽을 글 약 6000자, 맞춤법은 따로, 화 없는 칸은 읽을 글이 겹치는 것끼리)로 나뉘고 과제의 group이 그 묶음이다. ' +
+        '묶음 하나 = 서브에이전트 하나, groups[].wave 순서로 한 차례에 maxParallel개까지(책 전체를 한 에이전트에, 칸마다 한 에이전트에 맡기지 않는다). ' +
+        '판단은 nh_judgment_submit으로 내고 nh_check를 다시 돌린다. 파일을 쓰지 않는다. ' +
+        '/ List pending model-judgment cells with rubric, exact source ranges to read, related records, and the submit schema, grouped into work-sized groups (one subagent per group, run in waves).',
       inputSchema: {
         workspace: workspaceArg,
         checkId: z.string().optional().describe('검사 id 또는 접두어(예: structure.) / Check id or prefix'),
@@ -211,8 +213,8 @@ export function register(server: McpServer, ctx: ToolContext): void {
       const max = limit ?? 60;
       const text = list.total === 0
         ? 'AI 판단이 필요한 칸이 없어요.'
-        : `AI 판단 대기 ${list.total}칸${list.total > max ? `(앞 ${max}칸만)` : ''} — ${list.groups.map((g) => (g.chapter !== undefined ? `${g.chapter}화 ${g.count}` : `인물·관계 ${g.count}`)).join(', ')}.`;
-      return okResult(text, { total: list.total, groups: list.groups, output: JUDGMENT_OUTPUT_SCHEMA, tasks: list.tasks.slice(0, max) });
+        : `AI 판단 대기 ${list.total}칸${list.total > max ? `(앞 ${max}칸만)` : ''} — ${list.agents}묶음 ${list.waves}차례: ${list.groups.map((g) => `${g.label} ${g.count}`).join(', ')}.`;
+      return okResult(text, { total: list.total, agents: list.agents, waves: list.waves, maxParallel: list.maxParallel, groups: list.groups, output: JUDGMENT_OUTPUT_SCHEMA, tasks: list.tasks.slice(0, max) });
     }),
   );
 

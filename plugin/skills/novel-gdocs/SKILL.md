@@ -37,10 +37,18 @@ description: 원고·설정집·줄거리가 Google 문서에 있을 때 공식 
 1. 작가가 준 **작품 홈 문서 링크 하나**에서 시작해요. 링크가 없으면 Drive 검색으로 후보를 보여 주고 고르게 해요(이름이 같은 문서가 여럿이면 반드시 확인). 창이 있으면 문항 하나: 제목 "작품 홈 문서는 어느 것인가요?", 선택지는 후보마다 "문서 제목 · 마지막 수정일 · 소유자"(가장 그럴듯한 것을 앞에, 문서 ID·주소 없이).
 2. 로컬 작품 폴더가 없으면 `nh_init`(dir=작업 폴더, mode=`gdocs`, title, gdocsHomeDocId=홈 문서 ID, history=`git`|`snapshot`). 로컬 기록 방식은 `novel-start`의 Git 확인 절차를 따라요(없으면 snapshot).
 3. 홈 문서를 읽어 설정집·줄거리·화별 원고 링크(또는 탭)를 모아요. `아이디어`·`변경 제안`·`검수 결과`·`보관` 폴더/문서는 빼요.
-4. 문서(또는 탭)마다 `get_document`로 본문 텍스트와 revisionId를 받고 `nh_source_put`(workspace, fileId, tabId?, revisionId, title, kind=`설정집`|`줄거리`|`원고`|`아이디어`|`기타`, text=탭 본문 텍스트 그대로, chapterNo=원고면 화 번호)으로 넘겨요. 본문을 요약하거나 다듬지 않아요.
+4. 문서(또는 탭)마다 `get_document`로 본문 텍스트와 revisionId를 받고(문서가 많으면 아래 "하위 에이전트 나누기"대로 나눠 읽어요) `nh_source_put`(workspace, fileId, tabId?, revisionId, title, kind=`설정집`|`줄거리`|`원고`|`아이디어`|`기타`, text=탭 본문 텍스트 그대로, chapterNo=원고면 화 번호)으로 넘겨요. 본문을 요약하거나 다듬지 않아요.
 5. 다 넘기면 "문서 N개(탭 M개)를 읽었어요. 못 읽은 것: …"으로 보고하고 `nh_status`로 요약해요.
 6. 이후 정리·검수·그림은 `novel-organize`, `novel-review`, `novel-graph` 등을 그대로 써요(doc id는 `gdocs:<fileId>` 형식으로 돌아와요).
 7. "Docs 다시 읽어줘"면 revisionId가 바뀐 문서만 다시 `nh_source_put` 해요.
+
+## 하위 에이전트 나누기
+
+- 등록한 뒤의 일 단위는 도구가 돌려준 계획이에요: 정리는 `nh_extract_plan`의 묶음(unit)과 잇기 `group`, 검수 판단은 `nh_judgment_tasks`의 `groups`(절차는 `novel-organize`·`novel-review`). **그 수만큼 정확히** 서브에이전트를 띄워요(`summary.agents`/`agents`). 한 차례에 `maxParallel`개까지, 넘으면 `waves`·`wave` 순서로 나눠 띄워요.
+- 에이전트를 아끼려고 묶음을 합치지 않아요. Google 문서(파일)마다 하나씩 나누지도 않아요(계획이 작은 문서는 모으고 큰 문서는 나눠 둬요).
+- 처음 읽기(`get_document` → `nh_source_put`)는 아직 계획이 없으니 홈 문서에서 모은 문서·탭 목록을 순서대로 끊어 한 차례 최대 6개 서브에이전트에 나눠 맡겨요(문서가 6개 이하이거나 모두 짧으면 메인이 직접). 서브에이전트마다 자기 문서 목록, workspace 경로, kind·chapterNo, "본문을 그대로 넘긴다" 규칙만 넘겨요. 다시 읽기는 revisionId가 바뀐 문서만이에요.
+- 등록이 끝난 뒤 다시 읽을 범위가 필요하면 Drive가 아니라 `nh_source_get`으로 계획의 `ranges`만 읽어요(계획은 등록된 본문 기준이에요).
+- 각 서브에이전트에는 **자기 묶음만** 넘겨요(범위, 축·`focus`, `eventIdPrefix`, 기준 이름, 규칙). 메인 에이전트는 합치고 확인만 해요: `nh_status`·`nh_observations`·`nh_check`로 빠진 문서·범위를 다시 조회하고, 원문 전체를 직접 다시 읽지 않아요. 못 읽은 문서는 그 문서만 다시 맡겨요.
 
 ## 절차 B — 검수 지적을 댓글로(작가 동의 시만)
 

@@ -3,6 +3,7 @@
  * 칸마다 검사 기준(JUDGMENT_RUBRICS), 읽을 원문 범위(nh_source_get 인자), 관련 기록, 제출 대상(checkId·unit)을 싣는다.
  * 파일을 쓰지 않는다. 판단 결과는 nh_judgment_submit(submitJudgment)으로만 들어온다.
  */
+import { DEFAULT_MAX_PARALLEL } from '../core/extract-plan.js';
 import { withJosa } from '../core/josa.js';
 import { labelOf } from '../core/ledger.js';
 import type { CoverageUnit, Observation } from '../core/types.js';
@@ -32,13 +33,40 @@ export interface JudgmentTask {
   context: string[];
   /** 지적이면 이 등급을 넘지 않는다. */
   severityCap: '주의';
+  /** 이 과제를 맡을 판단 묶음(groups[].group). */
+  group: string;
+}
+
+/** 판단 묶음 하나가 읽을 원문 글자 수(겹치는 문단은 한 번만 셈), 맡는 화 수, 과제 수 상한. */
+export const JUDGMENT_GROUP_CHARS = 6000;
+export const JUDGMENT_GROUP_CHAPTERS = 3;
+export const JUDGMENT_GROUP_MAX_TASKS = 24;
+
+/**
+ * 판단 묶음 = 서브에이전트 하나. 화 범위(최대 3화, 읽을 글 약 6000자)마다 한 묶음, 맞춤법은 같은 기준의 따로 묶음,
+ * 화가 없는 칸(인물·쌍)은 읽을 글이 겹치는 것끼리 묶는다. wave는 한 차례에 최대 DEFAULT_MAX_PARALLEL개.
+ */
+export interface JudgmentGroup {
+  group: string;
+  kind: 'chapters' | 'spelling' | 'other';
+  /** 작가용이 아닌 에이전트용 짧은 이름(예 '1~3화', '1~3화 맞춤법', '인물·관계'). */
+  label: string;
+  chapters?: { from: number; to: number };
+  count: number;
+  /** 읽을 원문 글자 수(겹치는 문단은 한 번). */
+  chars: number;
+  /** 몇 번째 차례에 띄울지(1부터). */
+  wave: number;
 }
 
 export interface JudgmentTaskList {
   tasks: JudgmentTask[];
   total: number;
-  /** 화별 과제 수(화 단위로 나눠 병렬 판단할 때). 화가 없는 칸(인물·쌍)은 chapter 없음. */
-  groups: { chapter?: number; count: number }[];
+  groups: JudgmentGroup[];
+  /** 띄울 서브에이전트 수(= groups 수)와 차례 수. */
+  agents: number;
+  waves: number;
+  maxParallel: number;
 }
 
 /** 모델이 지켜야 할 제출 형식(도구 응답에 한 번 싣는다). */
@@ -154,7 +182,85 @@ function taskFor(ctx: CheckContext, checkId: string, u: JudgmentUnit, byId: Map<
     read: dedup,
     context,
     severityCap: JUDGMENT_SEVERITY_CAP,
+    group: '',
   };
+}
+
+/** 과제가 읽을 문단(doc#no → 글자 수). */
+function readParas(ctx: CheckContext, t: JudgmentTask): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const r of t.read) {
+    for (const p of ctx.doc(r.doc)?.paragraphs ?? []) {
+      if (r.fromParagraph !== undefined && p.no < r.fromParagraph) continue;
+      if (r.toParagraph !== undefined && p.no > r.toParagraph) continue;
+      out.set(`${r.doc}#${p.no}`, p.text.length + 1);
+    }
+  }
+  return out;
+}
+
+interface GroupItem {
+  tasks: JudgmentTask[];
+  chapter?: number;
+}
+
+/** 순서대로 채운다: 화 수·과제 수 상한, 읽을 글이 예산을 넘으면 새 묶음(새로 읽을 글이 없으면 같은 묶음에 넣는다). */
+function packItems(ctx: CheckContext, items: GroupItem[], chapterCap: number): { tasks: JudgmentTask[]; chapters: number[]; chars: number }[] {
+  const out: { tasks: JudgmentTask[]; chapters: number[]; chars: number }[] = [];
+  let cur: { tasks: JudgmentTask[]; chapters: number[]; paras: Map<string, number> } | undefined;
+  const charsOf = (m: Map<string, number>) => [...m.values()].reduce((a, b) => a + b, 0);
+  const flush = () => {
+    if (cur) out.push({ tasks: cur.tasks, chapters: cur.chapters, chars: charsOf(cur.paras) });
+    cur = undefined;
+  };
+  for (const item of items) {
+    const paras = new Map<string, number>();
+    for (const t of item.tasks) for (const [k, v] of readParas(ctx, t)) paras.set(k, v);
+    if (cur) {
+      const merged = new Map([...cur.paras, ...paras]);
+      const chapters = item.chapter !== undefined && !cur.chapters.includes(item.chapter) ? [...cur.chapters, item.chapter] : cur.chapters;
+      const before = charsOf(cur.paras);
+      const after = charsOf(merged);
+      const over = after > JUDGMENT_GROUP_CHARS && after > before;
+      if (over || chapters.length > chapterCap || cur.tasks.length + item.tasks.length > JUDGMENT_GROUP_MAX_TASKS) {
+        flush();
+      } else {
+        cur.tasks.push(...item.tasks);
+        cur.chapters = chapters;
+        cur.paras = merged;
+        continue;
+      }
+    }
+    cur = { tasks: [...item.tasks], chapters: item.chapter !== undefined ? [item.chapter] : [], paras };
+  }
+  flush();
+  return out;
+}
+
+function groupTasks(ctx: CheckContext, tasks: JudgmentTask[], maxParallel: number): JudgmentGroup[] {
+  const byChapter = (ts: JudgmentTask[]): GroupItem[] => {
+    const m = new Map<number, JudgmentTask[]>();
+    for (const t of ts) m.set(t.chapter!, [...(m.get(t.chapter!) ?? []), t]);
+    return [...m.entries()].sort((a, b) => a[0] - b[0]).map(([chapter, ts2]) => ({ chapter, tasks: ts2 }));
+  };
+  const withCh = tasks.filter((t) => t.chapter !== undefined);
+  const streams: { kind: JudgmentGroup['kind']; items: GroupItem[]; cap: number }[] = [
+    { kind: 'chapters', items: byChapter(withCh.filter((t) => t.checkId !== 'style.spelling')), cap: JUDGMENT_GROUP_CHAPTERS },
+    { kind: 'spelling', items: byChapter(withCh.filter((t) => t.checkId === 'style.spelling')), cap: JUDGMENT_GROUP_CHAPTERS },
+    { kind: 'other', items: tasks.filter((t) => t.chapter === undefined).map((t) => ({ tasks: [t] })), cap: Number.POSITIVE_INFINITY },
+  ];
+  const groups: JudgmentGroup[] = [];
+  for (const s of streams) {
+    for (const p of packItems(ctx, s.items, s.cap)) {
+      const group = `g${groups.length + 1}`;
+      for (const t of p.tasks) t.group = group;
+      const chapters = p.chapters.length ? { from: Math.min(...p.chapters), to: Math.max(...p.chapters) } : undefined;
+      const range = chapters ? (chapters.from === chapters.to ? `${chapters.from}화` : `${chapters.from}~${chapters.to}화`) : '';
+      const label = s.kind === 'other' ? '인물·관계' : s.kind === 'spelling' ? `${range} 맞춤법` : range;
+      groups.push({ group, kind: s.kind, label, ...(chapters ? { chapters } : {}), count: p.tasks.length, chars: p.chars, wave: Math.floor(groups.length / maxParallel) + 1 });
+    }
+  }
+  return groups;
 }
 
 export interface JudgmentTaskFilter {
@@ -181,11 +287,17 @@ export function listJudgmentTasks(ctx: CheckContext, filter: JudgmentTaskFilter 
   }
   const order = (t: JudgmentTask) => t.chapter ?? Number.MAX_SAFE_INTEGER;
   tasks.sort((a, b) => order(a) - order(b));
-  const groups = new Map<number | undefined, number>();
-  for (const t of tasks) groups.set(t.chapter, (groups.get(t.chapter) ?? 0) + 1);
+  const maxParallel = DEFAULT_MAX_PARALLEL;
+  const groups = groupTasks(ctx, tasks, maxParallel);
+  // 같은 묶음의 과제가 이어지게(묶음 순서, 그 안에서는 화 순서).
+  const rank = new Map(groups.map((g, i) => [g.group, i]));
+  tasks.sort((a, b) => rank.get(a.group)! - rank.get(b.group)!);
   return {
     tasks,
     total: tasks.length,
-    groups: [...groups.entries()].map(([chapter, count]) => ({ ...(chapter !== undefined ? { chapter } : {}), count })),
+    groups,
+    agents: groups.length,
+    waves: groups.length ? groups[groups.length - 1]!.wave : 0,
+    maxParallel,
   };
 }
