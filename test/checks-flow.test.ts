@@ -12,6 +12,9 @@ import { runChecks } from '../src/checks/engine.js';
 import { submitJudgment } from '../src/checks/judgments.js';
 import { answerQuestions } from '../src/questions/answer.js';
 import { nextBundles } from '../src/questions/bundle.js';
+import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { createToolContext } from '../src/mcp/context.js';
+import { register as registerObservations } from '../src/mcp/tools/observations.js';
 import { buildViewModel, relativeTimeline, renderDashboard, renderVisualizeFragment, timelineMermaid } from '../src/render/index.js';
 import { copyFixture, rmTmp } from './helpers.js';
 
@@ -115,6 +118,43 @@ describe('검수 흐름', () => {
     const next = await nextBundles(ws, {});
     expect(next.bundles.length).toBeLessThanOrEqual(3);
     expect(next.bundles[0]!.questions.some((q) => q.kind === 'timing')).toBe(false);
+  });
+
+  it('확정 후보 보기는 미확정 설정에 막힌 지적(P7·P2)을 영향 큰 순으로 먼저, 그 후보를 목록 맨 앞에 둔다', async () => {
+    const ws = await setup({ confirm: false, widening: 2 });
+    await runChecks(ws, { scope: { mode: 'whole' } });
+    const tools: Record<string, (a: Record<string, unknown>) => Promise<{ content: { text: string }[]; isError?: boolean }>> = {};
+    const fake = { registerTool: (name: string, _def: never, handler: never) => { tools[name] = handler; } } as unknown as McpServer;
+    registerObservations(fake, createToolContext('test'));
+    const res = await tools.nh_observations!({ workspace: ws.root, status: 'candidate', limit: 200 });
+    expect(res.isError).toBeFalsy();
+    const text = res.content[0]!.text;
+    const data = JSON.parse(text.slice(text.indexOf('\n\n', text.indexOf('설정 후보')) + 2)) as {
+      blockedFindings: { title: string; ifConfirmed: string; needs: { id: string }[] }[];
+      items: { id: string; unblocks?: { ifConfirmed: string }[] }[];
+    };
+    expect(text.startsWith('확정하면 판정이 정해지는 지적')).toBe(true);
+    // 확정되면 오류인 것(P7 규칙 위반·P2 알기 전 사용)이 참고(표기)보다 앞
+    const sev = data.blockedFindings.map((b) => b.ifConfirmed);
+    expect(sev.slice(0, 2)).toEqual(['오류', '오류']);
+    expect(sev.at(-1)).toBe('참고');
+    expect(data.blockedFindings.some((b) => b.needs.some((n) => n.id === 'F-mark-cond'))).toBe(true);
+    expect(data.blockedFindings.some((b) => b.needs.some((n) => n.id === 'K-pw'))).toBe(true);
+    // 목록 앞쪽은 오류 판정을 막는 후보
+    const firstNeeds = new Set(data.blockedFindings[0]!.needs.map((n) => n.id));
+    expect(firstNeeds.has(data.items[0]!.id)).toBe(true);
+    expect(data.items[0]!.unblocks![0]!.ifConfirmed).toBe('오류');
+    const firstFree = data.items.findIndex((i) => !i.unblocks);
+    expect(firstFree).toBeGreaterThanOrEqual(firstNeeds.size);
+    expect(data.items.slice(firstFree).every((i) => !i.unblocks)).toBe(true);
+
+    // 막던 설정을 확정하고 다시 검수하면 의심이 오류가 된다
+    const p7 = data.blockedFindings.find((b) => b.needs.some((n) => n.id === 'F-mark-cond'))!;
+    await confirmObservations(ws, { ids: p7.needs.map((n) => n.id), op: 'confirm', approval: { via: 'cli', evidence: {} } });
+    const rerun = await runChecks(ws, { scope: { mode: 'whole' } });
+    expect(rerun.findings.find((f) => f.checkId === 'rule.condition-violation')!.severity).toBe('오류');
+    const after = await tools.nh_observations!({ workspace: ws.root, status: 'candidate' });
+    expect(after.content[0]!.text).not.toContain(p7.title);
   });
 
   it('미확정 관찰만 있으면 오류 대신 의심', async () => {
