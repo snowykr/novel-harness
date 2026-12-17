@@ -500,28 +500,48 @@ describe('답 기록과 문서 반영', () => {
 });
 
 describe('한 문서에 모은 설정집에 반영할 자리', () => {
-  // Windows Google 문서 실사용: 이동 시간 답이 설정집 맨 끝(도윤 호칭 문장 뒤)에 들어갈 뻔했다
-  const SETTINGS = '# 설정집\n\n## 지리\n은하 항구에서 서리 요새까지는 말로 하루 걸린다.\n요새는 북쪽 고개 위에 있다.\n\n## 인물\n### 강도윤\n세아에게는 항상 존댓말을 쓰고 \'아가씨\'라고 부른다.\n';
+  // Windows Google 문서 실사용: 화 카드·인물별 문서 없이 설정집 하나. 이동 시간 답이 문서 맨 끝(도윤 말버릇 뒤)에 들어갈 뻔했다.
+  const SETTINGS = [
+    '# 설정집', '', '# 관계', '', '| 인물 | 상대 | 부르는 말 | 처음 |', '|---|---|---|---|', '| 리안 | 하준 | 스승님 | 2화 |', '| 강도윤 | 이세아 | 아가씨 | 1화 |', '',
+    '# 길과 거리', '', '## 가는 길과 걸리는 시간', '', '| 출발 | 도착 | 수단 | 걸리는 시간 |', '|---|---|---|---|', '| 은하 항구 | 서리 요새 | 말 | 하루 |', '',
+    '은하 항구에서 서리 요새까지는 말로 하루 거리다. 지름길은 없다.', '', '',
+    '# 강도윤', '', '# 강도윤', '## 이름과 부르는 말', '도윤. 별칭: 단장(은월기사단 단장).', '## 지금 상태', '은월기사단 단장.', '## 말버릇', "세아에게는 항상 존댓말을 쓰고 '아가씨'라고 부른다.", '',
+  ].join('\n');
 
-  it.each([
-    ['절 안 근거', '은하 항구에서 서리 요새까지는 말로 하루 걸린다.', '요새는 북쪽 고개 위에 있다.'],
-    ['절 제목 없는 근거', null, null],
-  ] as const)('missing-setting 답은 근거 문장이 있는 절 끝에 넣는다: %s', async (_label, quote, anchorText) => {
+  async function gdocsSetup(): Promise<string> {
     dir = await makeTmp('구글 작품');
     ws = (await initWorkspace(dir, { mode: 'gdocs', title: '달의 성', gdocsHomeDocId: 'home' })).workspace;
-    const text = quote ? SETTINGS : '은하 항구에서 서리 요새까지는 말로 하루 걸린다.\n요새는 북쪽 고개 위에 있다.\n';
-    await putGdocsDoc(ws, { fileId: 'f-set', revisionId: 'r1', title: '설정집', kind: '설정집', text });
-    const ev = await loc(ws, 'gdocs:f-set', '은하 항구에서 서리 요새까지는 말로 하루 걸린다.');
+    await putGdocsDoc(ws, { fileId: 'f-set', revisionId: 'r1', title: '설정집', kind: '설정집', text: SETTINGS });
+    await putGdocsDoc(ws, { fileId: 'f-ch4', revisionId: 'r1', title: '원고 4화', kind: '원고', text: '다음 날 새벽, 서리 요새의 성벽 위에서 세아는 차가운 바람을 맞았다.\n', chapterNo: 4 });
+    return 'gdocs:f-set';
+  }
+
+  it('대략 간격 답은 근거와 상관없이 같은 주제(걸리는 시간) 절 끝에 넣는다', async () => {
+    const set = await gdocsSetup();
+    const at = await loc(ws, 'gdocs:f-ch4', '다음 날 새벽, 서리 요새의 성벽 위에서 세아는 차가운 바람을 맞았다.');
     const [q] = (await raiseQuestions(ws, [{
-      kind: 'missing-setting', target: { locator: ev }, question: '말로 하루가 맞나요?', options: ['맞아요', '더 걸려요'],
-      reason: '', raisedBy: 'timeline.travel-time', evidence: [ev],
+      kind: 'gap', target: { locator: at }, question: '간격이 빠듯해요 — 원문의 대략적인 시간 표현을 어떻게 볼까요?', options: ['표현 그대로예요', '대략이라 더 길 수 있어요', '설정 쪽이 틀렸어요'],
+      reason: '', raisedBy: 'timeline.approx-tension', evidence: [await loc(ws, set, '| 리안 | 하준 | 스승님 | 2화 |'), at],
     }])).raised;
-    await answerQuestions(ws, { userQuote: '사실 이틀 거리야', confirmText: CONFIRM, entries: [{ questionId: q!.id, interpretation: { action: 'answer', text: '이틀 거리' } }] });
+    await answerQuestions(ws, { userQuote: '설정 쪽이 틀렸어요', confirmText: CONFIRM, entries: [{ questionId: q!.id, interpretation: { action: 'answer', text: '은하 항구에서 서리 요새까지의 이동 시간 설정에 오류가 있어요.', choice: 3 } }] });
     const [plan] = await previewReflections(ws);
     expect(plan!.state).toBe('gdocs-plan');
-    // 절 제목이 없으면 근거 문장 바로 뒤
-    expect(plan!.gdocs!.anchorText).toBe(anchorText ?? '은하 항구에서 서리 요새까지는 말로 하루 걸린다.');
-    expect(plan!.gdocs!.insertText).toContain('이틀 거리');
+    expect(plan!.section).toBe('가는 길과 걸리는 시간');
+    expect(plan!.gdocs!.anchorText).toBe('은하 항구에서 서리 요새까지는 말로 하루 거리다. 지름길은 없다.');
+  });
+
+  it('호칭 의도 답은 그 인물 제목(같은 제목이 겹쳐도) 아래 부르는 말 소제목 끝에 넣는다', async () => {
+    const set = await gdocsSetup();
+    const ing = await ingestObservations(ws, [{ axis: 'entity', entityType: 'character', name: '강도윤', evidence: [{ doc: set, quote: '도윤. 별칭: 단장(은월기사단 단장).' }] }], 'test');
+    const [q] = (await raiseQuestions(ws, [{
+      kind: 'intent', target: { entity: ing.accepted[0]!.id }, question: '호칭을 일부러 바꾼 건가요?', options: ['의도한 변화예요', '실수예요'],
+      reason: '', raisedBy: 'character.address-change', evidence: [await loc(ws, set, '| 강도윤 | 이세아 | 아가씨 | 1화 |')],
+    }])).raised;
+    await answerQuestions(ws, { userQuote: '의도한 변화예요', confirmText: CONFIRM, entries: [{ questionId: q!.id, interpretation: { action: 'answer', text: '5화부터 세아야라고 불러요.', choice: 1 } }] });
+    const [plan] = await previewReflections(ws);
+    expect(plan!.state).toBe('gdocs-plan');
+    expect(plan!.section).toBe('강도윤');
+    expect(plan!.gdocs!.anchorText).toBe('도윤. 별칭: 단장(은월기사단 단장).');
   });
 });
 

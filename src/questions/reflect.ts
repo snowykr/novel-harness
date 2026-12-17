@@ -237,8 +237,8 @@ type Target =
   | { doc: string; exists: boolean; mode: 'section'; section: string }
   | { doc: string; exists: boolean; mode: 'end' }
   | { doc: string; exists: boolean; mode: 'before'; quote: string }
-  /** 근거 문장이 있는 절의 끝(절 제목이 없으면 그 문장 바로 뒤). 설정을 한 문서에 모아 쓰는 작가(특히 Google 문서)를 위해. */
-  | { doc: string; exists: boolean; mode: 'near'; quote: string };
+  /** 여러 인물을 한 문서에 모은 설정집: 인물 이름 제목 아래, keys 중 처음 맞는 소제목 끝(없으면 인물 절 끝). */
+  | { doc: string; exists: boolean; mode: 'entity'; name: string; keys: string[] };
 
 /** 이름(확장자 뺼 파일 이름·gdocs 제목)이 같은 문서. 둘 이상이면 고르지 않는다(추측해서 엉뚱한 문서에 쓰지 않게). */
 function findByBase(ctx: Ctx, base: string, kind?: SourceDocMeta['kind']): CatalogDoc | undefined {
@@ -256,10 +256,26 @@ async function defaultDoc(ctx: Ctx, rel: string): Promise<{ doc: string; exists:
   return { doc: rel, exists: await exists(fromPosixRel(ctx.ws.root, rel)) };
 }
 
-/** 질문 근거 중 설정집 문서에 있는 첫 인용. */
-function settingEvidence(ctx: Ctx, q: Question): { doc: string; quote: string } | undefined {
-  const l = q.evidence.find((x) => ctx.catalog.find((d) => d.id === x.doc)?.kind === '설정집');
-  return l ? { doc: l.doc, quote: l.quote } : undefined;
+/** 한 문서에 모은 설정집에서 인물 절 안의 소제목 후보. */
+const ENTITY_KEYS: Partial<Record<Question['kind'], string[]>> = {
+  identity: ['별칭', '이름'],
+  intent: ['호칭', '부르는 말', '말버릇'],
+  'relation-reading': ['관계'],
+  'fact-status': ['지금 상태', '상태'],
+};
+
+/** 화 카드가 없을 때 같은 주제의 절을 찾는 제목 후보. */
+const TOPIC_KEYS: Partial<Record<Question['kind'], string[]>> = {
+  gap: ['걸리는 시간', '이동', '거리'],
+  'order-anchor': ['연표', '순서'],
+  flashback: ['회상'],
+};
+
+/** 근거가 있는 문서를 먼저, 그다음 나머지 문서를 kinds 순서로. */
+function candidateDocs(ctx: Ctx, q: Question, kinds: SourceDocMeta['kind'][]): CatalogDoc[] {
+  const ok = ctx.catalog.filter((d) => kinds.includes(d.kind) && d.chapterNo === undefined);
+  const ev = new Set(q.evidence.map((l) => l.doc));
+  return [...ok.filter((d) => ev.has(d.id)), ...ok.filter((d) => !ev.has(d.id))];
 }
 
 async function resolveTarget(ctx: Ctx, q: Question, it: Interpretation): Promise<Target | { needs: string }> {
@@ -311,8 +327,14 @@ async function resolveTarget(ctx: Ctx, q: Question, it: Interpretation): Promise
         const rel = findByBase(ctx, '관계', '설정집');
         if (rel) return { doc: rel.id, exists: true, mode: 'end' };
       }
-      const ev = settingEvidence(ctx, q);
-      if (ev) return { doc: ev.doc, exists: true, mode: 'near', quote: ev.quote };
+      if (name) {
+        for (const d of candidateDocs(ctx, q, ['설정집'])) {
+          const lines = await docLines(ctx, d.id);
+          if (lines && findHeading(lines, name, 0, lines.length, true) !== -1) return { doc: d.id, exists: true, mode: 'entity', name, keys: ENTITY_KEYS[q.kind] ?? [] };
+        }
+      }
+      const evDoc = q.evidence.map((l) => ctx.catalog.find((d) => d.id === l.doc)).find((d) => d && d.kind === '설정집');
+      if (evDoc) return { doc: evDoc.id, exists: true, mode: 'end' };
       return { needs: `${name ? `'${name}'의 ` : ''}설정집 문서를 찾지 못했어요. 어느 문서에 적을지 알려 주세요.` };
     }
     case 'flashback':
@@ -327,9 +349,20 @@ async function resolveTarget(ctx: Ctx, q: Question, it: Interpretation): Promise
         if (q.kind === 'flashback' && scene !== undefined) return { doc: card.id, exists: true, mode: 'section', section: `장면 ${scene}` };
         return { doc: card.id, exists: true, mode: 'end' };
       }
+      const keys = TOPIC_KEYS[q.kind] ?? [];
+      if (keys.length > 0) {
+        for (const d of candidateDocs(ctx, q, ['설정집', '줄거리'])) {
+          const lines = await docLines(ctx, d.id);
+          if (!lines) continue;
+          for (const key of keys) {
+            const h = findHeading(lines, key);
+            if (h !== -1) return { doc: d.id, exists: true, mode: 'section', section: headingAt(lines[h]!)!.text };
+          }
+        }
+      }
       if (q.kind === 'gap' || q.kind === 'missing-setting') {
-        const ev = settingEvidence(ctx, q);
-        if (ev) return { doc: ev.doc, exists: true, mode: 'near', quote: ev.quote };
+        const evDoc = q.evidence.map((l) => ctx.catalog.find((d) => d.id === l.doc)).find((d) => d && d.kind === '설정집');
+        if (evDoc) return { doc: evDoc.id, exists: true, mode: 'end' };
       }
       return { needs: `${ch !== undefined ? `${ch}화 ` : ''}화 카드를 찾지 못했어요. 어느 문서에 적을지 알려 주세요.` };
     }
@@ -364,16 +397,25 @@ function afterContent(lines: string[], start: number, end: number): number {
   return start + 1;
 }
 
-function findHeading(lines: string[], text: string, from = 0, to = lines.length): number {
+function findHeading(lines: string[], text: string, from = 0, to = lines.length, exact = false): number {
   const t = text.normalize('NFC').trim();
   let partial = -1;
   for (let i = from; i < to; i++) {
     const h = headingAt(lines[i]!);
     if (!h) continue;
-    if (h.text === t) return i;
-    if (partial === -1 && h.text.includes(t)) partial = i;
+    if (h.text === t) return skipEmptyDuplicate(lines, i, to);
+    if (!exact && partial === -1 && h.text.includes(t)) partial = i;
   }
-  return partial;
+  return partial === -1 ? -1 : skipEmptyDuplicate(lines, partial, to);
+}
+
+/** 내용 없이 같은 제목이 바로 다시 나오면(문서 제목 + 첫 제목 등) 뒤의 것을 쓴다. */
+function skipEmptyDuplicate(lines: string[], i: number, to: number): number {
+  const h = headingAt(lines[i]!)!;
+  let j = i + 1;
+  while (j < to && lines[j]!.trim() === '') j++;
+  const next = j < to ? headingAt(lines[j]!) : null;
+  return next && next.level === h.level && next.text === h.text ? skipEmptyDuplicate(lines, j, to) : i;
 }
 
 function isListOrBlankLine(line: string | undefined): boolean {
@@ -412,13 +454,14 @@ function computeEdit(lines: string[], target: Target, fullLine: string): LineEdi
     }
     case 'end':
       return appendAtEnd(lines, [fullLine]);
-    case 'near': {
-      const idx = lines.findIndex((l) => l.includes(target.quote));
-      if (idx === -1) return appendAtEnd(lines, [fullLine]);
-      let h = -1;
-      for (let i = idx; i >= 0; i--) if (headingAt(lines[i]!)) { h = i; break; }
-      if (h === -1) return { at: idx + 1, deleteCount: 0, insert: [fullLine] };
+    case 'entity': {
+      const h = findHeading(lines, target.name, 0, lines.length, true);
+      if (h === -1) return appendAtEnd(lines, [fullLine]);
       const end = sectionEnd(lines, h, headingAt(lines[h]!)!.level);
+      for (const key of target.keys) {
+        const sub = findHeading(lines, key, h + 1, end);
+        if (sub !== -1) return { at: afterContent(lines, sub, Math.min(sectionEnd(lines, sub, headingAt(lines[sub]!)!.level), end)), deleteCount: 0, insert: [fullLine] };
+      }
       return { at: afterContent(lines, h, end), deleteCount: 0, insert: [fullLine] };
     }
     case 'before': {
@@ -575,7 +618,7 @@ async function planFor(ctx: Ctx, q: Question, lineOverride?: string): Promise<Re
 
   const target = await resolveTarget(ctx, q, it);
   if ('needs' in target) return { ...head, state: 'needs-target', message: target.needs, line };
-  const section = target.mode === 'promise' ? target.label : target.mode === 'section' ? target.section : undefined;
+  const section = target.mode === 'promise' ? target.label : target.mode === 'section' ? target.section : target.mode === 'entity' ? target.name : undefined;
 
   if (ctx.gdocs) {
     const cat = ctx.catalog.find((d) => d.id === target.doc);
