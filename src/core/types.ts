@@ -16,7 +16,7 @@ export const DocIdSchema = z.string().min(1);
 export type DocId = z.infer<typeof DocIdSchema>;
 
 /** 관찰 레코드 id. 형식: `<축 접두어>-<8자 해시>` 또는 제출자가 지정한 id. */
-export const ObsIdSchema = z.string().regex(/^[A-Za-z][A-Za-z0-9_.:-]{0,79}$/, 'id는 영문자로 시작하는 80자 이하 [A-Za-z0-9_.:-]');
+export const ObsIdSchema = z.string().regex(/^[A-Za-z][A-Za-z0-9_.:-]{0,79}$/, 'id는 영문자로 시작하는 80자 이하 [A-Za-z0-9_.:-]예요(예: hajunDeath). 사건을 가리킬 때는 한글 이름이 아니라 event 관찰에 붙인 id를 써요');
 export type ObsId = z.infer<typeof ObsIdSchema>;
 
 /** 사건 관찰(event)의 id. 유효구간 경계 등에서 사건을 가리킬 때 쓴다. */

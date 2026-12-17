@@ -5,7 +5,9 @@ import { ingestObservations } from '../../core/observe.js';
 import { guarded, okResult, workspaceArg, type ToolContext } from '../context.js';
 
 const SHAPE_HELP = [
-  '공통: {axis, id?, evidence:[{doc, quote, paragraph?}], note?}. quote는 nh_source_get 본문에서 글자 그대로.',
+  '공통: {axis, id?, evidence:[{doc, quote, paragraph?}], note?}. quote는 nh_source_get 본문에서 글자 그대로(앞의 [n]은 빼고 paragraph=n으로).',
+  'id는 영문자로 시작하는 ASCII(예 hajunDeath, EV-3-harbor). 한글 금지. 보통은 생략(자동 부여)하고, 다른 관찰이 가리킬 사건(event)에만 직접 붙인다.',
+  '사건 참조(validFrom·validTo·learnedAt·orderConstraint의 a/b)는 같은 묶음이나 이전에 제출한 event의 id만 쓴다. 사건 이름(한글)을 넣지 않는다. 인물·장소 참조(a, b, subject, from, to, participants)는 이름 그대로 쓴다.',
   'entity {entityType: character|faction|place|rule|item|term, name, aliases[], summary?, attributes?}',
   'fact {subject, predicate, value, kind: 사실|믿음|소문|추론, validFrom?, validTo?(사건 id), confidence?}',
   'relation {a, b, type, directed, symmetricRule: symmetric|asymmetric, inverseType?, validFrom?, validTo?}',
