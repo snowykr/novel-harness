@@ -54,6 +54,8 @@ export interface FindingsFile {
   indexHash: string;
   scope: RunScope;
   state: RunState;
+  /** CoverageFile.stale과 같다. 두 파일은 같은 runId·indexHash로 함께 쓴다. */
+  stale?: number;
   findings: Finding[];
 }
 
@@ -64,6 +66,8 @@ export interface CoverageFile {
   indexHash: string;
   scope: RunScope;
   state: RunState;
+  /** 부분 실행에서 범위 밖 칸 중 지금 입력으로 확인되지 않은 칸 수(있으면 state는 미완). */
+  stale?: number;
   cells: CoverageCell[];
 }
 
@@ -237,6 +241,22 @@ function toFinding(checkId: string, unit: CoverageUnit, d: FindingDraft): Findin
   };
 }
 
+/**
+ * 부분 실행에서 범위 밖 칸의 지난 결과를 이어 쓴다. 지금 색인으로 계산한 입력 지문이 지난 칸과 같은 것만 이어 쓰고
+ * (지적도 그 칸의 것만), 사라진 칸은 버린다. 입력이 바뀌었거나 지난 결과가 없는 칸은 `stale`로 센다.
+ */
+export function carryOver(
+  prevCov: Pick<CoverageFile, 'cells'> | null,
+  prevFind: Pick<FindingsFile, 'findings'> | null,
+  outside: ReadonlyMap<string, string>,
+  unverifiable: ReadonlySet<string>,
+): { cells: CoverageCell[]; findings: Finding[]; stale: number } {
+  const cells = (prevCov?.cells ?? []).filter((c) => outside.get(unitKey(c.checkId, c.unit)) === c.inputHash);
+  const kept = new Set(cells.map((c) => unitKey(c.checkId, c.unit)));
+  const findings = (prevFind?.findings ?? []).filter((f) => kept.has(unitKey(f.checkId, f.unit)));
+  return { cells, findings, stale: outside.size - kept.size + unverifiable.size };
+}
+
 export function runState(cells: { status: CoverageCell['status'] }[], unresolved: number): RunState {
   if (unresolved > 0) return '미완';
   return cells.some((c) => c.status === 'skipped') ? '완료(누락 있음)' : '완전';
@@ -331,14 +351,21 @@ export async function runChecks(ws: Workspace, opts: CheckRunOptions): Promise<C
   const errors: { checkId: string; message: string }[] = [];
   const labels = new Map<string, string>();
   let unresolved = 0;
+  // 범위 밖 칸의 지금 입력 지문(부분 실행에서 지난 결과를 이어 쓸지 가른다). 평가가 실패한 범위 밖 검사는 확인할 수 없다.
+  const outside = new Map<string, string>();
+  const outsideUnverifiable = new Set<string>();
 
   for (const spec of CHECK_SPECS) {
-    if (!filter.checks(spec.id)) continue;
+    const inScope = filter.checks(spec.id);
     const def = CHECK_BY_ID.get(spec.id)!;
     let outs: CellOutcome[];
     try {
       outs = await spec.evaluate(ctx);
     } catch (err) {
+      if (!inScope) {
+        outsideUnverifiable.add(spec.id);
+        continue;
+      }
       errors.push({ checkId: spec.id, message: (err as Error).message });
       // 단위 목록조차 못 만들었으면 칸을 알 수 없다 → 미결로 센다
       unresolved++;
@@ -346,15 +373,18 @@ export async function runChecks(ws: Workspace, opts: CheckRunOptions): Promise<C
     }
     const seen = new Set<string>();
     for (const o of outs) {
-      if (!filter.units(o.unit)) continue;
       const k = unitKey(spec.id, o.unit);
+      const inputHash = stableHash({ check: `${spec.id}@${def.version}`, unit: o.unit, deps: o.deps ?? null });
+      if (!inScope || !filter.units(o.unit)) {
+        outside.set(k, inputHash);
+        continue;
+      }
       if (seen.has(k)) {
         errors.push({ checkId: spec.id, message: `같은 칸이 두 번 나왔어요(${o.unit.type})` });
         continue;
       }
       seen.add(k);
       labels.set(`${o.unit.type}|${o.unit.id}`, unitLabel(ctx, o.unit));
-      const inputHash = stableHash({ check: `${spec.id}@${def.version}`, unit: o.unit, deps: o.deps ?? null });
       const result = resultText(o);
       cells.push({
         checkId: spec.id,
@@ -385,17 +415,21 @@ export async function runChecks(ws: Workspace, opts: CheckRunOptions): Promise<C
   await withLock(ws.abs(NH_PATHS.lock), async () => {
     let allCells = cells;
     let allFindings = findings;
+    let stale = 0;
     if (scope.mode !== 'whole') {
       const prevCov = await readJsonOr<CoverageFile | null>(ws.abs(COVERAGE_PATH), null);
       const prevFind = await readJsonOr<FindingsFile | null>(ws.abs(FINDINGS_PATH), null);
-      const fresh = new Set(cells.map((c) => unitKey(c.checkId, c.unit)));
-      allCells = [...(prevCov?.cells ?? []).filter((c) => !fresh.has(unitKey(c.checkId, c.unit))), ...cells];
-      allFindings = [...(prevFind?.findings ?? []).filter((f) => !fresh.has(unitKey(f.checkId, f.unit))), ...findings];
+      const carried = carryOver(prevCov, prevFind, outside, outsideUnverifiable);
+      stale = carried.stale;
+      allCells = [...carried.cells, ...cells];
+      allFindings = [...carried.findings, ...findings];
       allFindings.sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity] || (a.chapter ?? 0) - (b.chapter ?? 0) || (a.id < b.id ? -1 : 1));
     }
-    const fileState = scope.mode === 'whole' ? state : runState(allCells, unresolved);
-    const cov: CoverageFile = { version: 1, runId, ts, indexHash, scope, state: fileState, cells: allCells };
-    const fnd: FindingsFile = { version: 1, runId, ts, indexHash, scope, state: fileState, findings: allFindings };
+    // 범위 밖에 지금 입력으로 보지 않은 칸이 남아 있으면 작품 전체 결과는 미완이다(옛 통과를 지금 것처럼 남기지 않는다).
+    const fileState: RunState = scope.mode === 'whole' ? state : stale > 0 ? '미완' : runState(allCells, unresolved);
+    const staleField = stale > 0 ? { stale } : {};
+    const cov: CoverageFile = { version: 1, runId, ts, indexHash, scope, state: fileState, ...staleField, cells: allCells };
+    const fnd: FindingsFile = { version: 1, runId, ts, indexHash, scope, state: fileState, ...staleField, findings: allFindings };
     await writeJson(ws.abs(COVERAGE_PATH), cov);
     await writeJson(ws.abs(FINDINGS_PATH), fnd);
     const receipt: Receipt = ReceiptSchema.parse({

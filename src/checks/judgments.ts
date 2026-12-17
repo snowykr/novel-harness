@@ -7,6 +7,7 @@ import { NhError } from '../core/errors.js';
 import { readJsonOr, withLock, writeJson } from '../core/fsx.js';
 import { stableHash } from '../core/hash.js';
 import { makeLocator, verifyQuote } from '../core/locator.js';
+import { observationLocators } from '../core/ledger.js';
 import { loadRegistry, readSource } from '../core/sources.js';
 import {
   CoverageUnitSchema,
@@ -21,7 +22,7 @@ import { NH_PATHS, type Workspace } from '../core/workspace.js';
 import { CHECK_BY_ID } from './catalog.js';
 import type { CheckContext } from './context.js';
 import type { CellOutcome, CheckSpec } from './types.js';
-import { checked, na, skipped } from './util.js';
+import { chapterOfUnit, checked, na, skipped } from './util.js';
 
 export const JUDGMENTS_PATH = NH_PATHS.judgments;
 
@@ -76,11 +77,102 @@ function sameUnit(a: CoverageUnit, b: CoverageUnit): boolean {
   return a.type === b.type && a.id === b.id;
 }
 
-/** 칸의 지금 입력에 맞는 판단 영수증(검사 버전·단위·입력 지문이 모두 같아야 함). 없으면 판단 대기. */
+/** 판단 근거로 인용할 수 있는 문서와 문단 범위(없으면 문서 전체). */
+export type EvidenceScope = Map<string, { from?: number; to?: number } | null>;
+
+/** deps 안의 관찰 id를 모은다(obsDeps가 넣는 [id, status, …]). */
+function obsIdsIn(deps: unknown, known: ReadonlySet<string>, out: Set<string>): void {
+  if (typeof deps === 'string') {
+    if (known.has(deps)) out.add(deps);
+  } else if (Array.isArray(deps)) {
+    for (const x of deps) obsIdsIn(x, known, out);
+  } else if (deps && typeof deps === 'object') {
+    for (const v of Object.values(deps)) obsIdsIn(v, known, out);
+  }
+}
+
+/**
+ * 칸이 스스로 읽는 본문. 화 칸은 그 화 원고(끝 장치는 끝 세 문단, 문체 가이드는 가이드 문서도), 장면 칸은 그 장면 문단,
+ * 대상·쌍 칸은 그 대상이 나오는 화와 칸 입력에 든 기록의 근거 문서, 문서 칸은 그 문서. 작품 칸은 제한이 없다(null).
+ */
+export function evidenceScope(ctx: CheckContext, checkId: string, u: JudgmentUnit): EvidenceScope | null {
+  const out: EvidenceScope = new Map();
+  const unit = u.unit;
+  if (unit.type === 'work') return null;
+  const known = new Set(ctx.obs.map((o) => o.id));
+  const related = new Set<string>();
+  obsIdsIn(u.deps, known, related);
+  const relatedLocators = () => [...related].flatMap((id) => observationLocators(ctx.obs.find((x) => x.id === id)!));
+  if (unit.type === 'chapter' || unit.type === 'scene') {
+    // 칸 입력에 든 기록의 설정·줄거리 근거는 대조용으로 인용할 수 있다. 다른 화 원고는 안 된다.
+    for (const l of relatedLocators()) if (!ctx.isManuscript(l.doc)) out.set(l.doc, null);
+  }
+  if (unit.type === 'doc') {
+    out.set(unit.id, null);
+    return out;
+  }
+  if (unit.type === 'chapter') {
+    const ch = ctx.chapters.find((c) => c.no === chapterOfUnit(unit.id));
+    if (ch) {
+      const tail = ch.doc.paragraphs.slice(-3)[0];
+      out.set(ch.docId, checkId === 'structure.hook' && tail ? { from: tail.no } : null);
+    }
+    if (checkId === 'style.guide') {
+      for (const g of ctx.registry.docs.filter((d) => d.kind === '설정집' && /문체/.test(d.path ?? d.title ?? d.id))) out.set(g.id, null);
+    }
+    return out;
+  }
+  if (unit.type === 'scene') {
+    const s = ctx.scenes().find((x) => x.key === unit.id);
+    const ch = s ? ctx.chapters.find((c) => c.no === s.chapter) : undefined;
+    if (s && ch) out.set(ch.docId, { ...(s.paragraphs[0] ? { from: s.paragraphs[0].no } : {}), ...(s.paragraphs.at(-1) ? { to: s.paragraphs.at(-1)!.no } : {}) });
+    return out;
+  }
+  // entity · pair
+  for (const id of unit.type === 'pair' ? unit.id.split('+') : [unit.id]) if (known.has(id)) related.add(id);
+  for (const l of relatedLocators()) out.set(l.doc, null);
+  for (const id of related) {
+    for (const no of ctx.entityChapters(id)) {
+      const ch = ctx.chapters.find((c) => c.no === no);
+      if (ch) out.set(ch.docId, null);
+    }
+  }
+  return out;
+}
+
+function inScope(scope: EvidenceScope | null, l: Pick<Locator, 'doc' | 'paragraph'>): boolean {
+  if (scope === null) return true;
+  if (!scope.has(l.doc)) return false;
+  const r = scope.get(l.doc);
+  if (!r) return true;
+  if (l.paragraph === undefined) return false;
+  return (r.from === undefined || l.paragraph >= r.from) && (r.to === undefined || l.paragraph <= r.to);
+}
+
+/** 영수증의 모든 근거 인용. */
+function receiptLocators(j: Judgment): Locator[] {
+  return [...j.evidence, ...(j.items ?? []).flatMap((it) => it.evidence)];
+}
+
+/** 인용이 지금 원문에 그대로 있는가(같은 판본이거나, 바뀐 판본에서 글자 그대로 다시 찾아지거나). */
+function quoteStillHolds(ctx: CheckContext, l: Locator): boolean {
+  const d = ctx.doc(l.doc);
+  if (!d || d.text === undefined) return false;
+  if (d.version === l.version) return true;
+  return verifyQuote(d.text, l.quote).ok;
+}
+
+/**
+ * 칸의 지금 입력에 맞는 판단 영수증(검사 버전·단위·입력 지문이 모두 같고, 근거 인용이 모두 칸 본문 안에 있으며
+ * 지금 원문에 그대로 남아 있어야 함). 없으면 판단 대기.
+ */
 export function currentReceipt(ctx: CheckContext, checkId: string, u: JudgmentUnit): Judgment | undefined {
   const def = CHECK_BY_ID.get(checkId)!;
   const depsHash = stableHash(u.deps);
-  return ctx.judgments.find((x) => x.checkId === checkId && x.checkVersion === def.version && sameUnit(x.unit, u.unit) && x.depsHash === depsHash);
+  const j = ctx.judgments.find((x) => x.checkId === checkId && x.checkVersion === def.version && sameUnit(x.unit, u.unit) && x.depsHash === depsHash);
+  if (!j) return undefined;
+  const scope = evidenceScope(ctx, checkId, u);
+  return receiptLocators(j).every((l) => inScope(scope, l) && quoteStillHolds(ctx, l)) ? j : undefined;
 }
 
 /**
@@ -173,6 +265,7 @@ export async function submitJudgment(ws: Workspace, input: JudgmentSubmit, ctx: 
   if (input.verdict !== 'finding' && input.findings?.length) throw new NhError('findings-unexpected', '지적 항목(findings)은 판단이 지적(finding)일 때만 낼 수 있어요.');
   if (input.verdict === 'question' && !input.question) throw new NhError('question-missing', '질문이면 질문 문장(question.text)을 적어 주세요.');
   const reg = await loadRegistry(ws);
+  const scope = evidenceScope(ctx, input.checkId, u);
   const failures: { doc: string; quote: string; reason: string; closest?: string }[] = [];
   const verifyAll = async (list: EvidenceInput[]): Promise<Locator[]> => {
     const out: Locator[] = [];
@@ -184,7 +277,12 @@ export async function submitJudgment(ws: Workspace, input: JudgmentSubmit, ctx: 
           failures.push({ doc: ev.doc, quote: ev.quote, reason: v.message, ...(v.closest ? { closest: v.closest } : {}) });
           continue;
         }
-        out.push(makeLocator({ doc: src.meta.id, version: src.version, ...(src.meta.chapterNo ? { chapter: src.meta.chapterNo } : {}), verification: v }));
+        const loc = makeLocator({ doc: src.meta.id, version: src.version, ...(src.meta.chapterNo ? { chapter: src.meta.chapterNo } : {}), verification: v });
+        if (!inScope(scope, loc)) {
+          failures.push({ doc: ev.doc, quote: ev.quote, reason: '이 칸이 읽는 본문 밖의 문장이에요. 이 칸의 본문(판단 과제의 읽을 거리)에서 인용해 주세요.' });
+          continue;
+        }
+        out.push(loc);
       } catch (err) {
         failures.push({ doc: ev.doc, quote: ev.quote, reason: (err as Error).message });
       }

@@ -1,7 +1,7 @@
 import { promises as fs } from 'node:fs';
 import { NhError } from './errors.js';
 import { appendLine, withLock } from './fsx.js';
-import { loadObservations } from './observe.js';
+import { loadObservations, semanticFingerprint } from './observe.js';
 import { currentVersion, loadRegistry } from './sources.js';
 import {
   DecisionSchema,
@@ -206,6 +206,17 @@ async function appendDecisionLocked(ws: Workspace, input: RecordDecisionInput): 
     approval: input.approval,
   };
   if (input.payload) decision.payload = input.payload;
+  if (STATUS_BY_OP[input.op] === 'confirmed') {
+    // 확정한 뜻을 남긴다. 나중에 같은 id에 다른 해석이 합쳐지면 색인이 재확인으로 돌린다.
+    const store = await loadObservations(ws);
+    const byId = new Map(store.observations.map((o) => [o.id, o]));
+    const fingerprints: Record<string, string> = {};
+    for (const t of input.targets) {
+      const o = byId.get(t);
+      if (o) fingerprints[t] = semanticFingerprint(o);
+    }
+    decision.payload = { ...decision.payload, fingerprints };
+  }
   if (supersedes.length > 0) decision.supersedes = supersedes;
   DecisionSchema.parse(decision);
   const history = await applyWithHistory(

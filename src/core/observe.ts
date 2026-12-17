@@ -1,8 +1,8 @@
 import { NhError } from './errors.js';
 import { readJsonOr, withLock, writeJson } from './fsx.js';
-import { sha256 } from './hash.js';
+import { sha256, stableHash } from './hash.js';
 import { makeLocator, verifyQuote } from './locator.js';
-import { loadRegistry, readSource, type LoadedSource } from './sources.js';
+import { loadRegistry, readSource, versionOf, type LoadedSource } from './sources.js';
 import {
   ObservationInputSchema,
   ObservationSchema,
@@ -48,6 +48,35 @@ export function dedupKey(o: ObservationInput | Observation): string {
       return sha256(ev.quote.normalize('NFC').trim());
     }
   }
+}
+
+/** 뜻에 들지 않는 필드: 식별·상태·추출 기록과 모델이 그때그때 다르게 쓰는 설명(근거 인용은 뜻을 뒷받침할 뿐이다). */
+const NON_SEMANTIC_FIELDS = new Set(['id', 'status', 'extractedBy', 'extractedAt', 'evidence', 'note', 'summary', 'confidence', 'tensionReason']);
+
+function isLocator(v: unknown): v is Locator {
+  return !!v && typeof v === 'object' && typeof (v as Locator).normSha === 'string' && typeof (v as Locator).doc === 'string' && typeof (v as Locator).charStart === 'number';
+}
+
+function semanticPart(v: unknown): unknown {
+  // 위치 필드(배운 곳·심은 곳 등)는 문서·화·인용문으로만 본다. 반영으로 글자 위치만 밀린 것은 뜻이 바뀐 게 아니다.
+  if (isLocator(v)) return { doc: v.doc, chapter: v.chapter ?? null, quote: v.normSha };
+  // 문자열 목록(별칭·참여자 등)은 순서가 뜻이 아니다.
+  if (Array.isArray(v)) return v.every((x) => typeof x === 'string') ? v.map((x: string) => k(x)).sort() : v.map(semanticPart);
+  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([key, x]) => [key, semanticPart(x)]));
+  return typeof v === 'string' ? v.normalize('NFC').trim() : v;
+}
+
+/**
+ * 관찰의 뜻 지문. 확정 때 원장에 남기고, 같은 id에 다른 해석(참여자·장소 등)이 합쳐지면
+ * 색인이 확정 대신 재확인(recheck)으로 돌린다.
+ */
+export function semanticFingerprint(o: Observation): string {
+  const out: Record<string, unknown> = {};
+  for (const [key, v] of Object.entries(o)) {
+    if (NON_SEMANTIC_FIELDS.has(key)) continue;
+    out[key] = semanticPart(v);
+  }
+  return stableHash(out);
 }
 
 export function generateId(o: ObservationInput | Observation): string {
@@ -197,9 +226,14 @@ function locKey(l: Locator): string {
   return `${l.doc}|${l.version}|${l.charStart}|${l.charEnd}`;
 }
 
-function mergeEvidence(a: Locator[], b: Locator[]): Locator[] {
-  const seen = new Set(a.map(locKey));
-  const out = [...a];
+/**
+ * 기존 근거에 새 근거를 더한다. 등록된 지금 판본과 다른 판본의 기존 근거(옛 판본 인용)는 버린다.
+ * 새 근거는 늘 지금 판본에서 대조된 것이라, 다시 낸 문서의 근거는 새 것으로 바뀌고 다른 문서의 근거는 남는다.
+ */
+function mergeEvidence(a: Locator[], b: Locator[], registered: ReadonlyMap<string, string>): Locator[] {
+  const kept = a.filter((l) => registered.get(l.doc) === l.version);
+  const seen = new Set(kept.map(locKey));
+  const out = [...kept];
   for (const l of b) if (!seen.has(locKey(l))) {
     seen.add(locKey(l));
     out.push(l);
@@ -214,6 +248,7 @@ function mergeEvidence(a: Locator[], b: Locator[]): Locator[] {
 export async function ingestObservations(ws: Workspace, inputs: unknown[], extractedBy: string): Promise<IngestResult> {
   const result: IngestResult = { accepted: [], rejected: [], warnings: [] };
   const reg: SourceRegistry = await loadRegistry(ws);
+  const registered = new Map(reg.docs.map((d) => [d.id, versionOf(d)]));
   const sourceCache = new Map<string, LoadedSource | Error>();
   const resolve: Resolver = async (ev) => {
     const id = ev.doc.normalize('NFC');
@@ -318,14 +353,14 @@ export async function ingestObservations(ws: Workspace, inputs: unknown[], extra
           result.rejected.push({ index: p.index, axis: p.obs.axis, reasons: [eventIdClashReason(p.requestedId, existing)] });
           continue;
         }
-        store.observations[at] = { ...p.obs, id: existing.id, evidence: mergeEvidence(existing.evidence, p.obs.evidence) } as Observation;
+        store.observations[at] = { ...p.obs, id: existing.id, evidence: mergeEvidence(existing.evidence, p.obs.evidence, registered) } as Observation;
         accept(p, existing.id, true);
         continue;
       }
       const existingIdx = byKey.get(key);
       if (existingIdx !== undefined) {
         const existing = store.observations[existingIdx]!;
-        const merged = { ...p.obs, id: existing.id, evidence: mergeEvidence(existing.evidence, p.obs.evidence) } as Observation;
+        const merged = { ...p.obs, id: existing.id, evidence: mergeEvidence(existing.evidence, p.obs.evidence, registered) } as Observation;
         if (merged.axis === 'entity' && existing.axis === 'entity') {
           merged.name = existing.name;
           merged.aliases = unionAliases(existing.name, existing.aliases, merged.aliases);
@@ -351,7 +386,7 @@ export async function ingestObservations(ws: Workspace, inputs: unknown[], extra
           store.observations[at] = {
             ...existing,
             aliases: unionAliases(existing.name, existing.aliases, [p.obs.name], p.obs.aliases),
-            evidence: mergeEvidence(existing.evidence, p.obs.evidence),
+            evidence: mergeEvidence(existing.evidence, p.obs.evidence, registered),
             ...(summary !== undefined ? { summary } : {}),
             ...(attributes ? { attributes } : {}),
           };

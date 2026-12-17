@@ -1,7 +1,7 @@
 import { readJsonOr, writeJson } from './fsx.js';
 import { stableHash } from './hash.js';
 import { foldStatuses, harnessVersionChain, observationLocators, readDecisions } from './ledger.js';
-import { loadObservations } from './observe.js';
+import { loadObservations, semanticFingerprint } from './observe.js';
 import { currentVersion, loadRegistry, versionOf } from './sources.js';
 import {
   CurrentIndexSchema,
@@ -28,7 +28,7 @@ export async function currentDocVersions(ws: Workspace, reg?: SourceRegistry): P
 /**
  * 관찰 저장소와 승인 원장을 합쳐 현재 색인을 만든다(파생물, 언제든 재생성).
  * - 원장의 마지막 결정이 상태를 정한다. 결정이 없으면 candidate.
- * - 확정의 basis 문서가 지금 바뀌었으면 recheck(재확인 필요).
+ * - 확정의 basis 문서가 지금 바뀌었거나, 확정 때 남긴 뜻 지문과 지금 관찰이 다르면 recheck(재확인 필요).
  * - 미확정 관찰의 근거 문서가 바뀌었으면 stale=true(재추출 대상).
  */
 export function mergeIndex(args: {
@@ -47,7 +47,10 @@ export function mergeIndex(args: {
     let status = f?.status ?? 'candidate';
     if (status === 'confirmed' && f) {
       const basisStale = Object.entries(f.decision.basis.docVersions).some(([doc, v]) => args.docVersions[doc] !== chain(doc, v));
-      if (basisStale) status = 'recheck';
+      // 확정 뒤 같은 id에 다른 뜻(참여자·장소 등)이 합쳐졌으면 작가가 확정한 내용이 아니다.
+      const fingerprints = f.decision.payload?.fingerprints as Record<string, unknown> | undefined;
+      const meaningChanged = fingerprints?.[o.id] !== semanticFingerprint(o);
+      if (basisStale || meaningChanged) status = 'recheck';
     }
     counts[status] += 1;
     observations.push({ ...o, status } as Observation);
