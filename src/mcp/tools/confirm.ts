@@ -15,8 +15,9 @@ export function register(server: McpServer, ctx: ToolContext): void {
       description:
         '미확정 관찰을 확정하거나 기각한다. 작가가 확정·기각을 말한 메시지 원문을 userQuote로 넘기면 작가 입력 턴 기록과 대조해 승인 증거(hook-turn)로 남긴다. ' +
         '도구는 호스트 승인 창(approval_mode=prompt)을 요청하지만 창이 실제로 떴는지는 알 수 없어, 대조된 발화가 없으면 요청만 한 승인으로 기록한다. ' +
-        '근거 문서가 관찰 뒤에 바뀌었으면 확정을 거부한다. 원고는 바꾸지 않는다. ' +
-        '/ Confirm or reject candidate observations. Requires host tool approval prompt; refuses if evidence docs changed.',
+        '근거 문서가 관찰 뒤에 바뀌었으면 확정을 거부한다(재확인 항목은 옛 근거로 다시 확정할 수 없고 기각만 된다. 바뀐 내용으로 다시 추출한 새 후보를 확정한다). ' +
+        'gdocs 모드는 확정 전에 근거 문서를 다시 읽어 nh_source_put으로 넘긴다. 원고는 바꾸지 않는다. ' +
+        "/ Confirm or reject candidate observations with the author's verbatim words as evidence; refuses if evidence docs changed.",
       inputSchema: {
         workspace: workspaceArg,
         ids: z.array(z.string().min(1)).min(1).describe('관찰 id 목록 / Observation ids'),
