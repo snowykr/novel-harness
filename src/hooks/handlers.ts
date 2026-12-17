@@ -9,6 +9,7 @@ import { checkpointTurn } from '../core/history/index.js';
 import { workspaceStatus } from '../core/status.js';
 import { NH_PATHS, discoverWorkspaceRoot, openWorkspace, readUnsaved, type Workspace } from '../core/workspace.js';
 import { denyReason, detectProtectedWrite } from './guard.js';
+import { questionWaitBlock } from './question-wait.js';
 import { bufferPendingTurn, recordTurn } from './turns.js';
 import type { HookContext, HookHandler } from './index.js';
 
@@ -26,7 +27,7 @@ async function findWorkspace(cwd: string): Promise<Workspace | null> {
 function rulesLine(root: string): string {
   return (
     `규칙: 원고/는 절대 고치지 않아요. 설정집/·줄거리/·.nh/는 직접 쓰지 말고 nh_* 도구로만 바꿔요. ` +
-    `건너뛴 검사를 통과라고 말하지 않아요. 작가에게는 해요체로 말하고 스킬·도구 이름(novel-*, nh_*)을 말하지 않아요. nh 도구를 부를 때 workspace="${root}"를 넘기세요.`
+    `건너뛴 검사를 통과라고 말하지 않아요. 작가에게는 해요체로 말하고 스킬·도구 이름(novel-*, nh_*)이나 ‘스킬’·‘도구’ 같은 말을 쓰지 않아요. nh 도구를 부를 때 workspace="${root}"를 넘기세요.`
   );
 }
 
@@ -141,9 +142,23 @@ function stopFailureReason(err: unknown): string {
   return '다음 턴에 다시 해 볼게요.';
 }
 
-export const stop: HookHandler = async (_input, ctx) => {
+/**
+ * Stop: 턴 기록을 남기고, 질문 창 답을 기다리지 않고 끝내려 하면 한 번 막는다(`./question-wait.ts`).
+ * 기록과 대기 확인은 서로 독립이다. 한쪽이 실패해도 다른 쪽은 그대로 한다.
+ */
+export const stop: HookHandler = async (input, ctx) => {
   const ws = await findWorkspace(ctx.cwd);
-  if (!ws) return {};
+  const out = ws ? await stopCheckpoint(ws) : {};
+  let reason: string | null = null;
+  try {
+    reason = await questionWaitBlock(input, ws !== null);
+  } catch {
+    reason = null;
+  }
+  return reason ? { ...out, decision: 'block', reason } : out;
+};
+
+async function stopCheckpoint(ws: Workspace): Promise<Record<string, unknown>> {
   // 바뀐 작가 파일과 `.nh/` 보존 상태(관찰·질문함·턴 기록 등)를 턴마다 기록한다.
   // 기록이 예외로 멈춰도(Git 없음, 락 대기 초과 등) 턴은 막지 않고 알림만 남긴다.
   let outcome: Awaited<ReturnType<typeof checkpointTurn>>;
@@ -161,7 +176,7 @@ export const stop: HookHandler = async (_input, ctx) => {
     return { systemMessage: `${TAG} 검수 작업 기록을 이력에 남기지 못했어요(미보존). ${state.error ?? ''}`.trim() };
   }
   return {};
-};
+}
 
 export const DEFAULT_HANDLERS: Record<string, HookHandler> = {
   'session-start': sessionStart,

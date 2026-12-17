@@ -1,5 +1,5 @@
 {
-  "description": "novel-harness 훅: 세션 시작 상태 주입, 작가 입력 기록·읽기 전용 알림, 보호 폴더 쓰기 거부, 턴 끝 체크포인트. mcp_tool 훅이라 Codex 0.174 이상이 필요해요.",
+  "description": "novel-harness 훅: 세션 시작 상태 주입, 작가 입력 기록·읽기 전용 알림, 보호 폴더 쓰기 거부, 턴 끝 체크포인트, 질문 창 답을 기다리지 않고 끝내는 턴 한 번 막기. mcp_tool 훅이라 Codex 0.174 이상이 필요해요.",
   "hooks": {
     "SessionStart": [
       {
@@ -62,7 +62,12 @@
             "type": "mcp_tool",
             "server": "novel-harness",
             "tool": "nh_hook",
-            "input": { "event": "Stop", "cwd": "${cwd}" },
+            "input": {
+              "event": "Stop",
+              "cwd": "${cwd}",
+              "transcript_path": "${transcript_path}",
+              "stop_hook_active": "${stop_hook_active}"
+            },
             "timeout": 30,
             "statusMessage": "바뀐 파일 보존 중"
           }

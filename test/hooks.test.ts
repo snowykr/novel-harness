@@ -9,6 +9,7 @@ import { scanSources } from '../src/core/sources.js';
 import { dispatchHook, normalizeHookEvent, runHook } from '../src/hooks/index.js';
 import { detectProtectedWrite, patchTargets, shellWriteTargets, splitShell } from '../src/hooks/guard.js';
 import { isReadOnlyTrigger } from '../src/hooks/handlers.js';
+import { QUESTION_WAIT_REASON, questionWaitState } from '../src/hooks/question-wait.js';
 import { PENDING_MAX, PENDING_TTL_MS, bufferPendingTurn, flushPendingTurns, parseQuestionReplies, pendingTurnsFile, readTurns, turnEvidence } from '../src/hooks/turns.js';
 import { DIST, LAUNCHER, copyFixture, makeTmp, rmTmp } from './helpers.js';
 
@@ -329,6 +330,59 @@ describe('훅 처리기', () => {
     });
     const ok = await dispatchHook('PreToolUse', { cwd: ws.root, tool_name: 'Bash', tool_input: { command: 'ls 원고' } });
     expect(ok.output).toEqual({});
+  });
+});
+
+/** Codex rollout JSONL 한 줄(2026-12-17 실측 모양). */
+const roll = {
+  turn: () => ({ type: 'event_msg', payload: { type: 'task_started' } }),
+  user: (text: string) => ({ type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text }] } }),
+  ask: (id: string) => ({ type: 'response_item', payload: { type: 'function_call', name: 'request_user_input_async', call_id: id, arguments: '{}' } }),
+  asked: (id: string, output = '{"accepted":true}') => ({ type: 'response_item', payload: { type: 'function_call_output', call_id: id, output } }),
+  nh: () => ({ type: 'response_item', payload: { type: 'custom_tool_call', name: 'exec', call_id: 'c-x', input: 'await tools.mcp__novel_harness__nh_check({})' } }),
+  sleep: () => ({ type: 'response_item', payload: { type: 'function_call', name: 'sleep', call_id: 'c-s', arguments: '{"duration_ms":60000}' } }),
+};
+const jsonl = (rows: object[]): string => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
+const reply = (id: string): string =>
+  `<send_user_message_question_reply>\n${JSON.stringify([{ questionItemId: JSON.stringify(['request_user_input_async', id, 0]), question: 'q', answer: '회상' }])}\n</send_user_message_question_reply>`;
+
+describe('질문 창 대기(Stop)', () => {
+  it.each([
+    ['답이 안 온 창', [roll.turn(), roll.user('검수해줘'), roll.nh(), roll.ask('call_a'), roll.asked('call_a'), roll.sleep()], ['call_a']],
+    ['답이 온 창', [roll.turn(), roll.user('검수해줘'), roll.ask('call_a'), roll.asked('call_a'), roll.user(reply('call_a'))], []],
+    ['다른 창의 답만 온 경우', [roll.turn(), roll.ask('call_a'), roll.asked('call_a'), roll.ask('call_b'), roll.asked('call_b'), roll.user(reply('call_a'))], ['call_b']],
+    ['환경 정보 메시지는 답이 아님', [roll.turn(), roll.ask('call_a'), roll.asked('call_a'), roll.user('<environment_context>\n  <current_date>2026-12-18</current_date>\n</environment_context>')], ['call_a']],
+    ['작가가 채팅으로 이어 말함', [roll.turn(), roll.ask('call_a'), roll.asked('call_a'), roll.user('그냥 넘어가자')], []],
+    ['창이 뜨지 않음', [roll.turn(), roll.ask('call_a'), roll.asked('call_a', 'collab tool failed: unavailable')], []],
+    ['지난 턴의 창', [roll.turn(), roll.ask('call_a'), roll.asked('call_a'), roll.turn(), roll.user('다음 화 검수해줘')], []],
+  ])('%s', (_name, rows, pending) => {
+    expect(questionWaitState(jsonl(rows)).pending).toEqual(pending);
+  });
+
+  it('대기 중이면 기록은 그대로 하고 한 번만 막는다', async () => {
+    const ws = await plainWorkspace();
+    const transcript = path.join(ws.root, '..', `rollout-${path.basename(ws.root)}.jsonl`);
+    await fs.writeFile(transcript, jsonl([roll.turn(), roll.user('검수해줘'), roll.ask('call_a'), roll.asked('call_a')]));
+    try {
+      const first = await dispatchHook('Stop', { cwd: ws.root, transcript_path: transcript, stop_hook_active: false });
+      expect(first.output).toEqual({ decision: 'block', reason: QUESTION_WAIT_REASON });
+      const again = await dispatchHook('Stop', { cwd: ws.root, transcript_path: transcript, stop_hook_active: true });
+      expect(again.output).toEqual({});
+      const noPath = await dispatchHook('Stop', { cwd: ws.root, transcript_path: null, stop_hook_active: false });
+      expect(noPath.output).toEqual({});
+    } finally {
+      await fs.rm(transcript, { force: true });
+    }
+  });
+
+  it('작품 폴더 밖에서는 novel-harness 도구를 쓴 턴만 막는다', async () => {
+    const dir = await makeTmp();
+    dirs.push(dir);
+    const transcript = path.join(dir, 'rollout.jsonl');
+    await fs.writeFile(transcript, jsonl([roll.turn(), roll.user('안녕'), roll.ask('call_a'), roll.asked('call_a')]));
+    expect((await dispatchHook('Stop', { cwd: dir, transcript_path: transcript })).output).toEqual({});
+    await fs.writeFile(transcript, jsonl([roll.turn(), roll.user('작품 등록'), roll.nh(), roll.ask('call_a'), roll.asked('call_a')]));
+    expect((await dispatchHook('Stop', { cwd: dir, transcript_path: transcript })).output).toMatchObject({ decision: 'block' });
   });
 });
 
