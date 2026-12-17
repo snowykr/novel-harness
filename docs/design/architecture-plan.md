@@ -1,13 +1,13 @@
 # novel-harness 설계 계획 v1: 검수·구조화·시각화 중심
 
-> v0(ef8816a)은 자동 집필과 Git을 전제로 했다. v1에서는 방향을 **검수 우선, 시각화 1급, 비개발자 UX, Git on/off, Google Docs 모드**로 바꿨다.
+> v0(ef8816a)은 자동 집필과 Git을 전제로 했다. v1에서는 방향을 **검수 중심, 시각화 1급, 비개발자 UX, Git on/off, Google Docs 모드, macOS·Windows 동등 지원**으로 바꿨다.
 > 근거 자료: `docs/research/2026-12-17-reference-survey.md`, 목업: `docs/design/mockups/`.
 >
-> 세부 설계 문서(이 문서보다 우선한다):
+> 세부 설계 문서(이 문서와 다르면 세부 문서를 따른다):
 > - `structure-and-review-axes.md`: 문서 구조화 12축, 검수 check 카탈로그, 커버리지 보장
 > - `relative-order-gate.md`: 달력 없는 상대 순서 모델과 설정 정합 게이트
-> - `question-loop.md`: 질문 → 답변 → 문서 반영 루프
-> - `platform-windows.md`: Windows 우선 지원, 배포 방식, 크로스 플랫폼 규칙
+> - `question-loop.md`: 질문 → 답변 → 문서 반영 루프, 질문 묶음 기준, 시점 추천(작품 기준값)
+> - `platform-support.md`: macOS·Windows 동등 지원, 배포 방식, 크로스 플랫폼 규칙
 
 ## 0. 제품 정의
 
@@ -38,7 +38,8 @@
 2. **추출 → 의심 제시 → 필요한 것만 확인.**
    - 모델이 인물, 관계, 사건, 사실을 정확한 인용과 함께 관찰로 뽑는다. 코드는 인용이 원문에 실제로 있는지 대조한다.
    - 인용이 대조된 관찰은 **미확정 관찰**로 곧바로 1차 검수에 쓴다. 이렇게 나온 결과는 `의심`으로만 표시한다.
-   - 작가에게는 **판정 결과를 바꾸는 후보만** 근거별로 묶어서 묻는다. 한 번에 최대 3묶음까지만 묻고, 나머지는 보류한다.
+   - 작가에게는 **판정 결과를 바꾸는 후보만** 묶어서 묻는다. 묶는 기준(같은 근거 인용, 같은 엔티티, 같은 축, 같은 화·장면, 판정 영향도, 의존 관계 체인 등)은 응답할 때 AI가 상황에 맞게 고르고 이유를 기록한다. core는 가드레일(한 번에 최대 3묶음인 UX 상수, 선행 질문 먼저, 영향이 큰 것 먼저 등)을 강제하고, 어긴 묶음은 결정론적으로 다시 묶는다(`question-loop.md` §2.1). 나머지는 보류한다.
+   - 방치 간격·재질문 간격·보류 횟수 상한·회수 계획 여유 같은 숫자 기준에는 고정 기본값이 없다. AI가 아크 구조·화 카드·계획된 전환점·진행 속도를 근거로 항목마다 시점을 추천하고(예: "2아크 전환점이 8화라 그 직전인 7화 회수를 추천"), 작가가 확인하거나 고친다. 확인 전 추천값으로는 `참고`·질문까지만 낸다(`question-loop.md` §1.1).
    - `오류` 등급은 확정 사실끼리 충돌할 때만 붙인다. 확신도가 높아도 승인으로 취급하지 않는다.
    - 문서가 바뀌면 바뀐 문서만 다시 추출하고, 관련 판정만 다시 계산한다. 근거와 해석이 그대로인 확인과 기각은 재사용한다.
 3. **증거가 없으면 미판정이다.** 검사를 실행하지 못한 항목은 `검사하지 않음`으로 보고하고, 통과로 집계하지 않는다.
@@ -69,7 +70,7 @@
                              결정 기록 · 색인 · 리포트 · 그림
 ```
 
-- **nh core**: TypeScript 구현. Windows를 M0부터 1급으로 지원한다. M0에서는 JS 번들을 Codex 앱에 들어 있는 Node로 실행하고, 런처(`bin/nh`, `bin/nh.cmd`)로 시작한다. M1에서 서명된 `nh.exe`(x64, arm64)를 만든다(`platform-windows.md` §0). `nh mcp`가 같은 기능을 MCP 도구로 노출한다.
+- **nh core**: TypeScript 구현. macOS와 Windows를 M0부터 동등한 1급 대상으로 지원한다. 어느 쪽도 먼저가 아니고, 기능과 완료 기준은 두 OS에서 같다. M0는 두 OS 모두 런처 방식이다: JS 번들을 Codex 앱에 들어 있는 Node로 실행하고, 런처(macOS `bin/nh`, Windows `bin/nh.cmd`)로 시작한다. M1에서 플랫폼별 서명 실행 파일(Windows `nh.exe` x64·arm64, macOS 서명·공증 `nh` arm64·x64)을 만든다(`platform-support.md` §0). `nh mcp`가 같은 기능을 MCP 도구로 노출한다.
 - **원격 I/O는 core가 하지 않는다.** Google Docs 읽기와 쓰기는 공식 `google-drive` 플러그인이 맡는다. 우리 MCP는 에이전트가 넘겨준 본문, 위치, revisionId만 검사한다. 별도의 Google 인증이 필요 없다.
 - **판단의 분담**: 인물 추출과 개연성 해석은 모델이 한다. 인용 대조, 시간 계산, 상태 전이, 그림 생성, 기록은 코드가 한다.
 
@@ -81,6 +82,8 @@
 |---|---|---|
 | 내 컴퓨터 폴더 | ① 자동 버전 기록(+선택: GitHub 비공개 백업) | ② 폴더만, `.nh/s/` 이전본 보관 |
 | Google Docs | ③-a 설정 기록만 로컬 Git | ③-b 설정 기록은 로컬 스냅샷, 원고 이력은 Drive 버전 기록 |
+
+**Git 모드(①, ③-a)는 컴퓨터에 Git이 설치돼 있어야 한다.** 선택이 아니라 요구 사항이다. core는 시스템 `git` 실행 파일을 호출하고, Git을 흉내 내는 내장 구현(JS로 다시 만든 Git 라이브러리 등)은 쓰지 않는다. Git이 없으면 작가 승인을 받아 설치하거나, Git이 필요 없는 모드(②, ③-b)를 쓴다(§8.2). 설치 확인은 작품을 열 때마다 `git --version`으로 하고, 작업 도중 Git이 사라졌으면 쓰기를 멈추고 `미보존`으로 알린다(스냅샷으로 조용히 바꾸지 않는다).
 
 로컬 작품 폴더(①②) 레이아웃. 작가에게 보이는 부분은 한국어 이름이다.
 
@@ -108,8 +111,8 @@ Store : writeProposal(delta, evidence, base) · snapshot(paths, expected) → op
         confirm(plan, expected, approval) → receipt
 ```
 
-- **local-git**: 변경마다 지정한 경로만 커밋한다(`git add -A` 금지). 되돌리기는 revert 커밋으로 한다. GitHub push는 작가가 별도로 동의했을 때만, 큐에 넣고 재시도한다.
-- **local-plain**: 쓰기 전에 대상 이전본, 상대경로, 전후 해시, 작업명을 manifest와 함께 `.nh/s/`에 내용 주소 방식으로 보관한다(`platform-windows.md` W-06). 임시 복사본을 검증한 뒤 반영하고, 중단된 작업은 다음 쓰기 전에 복구한다. 같은 디스크에 있으므로 재해 백업은 아니라고 안내한다.
+- **local-git**: 시스템에 설치된 Git을 쓴다. 변경마다 지정한 경로만 커밋한다(`git add -A` 금지). 되돌리기는 revert 커밋으로 한다. GitHub push는 작가가 별도로 동의했을 때만, 큐에 넣고 재시도한다.
+- **local-plain**: 쓰기 전에 대상 이전본, 상대경로, 전후 해시, 작업명을 manifest와 함께 `.nh/s/`에 내용 주소 방식으로 보관한다(`platform-support.md` W-06). 임시 복사본을 검증한 뒤 반영하고, 중단된 작업은 다음 쓰기 전에 복구한다. 같은 디스크에 있으므로 재해 백업은 아니라고 안내한다.
 - **gdocs**: §6 참조. 로컬 되돌리기는 원격 원고를 건드리지 않는다. 원고 복원은 작가가 Docs 버전 기록에서 직접 한 뒤 재검수한다.
 - **외부 변경 감지(모든 모드)**: 마지막 확정 시점의 manifest 해시와 현재 설정집을 비교한다. 바뀐 것이 있으면 "설정집이 바깥에서 2곳 바뀌었어요. 다시 검수할까요?"라고 묻는다. 외부 편집을 막지는 못하고, 다음에 작품을 열 때 발견한다.
 
@@ -117,6 +120,7 @@ Store : writeProposal(delta, evidence, base) · snapshot(paths, expected) → op
 
 | 항목 | local-git | local-plain | gdocs |
 |---|---|---|---|
+| 필요 조건 | Git 설치 필수(`git --version` 확인). 없으면 승인 후 설치 또는 local-plain | 없음 | 공식 Drive 플러그인 연결. 로컬 기록을 Git으로 하면(③-a) Git 설치 필수 |
 | 확정 기록 무결성 | core 경로에서 강제 | core 경로에서 강제 | 로컬 기록은 강제. 원격 문서는 에이전트가 넘겨준 사본만 검사 |
 | 자동 보존 | core가 쓸 때마다 허용 경로만 커밋, Stop 훅이 있으면 턴마다 추가 | core가 쓸 때마다 검증된 스냅샷 | 원고는 Drive 버전 기록(Google이 관리). 로컬 기록은 왼쪽 두 방식 중 하나 |
 | 외부 편집 | 다음 실행 때 감지 | 다음 실행 때 감지 | revisionId가 달라지면 감지 |
@@ -137,7 +141,7 @@ Store : writeProposal(delta, evidence, base) · snapshot(paths, expected) → op
 - **관계**: 방향 여부, 종류, 유효구간, 역관계 규칙(대칭/비대칭, 짝사랑처럼 대칭이 아닌 관계 허용).
 - **지식·공개**: 인물은 `{who, fact, learnedAt: storyTime, learnedIn: locator}`, 독자는 `{fact, revealedAt: narrativePos}`로 기록한다.
 - **작가용 보기와 독자용 내보내기를 분리한다.** 작가용 "N화 시점" 슬라이더는 보는 범위만 거르고 데이터는 전부 담는다. 독자용 내보내기("3화까지 관계도")는 요약, 인용, 리포트, 내장 JSON까지 직렬화하기 **전에** 공개 범위로 자른다. 목업의 슬라이더는 작가용이어서, 7화의 배신이 내장 JSON에 그대로 남아 있다.
-- **복선(약속)**: `planted → active → paid | dropped`, 회수 단위. 회수 기한은 필수가 아니다. 계획이 없거나 오래 방치된 복선은 작가에게 물어본다. 작가가 답하면 그 답은 `softTarget`(참고용)으로만 쓴다(`question-loop.md`).
+- **복선(약속)**: `planted → active → paid | dropped`, 회수 단위. 회수 기한은 필수가 아니다. 계획이 없거나 오래 방치된 복선은 작가에게 물어본다. 물을 때 AI가 아크 전환점·화 카드를 근거로 회수 시점을 추천한다. '오래'의 기준(방치 간격)도 고정값이 아니라 추천 후 작가 확인값이다. 작가가 답하거나 추천을 확인하면 그 값은 `softTarget`(참고용)으로만 쓴다(`question-loop.md` §1, §1.1).
 - **질문(Question)**: 판정할 근거가 모호하면 결과를 내는 대신 질문을 만든다. 작가의 답은 미리보기를 거쳐 설정집과 줄거리 문서에 되돌려 적고, 승인 원장에도 기록한다. 원고는 고치지 않는다(`question-loop.md`).
 - **스토리라인**: 전제(주인공, 욕망, 장애, 실패의 대가) → 아크(목표, 갈등, 시작/끝 상태) → 전환점(선행 사건, 선택, 결과, 관련 복선).
 - **화 카드**: 계획과 관찰을 나란히 둔다. 서술 순번, 아크, POV, 목표, 갈등, 전환, 결과, 훅, 긴장도(1~5)와 그 근거, 분량, 장면[](POV, 등장인물, 장소, 작중 상대 순서, 습득·공개·금지 정보, 복선 진전). "미상"과 "의도적으로 없음"을 구분한다.
@@ -256,8 +260,19 @@ Store : writeProposal(delta, evidence, base) · snapshot(paths, expected) → op
 
 > 작품 이름과 이미 쓴 원고가 있나요?
 > 어디서 쓰시나요? **① 내 컴퓨터 + 자동 버전 기록** **② 내 컴퓨터 폴더만** **③ Google 문서**
-> (①이면) GitHub 비공개 저장소에도 백업할까요? 기본은 아니요예요.
+> (①이면, Git이 있을 때) GitHub 비공개 저장소에도 백업할까요? 기본은 아니요예요.
 > ‘달의 성’ 1~3화를 읽고 설정집 후보와 검수 결과를 만들어도 될까요? 원고는 바꾸지 않아요. **예 / 아니요**
+
+**①(또는 ③에서 로컬 Git 기록)을 고르면 Git부터 확인한다.**
+
+1. core가 `git --version`을 실행한다. 되면 그대로 진행한다.
+2. 없으면 이유와 선택지를 한국어로 설명한다.
+   > 자동 버전 기록은 Git이라는 프로그램으로 해요. 이 컴퓨터에는 아직 없어요. 제가 설치해 드릴까요? 설치하는 동안 컴퓨터가 권한을 물을 수 있어요. **설치해 주세요 / 폴더만으로 할게요(②)**
+3. 작가가 승인하면 에이전트가 호스트의 명령 승인 절차를 거쳐 설치한다. 명령은 실행 전에 그대로 보여 준다.
+   - Windows: `winget install --id Git.Git -e --source winget`
+   - macOS: `xcode-select --install`(Apple 명령줄 도구). Homebrew가 이미 있으면 `brew install git`도 제안할 수 있다
+4. 설치가 끝나면 `git --version`을 다시 확인한다. Windows에서 새 PATH가 현재 세션에 아직 안 보이면 알려진 설치 경로(`C:\Program Files\Git\cmd\git.exe`)를 확인한다(`platform-support.md`). 그래도 안 되면 "Git을 찾지 못했어요. 컴퓨터를 다시 시작한 뒤 다시 해 볼까요, 아니면 폴더만으로 시작할까요?"라고 묻는다.
+5. 작가가 설치를 거절하거나 설치에 실패하면 ② local-plain(③이면 ③-b)으로 시작한다. "폴더만으로 시작할게요. 나중에 'Git으로 바꿔줘'라고 하면 바꿀 수 있어요." 설치 없이 Git 모드를 흉내 내지 않는다.
 
 ### 8.3 확인과 실패 메시지
 
@@ -286,7 +301,7 @@ novel-harness/
 ├── bin/nh, bin/nh.cmd          # 런처: 호스트 Node 탐색 후 dist/nh.js 실행(M1부터 nh.exe)
 ├── dist/nh.js                  # core JS 번들
 ├── skills/novel-*/SKILL.md     # 한국어 트리거 예시를 description에 포함
-├── hooks/codex.json            # Codex용. 모든 훅은 `nh hook <event>`, Windows는 commandWindows + %PLUGIN_ROOT%
+├── hooks/codex.json            # Codex용. mcp_tool 훅 1순위(양 OS 같은 선언), command 훅은 macOS sh·Windows PowerShell 문법(platform-support.md §2.3)
 ├── hooks/hooks.json            # Claude Code용. 둘 다 선택 설치(호스트의 신뢰 승인 필요)
 └── templates/AGENTS.md         # 훅이 없는 호스트용 최소 규칙
 ```
@@ -295,8 +310,8 @@ novel-harness/
 
 | 단계 | 산출물 | 완료 기준 |
 |---|---|---|
-| M0 얇은 종단 간 검수 | Codex 앱 한 곳에서, 실제 3~5화 로컬 원고에 "검수해줘" 한 번. 추출과 인용 대조, 미확정 관찰 기반 1차 검수, 공통 표, 오프라인 HTML 하나(설정 연결 그래프, 타임라인, 아크 요약과 화 카드, 리포트) | **Windows와 macOS 둘 다에서**: 비개발자가 근거 두 곳이 붙은 문제를 최소 하나 본다. 원고 해시가 변하지 않는다. 근거가 없는 항목은 미판정으로 표시된다. 커버리지 표에 빈 칸이 없다. 한글 파일명, CRLF, BOM, OneDrive 폴더 픽스처가 CI(windows-latest, macos-latest, ubuntu-latest)를 통과한다 |
-| M1 확정과 보존 | `decisions.jsonl`, 승인 결합, 외부 변경 감지, 편집 충돌 처리, local-git/local-plain 자동 보존, 증분 재추출, Codex CLI와 Claude Code 기본 경로 | 훅을 끈 채 외부 편집, 작업 중단, 커밋 실패를 재현해도 기록이 유지된다. 회귀 세트(같은 화 안의 지식 역전, 회상, 짝사랑, 부분 회수, 인용 삭제)를 통과한다 |
+| M0 얇은 종단 간 검수 | Codex 앱 한 곳에서, 실제 3~5화 로컬 원고에 "검수해줘" 한 번. 추출과 인용 대조, 미확정 관찰 기반 1차 검수, 공통 표, 오프라인 HTML 하나(설정 연결 그래프, 타임라인, 아크 요약과 화 카드, 리포트) | **macOS와 Windows 실기기 둘 다에서 같은 기준으로**: 비개발자가 근거 두 곳이 붙은 문제를 최소 하나 본다. 원고 해시가 변하지 않는다. 근거가 없는 항목은 미판정으로 표시된다. 커버리지 표에 빈 칸이 없다. 한글 파일명, CRLF, BOM, 동기화 폴더(OneDrive·iCloud Drive) 충돌 사본 픽스처가 CI(windows-latest, macos-latest, ubuntu-latest)를 통과한다 |
+| M1 확정과 보존 | `decisions.jsonl`, 승인 결합, 외부 변경 감지, 편집 충돌 처리, local-git/local-plain 자동 보존, 증분 재추출, Codex CLI와 Claude Code 기본 경로 | macOS와 Windows 둘 다에서: 훅을 끈 채 외부 편집, 작업 중단, 커밋 실패를 재현해도 기록이 유지된다. Git이 없는 컴퓨터에서 ①을 고르면 설치 안내 → (승인 시) 설치 → `git --version` 재확인, 거절 시 local-plain으로 시작한다(§8.2). 회귀 세트(같은 화 안의 지식 역전, 회상, 짝사랑, 부분 회수, 인용 삭제)를 통과한다 |
 | M2 검사 확장과 플러그인 | 전체 검수 카탈로그, MCP 서버, 스킬 전체, 훅, `$visualize` 연동, Mermaid, 독자용 내보내기 | 3화 독자용 HTML의 내장 JSON까지 검사해 이후 화 정보가 없다. 설정집 직접 패치를 거부한다 |
 | M3 Google Docs 모드 | `novel-gdocs`, 캐시 키, 댓글 기반 지적, 승인된 쓰기 절차 | §6 실환경 검증 목록을 통과한다 |
 | M4 뒤로 미룬 것 | 6탭 전체 대시보드, PNG와 폰트 동봉, GitHub 재시도 큐, Sheets 보기, 재배치 시뮬레이션, Codex 앱 Page 저장 | 실제 사용에서 필요가 확인된 것부터 |
@@ -305,7 +320,7 @@ novel-harness/
 
 ### 10.1 먼저 실측할 것(스파이크)
 
-Windows 전용 스파이크 S1~S10은 `platform-windows.md` §7에 있다. Windows 앱에 Node가 들어 있는지, 훅이 cmd.exe에서 어떻게 실행되는지, OneDrive 충돌 사본 패턴 등이다. 아래 1번과 함께 M0 전에 확인한다.
+플랫폼 스파이크 S1~S10은 `platform-support.md` §7에 있다. Codex 앱에 Node가 들어 있는지, 훅이 OS별로 어떤 셸에서 실행되는지(관찰: macOS `zsh -c`, Windows PowerShell), Gatekeeper·SmartScreen, OneDrive·iCloud Drive 충돌 사본 패턴, Git 설치 요구 확인(S9) 등이다. macOS와 Windows 실기기에서 각각 재고, 아래 1번과 함께 M0 전에 확인한다.
 
 1. **호스트**: Codex 앱, Codex CLI, Claude Code의 새 세션에서 같은 자연어로 스킬 → MCP → 표/HTML 열기까지 되는지 확인한다. 작가 승인 증거(MCP elicitation 등)가 전달되는지도 본다. 훅과 인라인 렌더링이 없어도 읽기 경로는 동작해야 한다.
 2. **Docs**: 공식 Drive 플러그인과 우리 MCP를 함께 호출해 동명 문서, 다중 탭, 권한 없는 문서를 읽어 본다. 누락이 미판정으로 표시되는지 확인한다. 승인 뒤 협업자가 편집하면 기존 `requiredRevisionId`로 한 수정이 거절되는지도 본다.
@@ -319,9 +334,11 @@ Windows 전용 스파이크 S1~S10은 `platform-windows.md` §7에 있다. Windo
 - 복선 회수 기한은 필수가 아니다. 모호하면 질문하고, 답을 문서에 반영한다(`question-loop.md`).
 - 가상 달력은 다루지 않는다. 상대 순서만 다루고, 설정 정합 게이트를 둔다(`relative-order-gate.md`).
 - Codex 앱 Page 저장은 공유, 다른 기기, 지속 보드가 필요할 때만 요청을 받아 만든다(§7.3).
-- Windows는 M0부터 런처 방식으로, M1부터 서명된 `nh.exe`로 지원한다(`platform-windows.md`).
+- macOS와 Windows는 M0부터 동등한 1급 대상이다. 어느 쪽도 먼저가 아니고, 모든 단계의 완료 기준은 두 OS 실기기에서 모두 통과해야 한다. M0는 두 OS 모두 런처 방식, M1부터 플랫폼별 서명 실행 파일(Windows `nh.exe`, macOS 서명·공증 `nh`)이다(`platform-support.md`).
+- Git 모드는 Git 설치를 요구한다. 없으면 설명하고, 작가가 승인하면 에이전트가 설치한다(Windows `winget install --id Git.Git -e --source winget`, macOS `xcode-select --install` 또는 `brew install git`). 거절하면 local-plain으로 시작한다(§3, §8.2). Git을 대신하는 내장 구현은 쓰지 않는다.
+- 작가에게 보이는 숫자 기준(방치 간격, 재질문 간격, 보류 횟수 상한, 회수 계획 여유 등)은 고정 기본값 없이 AI가 작품 흐름을 근거로 추천하고 작가가 확인한다. 확인값은 결정으로 남기고 `줄거리/진행 기준.md`에 되돌려 적는다(`question-loop.md` §1.1).
+- 확인 질문은 여러 묶음 기준 중 AI가 상황별로 고르고 이유를 기록한다. core가 가드레일(한 턴 최대 3묶음은 UX 상수)을 강제한다(`question-loop.md` §2.1).
 
 남은 결정:
-1. 후보를 묶는 기준(같은 근거인지, 같은 엔티티인지). 현재 기본값은 한 번에 최대 3묶음이며, 스파이크 3 결과를 보고 조정한다.
-2. 방치 기본값(5화), 질문 보류 후 다시 띄우는 간격(3화), 보류 3회 뒤 재부상 중단 같은 숫자는 임시값이다. 실제 연재 주기로 검증해야 한다.
-3. Windows Git 모드를 Git 설치 없이 isomorphic-git으로 제공할지(`platform-windows.md` 스파이크 S9).
+1. UX 상수(한 턴 최대 3묶음, 묶음당 최대 4질문)가 비개발자에게 적당한지. 스파이크 3(질문 묶음 수 측정)과 M0 실원고 사용에서 확인한다.
+2. 시점 추천이 실제 연재 원고에서 작가가 수긍할 만한 값과 근거를 내는지(확인율, 수정 폭). 아크·화 카드가 거의 없는 초반 작품에서 낮은 확신도 추천을 어떻게 보여 줄지.

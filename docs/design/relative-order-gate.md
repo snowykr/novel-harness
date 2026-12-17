@@ -1,7 +1,7 @@
 # 상대 순서 모델과 정합 게이트
 
-> 상위 문서: `docs/design/architecture-plan.md`(§4 두 시간축, §5 타임라인 검사, §11-2 작중 달력). 관련 문서: `docs/design/structure-and-review-axes.md`(검수 축, 커버리지), `docs/design/question-loop.md`(Question 객체), `docs/design/platform-windows.md`.
-> 이 문서는 §11-2를 **달력 없음, 상대 순서만**으로 결정한다. 그리고 상대 순서가 관련 설정과 맞는지 보는 게이트를 정의한다.
+> 상위 문서: `docs/design/architecture-plan.md`(§4 두 시간축, §5 타임라인 검사, §11 결정됨: 가상 달력 없음). 관련 문서: `docs/design/structure-and-review-axes.md`(검수 축, 커버리지), `docs/design/question-loop.md`(Question 객체, §1.1 시점 추천과 작품 기준값), `docs/design/platform-support.md`.
+> 이 문서는 작중 달력 문제를 **달력 없음, 상대 순서만**으로 결정한다. 그리고 상대 순서가 관련 설정과 맞는지 보는 게이트를 정의한다.
 
 ## 1. 원칙
 
@@ -57,7 +57,7 @@ Allen 구간 대수의 13개 관계 중 작가가 실제로 쓰는 5개만 쓴�
 
 - 내부 계산 단위는 분이다. 환산값은 다음과 같다.
   - 시간 = 60분, 일 = 24시간, 주 = 7일
-  - **달 = 30일, 년 = 365일**: 가상 달력이 없으므로 명목값으로 둔다. 달·년 단위 값에는 항상 ±10% 오차를 더한다.
+  - **달 = 30일, 년 = 365일**: 가상 달력이 없으므로 명목값으로 둔다. 달·년 단위 값에는 항상 ±10% 오차를 더한다. 이 환산값과 아래 어휘 해석표는 단어 뜻을 수치로 옮기는 **내부 상수**다(core 버전 관리, 작가 설정 아님).
 - 정확한 수사 `n단위`(approx=false)는 입도만큼 넓힌다: `[n − 0.5, n + 0.5]단위`.
 - 근사 표현(approx=true)은 아래 표의 범위를 쓴다. 표는 코드에 있는 결정론적 사전이다. 모델은 표현을 인용할 뿐이고, 수치는 정하지 않는다.
 
@@ -76,7 +76,9 @@ Allen 구간 대수의 13개 관계 중 작가가 실제로 쓰는 5개만 쓴�
 | 다음 날 새벽 | min 3시간, max 12시간(앞 사건이 밤일 때) | true |
 
 - 고유어 수사 사전(하루, 이틀, 사흘, 나흘, 닷새, 엿새, 이레, 여드레, 아흐레, 열흘, 보름)과 한자어·아라비아 숫자를 모두 지원한다.
-- **근사 확장(approx widening)**: approx=true인 간격은 충돌이 났을 때 범위를 2배로 넓혀 다시 계산한다. 넓힌 범위에서 충돌이 풀리면 `timeline.approx-tension`으로 질문한다(§5).
+- **근사 확장(approx widening)**: approx=true인 간격은 충돌이 났을 때 범위를 작품 기준값 `approxWidening`배로 넓혀 다시 계산한다. 넓힌 범위에서 충돌이 풀리면 `timeline.approx-tension`으로 질문한다(§5).
+  - `approxWidening`은 고정 기본값이 없다. AI가 작가의 대략 표현 습관(예: '며칠'이 실제로 이어진 장면 간격, 아크 안 시간 흐름)을 근거로 추천하고 작가가 확인한다(`question-loop.md` §1.1, kind `timing`). 예: "대략 표현은 2배까지 넓혀 볼까요? 추천: 2배(1~6화에서 '며칠'이 대개 사흘~엿새로 쓰였어요)".
+  - 확인 전에는 추천값을 초안으로만 쓴다. 이때 approx 간격이 최소 충돌 집합에 들어 있으면, 넓혀도 풀리지 않더라도 **오류로 올리지 않고** `gap` 질문으로 낸다(§4.2). approx 간격이 없는 충돌은 이 값과 무관하므로 그대로 판정한다.
 
 ### 2.5 나이(생일 없음)
 
@@ -128,7 +130,7 @@ Allen 구간 대수의 13개 관계 중 작가가 실제로 쓰는 5개만 쓴�
 |---|---|---|---|
 | `timeline.order-cycle` | 엄격 관계 | same-time을 union-find로 병합 → Tarjan SCC → 크기 2 이상의 SCC에서 BFS로 최단 순환 | 사건이 2개 미만이면 not-applicable |
 | `timeline.gap-stn` | 모든 차분 제약 | STN 거리 그래프 + 가상 원점 Bellman–Ford, 음의 순환 추출 | 간격 제약이 없으면 not-applicable |
-| `timeline.approx-tension` | gap-stn 충돌 중 approx 포함분 | approx 간격을 2배로 넓혀 재계산 | gap-stn을 따름 |
+| `timeline.approx-tension` | gap-stn 충돌 중 approx 포함분 | approx 간격을 `approxWidening`배로 넓혀 재계산(값이 확인 전이면 결과는 질문까지만) | gap-stn을 따름 |
 | `timeline.co-presence` | 같은 인물, 다른 장소, 같은 시점 | same-time 또는 during으로 강제된 쌍 | 장소 미상 사건은 제외하고 개수 보고 |
 | `timeline.travel-time` | 장소 축 이동 설정 | §4.2 템플릿 T1 | 경로 설정이 없으면 skipped(이동 규칙 근거 없음) |
 | `timeline.rule-cooldown` | 세계 규칙 축 | T2 | 주기 설정이 없으면 not-applicable |
@@ -174,7 +176,7 @@ Allen 구간 대수의 13개 관계 중 작가가 실제로 쓰는 5개만 쓴�
 **동시 위치와 이동은 두 방향으로 계산한다.**
 - 같은 인물이 다른 장소에 있는 두 사건 x, y의 순서를 모르면, `x→y`(이동 하한 추가)와 `y→x` 두 STN을 각각 계산한다.
 - 둘 다 불일치일 때만 보고한다. 하나라도 일치하면 통과다. 순서를 모른다는 이유로 충돌을 만들지 않는다.
-- 쌍의 수가 폭발하지 않도록 한 인물의 등장 사건 중 STN상 서로 비교할 수 없는 쌍만 계산한다. 쌍 수 상한은 미검증이다.
+- 쌍의 수가 폭발하지 않도록 한 인물의 등장 사건 중 STN상 서로 비교할 수 없는 쌍만 계산한다. 쌍 수 상한은 작가 판정 기준이 아닌 **내부 상수**(계산량 보호)이고, 값은 미검증이다. 상한에 닿아 계산하지 못한 쌍은 `skipped(budget)`로 드러낸다.
 
 ### (d) 서술 순서와 작중 순서
 
@@ -188,11 +190,12 @@ Allen 구간 대수의 13개 관계 중 작가가 실제로 쓰는 5개만 쓴�
 | 조건 | 결과 |
 |---|---|
 | 집합 안에 `recheck`가 있음 | 미판정. 커버리지 skipped(재확인 대기) |
-| approx 간격이 있고, 2배로 넓히면 일치함 | `timeline.approx-tension` 질문(kind `gap`) |
+| approx 간격이 있고, `approxWidening`배로 넓히면 일치함 | `timeline.approx-tension` 질문(kind `gap`) |
+| approx 간격이 있고 넓혀도 불일치하지만 `approxWidening`이 아직 확인 전(추천 초안) | `timeline.approx-tension` 질문(kind `gap`). 오류로 올리지 않는다 |
 | 기준 사건이 불명확함 | `timeline.anchor-unresolved` 질문(kind `order-anchor`) |
 | 설정 근거가 없음(이동 수단·경로 미상) | 해당 check skipped + 질문(kind `missing-setting`) |
 | 회상 표지 없는 역전 | `timeline.flashback-marker` 질문(kind `flashback`) |
-| 모두 `confirmed`이고 approx로 풀리지 않음 | **오류**. 확정을 차단한다 |
+| 모두 `confirmed`이고 approx로 풀리지 않음(approx 간격이 있으면 `approxWidening`도 작가 확인값) | **오류**. 확정을 차단한다 |
 | `candidate`가 하나 이상 있음 | **의심**. 차단하지 않는다 |
 
 - Question 객체(`question-loop.md`)의 `raisedBy`에는 check id를, `target`에는 최소 충돌 집합의 locator를 넣는다.
@@ -222,7 +225,7 @@ Allen 구간 대수의 13개 관계 중 작가가 실제로 쓰는 5개만 쓴�
 
 **STN**: 간선은 `E7⁺→E8⁻` 가중치 720분(c1 max)과 `E8⁻→E7⁺` 가중치 −6,480분(c2 min)이다. 순환 가중치는 720 − 6,480 = **−5,760분**(4일)이므로 음의 순환이다.
 
-**approx 확장**: c1을 2배로 넓혀 최대 24시간으로 해도 순환 가중치는 −5,040분이다. 여전히 불일치이므로 질문이 아니라 판정이다. c1과 c2가 모두 confirmed이므로 **오류**다.
+**approx 확장**: 이 작품은 `approxWidening` = 2배를 작가가 확인해 둔 상태로 가정한다. c1을 2배로 넓혀 최대 24시간으로 해도 순환 가중치는 −5,040분이다. 여전히 불일치이므로 질문이 아니라 판정이다. c1과 c2가 모두 confirmed이므로 **오류**다. `approxWidening`이 아직 추천 초안이었다면 같은 계산 결과라도 오류 대신 `gap` 질문으로 낸다(§4.2).
 
 **리포트(작가용)**
 ```
@@ -280,7 +283,7 @@ flowchart LR
 | 1 | 순환 | before(A,B), before(B,C), before(C,A), 모두 confirmed | `timeline.order-cycle` 오류. 리포트에 3개 인용과 순환 순서 |
 | 2 | same-time 병합 순환 | same-time(A,B), before(A,C), before(C,B) | order-cycle 오류 |
 | 3 | 간격 충돌 | before(A,B) 사흘, before(B,C) 사흘, before(A,C) max 닷새 | `timeline.gap-stn` 오류. 최소 집합 = 세 제약 |
-| 4 | 근사 허용 | before(A,B) '며칠'(2~9일), 설정상 min 10일 | 불일치 → 2배 확장(최대 18일)으로 일치 → `approx-tension` 질문. 오류 아님 |
+| 4 | 근사 허용 | before(A,B) '며칠'(2~9일), 설정상 min 10일, `approxWidening` 2배 확인됨 | 불일치 → 2배 확장(최대 18일)으로 일치 → `approx-tension` 질문. 오류 아님 |
 | 5 | 미상 순서 비보고 | 서하가 항구 사건 X와 벨카르 사건 Y에 등장, 두 사건 사이 관계 없음 | 두 방향 중 하나가 일치 → 보고 없음. 커버리지 checked |
 | 6 | 회상 표지 있음 | 8화 "십 년 전 그날" 장면, 작중으로는 1화보다 앞 | flashback 질문 없음 |
 | 7 | 회상 표지 없음 | 같은 장면에서 표지 삭제 | `timeline.flashback-marker` 질문 1건 |
@@ -294,3 +297,4 @@ flowchart LR
 | 15 | 나이 | 서준은 세 살 위, 회상에서 "동갑인 서준" | `timeline.age-lifespan` 충돌 보고 |
 | 16 | 달력 미사용 | 원고에 "3월 28일" | 날짜로 해석하지 않음. 상대 표현이 없으면 제약 0개 |
 | 17 | 증분 | 무관한 성분의 문서 수정 | 해당 성분만 재계산, 기존 판정 재사용 |
+| 18 | 확장 폭 미확인 | #8 입력, `approxWidening`은 추천 초안(2배)뿐 | 오류 없음. `approx-tension` 질문(kind `gap`) 1건, 확정 차단 안 함. 작가가 2배를 확인하면 다음 실행에서 #8과 같은 오류 |

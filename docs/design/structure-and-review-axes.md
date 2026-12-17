@@ -1,6 +1,6 @@
 # 구조화 축과 검수 축, 빠짐없음 보장
 
-> 상위 문서: `docs/design/architecture-plan.md`(v1). 함께 보는 문서: `relative-order-gate.md`(작중 순서, `timeline.*` 검사의 정본), `question-loop.md`(질문 객체와 반영 절차의 정본), `platform-windows.md`.
+> 상위 문서: `docs/design/architecture-plan.md`(v1). 함께 보는 문서: `relative-order-gate.md`(작중 순서, `timeline.*` 검사의 정본), `question-loop.md`(질문 객체·묶음·시점 추천과 반영 절차의 정본), `platform-support.md`.
 > 예시 작품: 「잿빛 왕관의 계승자」(`docs/design/mockups/sample-index.json`).
 > 이 문서가 정하는 것: ① 작품 문서를 나누는 12개 축과 축별 자연어 양식, ② 검사 목록(행렬), ③ 빠짐없음 판정(커버리지), ④ 검수 실행 방식.
 
@@ -10,6 +10,7 @@
 |---|---|
 | 문서를 **여러 축**으로 나누고, 검수도 축별로 나눈다. **검사하지 않은 것은 반드시 드러낸다** | §1 축 12개, §2 검사 행렬, §3 커버리지 셀 |
 | 복선 회수 기한은 **받지 않는다** | architecture-plan §5의 `기한 지난 미회수`를 없앤다. 회수 계획이 없거나 오래 방치되면 지적하지 않고 **질문**한다(`promise.no-payoff-plan`, `promise.stale-thread`) |
+| 검사가 쓰는 숫자 기준(방치 간격, 회수 계획 여유, 긴장 정체 구간, 분량 편차 등)에는 **고정 기본값이 없다**. AI가 작품 흐름을 근거로 추천하고 작가가 확인한다 | 아래 표의 기준값은 `question-loop.md` §1.1의 작품 기준값 키(`staleGap` 등)로 적는다. 확인 전(추천 초안) 값에 기댄 결과는 참고·질문까지만 낸다. 값이 아예 없으면 그 셀은 `skipped(answer-pending)`이다 |
 | 작중 달력은 **쓰지 않는다**. 상대 순서만 쓰고, 설정과 맞는지 보는 게이트를 둔다 | 사건 축은 `relative-order-gate.md`의 사건 간 제약으로 기록한다. 목업 ISS-002의 "3월 28일" 같은 날짜는 "축제 사흘째 밤 / 공방전 새벽" 같은 상대 제약으로 바꿔 읽는다 |
 | 사용자는 비개발자, UI는 한국어, YAML과 ID는 보이지 않는다 | 축 양식은 한국어 제목과 선택적 표로만 쓴다. ID와 축 prefix는 색인 안에만 둔다 |
 
@@ -111,7 +112,7 @@
 
 1. **구간 나누기(코드)**: 제목, 빈 줄, 표를 기준으로 문서를 구간으로 자른다.
 2. **축 후보(모델)**: 구간마다 축 후보 1~2개와 인용 한 줄을 낸다. 코드가 인용이 실제로 있는지 대조한다(`source.quote-verify`).
-3. **묶음 확인(작가)**: "‘메모.md’는 인물 3명(서하·도윤·소율), 장소 1곳(회색성), 규칙 1개(각인)로 보여요. 이렇게 나눠 읽을까요?" 한 번에 최대 3묶음까지 묻는다(architecture-plan §1-2).
+3. **묶음 확인(작가)**: "‘메모.md’는 인물 3명(서하·도윤·소율), 장소 1곳(회색성), 규칙 1개(각인)로 보여요. 이렇게 나눠 읽을까요?" 한 번에 최대 3묶음까지 묻는다(UX 상수, 묶는 기준과 가드레일은 `question-loop.md` §2.1).
 4. **결과 기록**: 분류는 색인의 `구간 → 축` 대응으로만 저장한다. **원문은 옮기거나 고치지 않는다.** 정리된 사본을 만들려면 제안 → 확정 절차(`novel-confirm`)를 거친다.
 5. **분류 불가**: 축 후보의 확신이 낮거나 두 축이 비슷하게 나오면 `source.unclassified`가 질문(kind `classify`)을 만든다. 답이 오기 전까지 그 구간에 의존하는 셀은 `skipped(answer-pending)`(화면: ‘작가 답변 대기: 질문 N번’)가 된다. 조용히 빠지는 구간은 없다.
 
@@ -131,12 +132,12 @@
 | `source.readable` | 문서를 끝까지 읽었는지(잘림, 권한, 인코딩) | 코 | 문서 | 원문, version | 해당 없음. 실패하면 의존 셀을 skipped로 전파 | — |
 | `source.quote-verify` | 관찰의 인용이 원문에 있는지 | 코 | 문서 | 관찰, 원문 | 실패하면 관찰을 버림 | — |
 | `source.unclassified` | 축을 정하지 못한 구간 | 추 | 문서 | 구간 분류 | 참고 | 축 후보가 2개 이상이거나 없음(`classify`) |
-| `source.sync-conflict-copy` | 동기화 충돌 사본(`3화-DESKTOP-AB12.md` 등)이 원본과 나란히 있음(`platform-windows.md` §4) | 코 | 문서 | 파일 목록, 이름 패턴 | 해당 없음. 답하기 전까지 그 문서 셀을 `skipped(answer-pending)`으로 | 항상. 어느 쪽이 최신인지(`identity`) |
-| `source.name-collision` | NFC 정규화나 대소문자 무시 후 같아지는 파일명(`platform-windows.md` W-02, W-09) | 코 | 문서 | 파일 목록 | 주의 | 같은 문서인지(`identity`) |
+| `source.sync-conflict-copy` | 동기화 충돌 사본(OneDrive `3화-DESKTOP-AB12.md`, iCloud Drive `3화 2.md` 등, 패턴 미검증)이 원본과 나란히 있음(`platform-support.md` §4) | 코 | 문서 | 파일 목록, 이름 패턴 | 해당 없음. 답하기 전까지 그 문서 셀을 `skipped(answer-pending)`으로 | 항상. 어느 쪽이 최신인지(`identity`) |
+| `source.name-collision` | NFC 정규화나 대소문자 무시 후 같아지는 파일명(`platform-support.md` W-02, W-09, W-20) | 코 | 문서 | 파일 목록 | 주의 | 같은 문서인지(`identity`) |
 | `source.canon-drift` | 설정집 문장이 확정 원장과 반대인지 | 코 | 엔티티 | decisions, 설정집 | 주의(`재확인 필요`) | 항상 의도 확인(`intent`) |
 | `entity.same-name` | 같은 이름의 다른 대상 | 추 | 엔티티 | 엔티티, 별칭 | 주의 | 같은 대상인지 불확실(`identity`) |
 | `entity.alias-collision` | 별칭 하나가 둘 이상을 가리킴('단장') | 코 | 엔티티 | 별칭 사전 | 주의 | 문맥으로 가를 수 없음(`identity`) |
-| `entity.unregistered` | 원고에 3회 이상 나오지만 설정집에 없음 | 추 | 작품 | 원고 추출 | 참고 | — |
+| `entity.unregistered` | 원고에 `unregisteredMentions`회 이상 나오지만 설정집에 없음 | 추 | 작품 | 원고 추출 | 참고 | — |
 | `entity.dangling-ref` | 설정집이 없는 대상을 가리킴 | 코 | 엔티티 | 링크 | 주의 | — |
 | `character.attribute-exclusive` | 겉모습 같은 배타값 충돌(흉터 위치) | 추 | 엔티티 | 속성 사실 | 오류/의심 | — |
 | `character.state-continuity` | 부상·실명·투옥 상태가 이유 없이 풀림 | 추 | 엔티티 | 상태 사실, 사건 순서 | 주의 | 회복 장면이 생략된 것인지(`intent`) |
@@ -168,8 +169,9 @@
 | `structure.chapter-beats` | 화의 목표·갈등·전환·결과 유무 | 판 | 화 | 원고, 화 카드 | 주의 | — |
 | `structure.hook` | 다음 화로 끄는 장치 유무 | 판 | 화 | 원고 끝부분 | 주의 | — |
 | `structure.plan-vs-observed` | 화 카드 계획과 원고가 다름 | 추 | 화 | 화 카드, 관찰 | 주의 | 계획을 바꾼 것인지(`intent`) |
-| `structure.tension-plateau` | 긴장도가 3화 이상 정체 | 코 | 작품 | 화별 긴장도(판 값) | 참고 | — |
-| `structure.length-variance` | 분량 편차가 평균의 ±40% 초과 | 코 | 화 | 글자 수 | 참고 | — |
+| `structure.tension-plateau` | 긴장도가 `tensionWindow`화 이상 정체 | 코 | 작품 | 화별 긴장도(판 값), `tensionWindow` | 참고 | — |
+| `structure.length-variance` | 분량 편차가 평균의 ±`lengthBand`% 초과 | 코 | 화 | 글자 수, `lengthBand` | 참고 | — |
+| `structure.timing-baseline` | 작품 기준값(`question-loop.md` §1.1)이 아직 확인 전이거나, 확인 뒤 아크·화 카드가 바뀌어 AI 추천이 달라짐 | 판+코(모델 추천, core 검증) | 작품 | 아크, 화 카드, 현재 화, 기준값 결정 | — | 확인 전 항목이 있거나 추천이 바뀜(`timing`). 같은 `basisHash`로는 재확인 1회만 |
 | `knowledge.reader-early-reveal` | 독자 공개 화보다 앞서 노출(`narrativePos`) | 추+코 | 장면 | 독자 공개 | 오류/의심 | — |
 | `knowledge.pov-leak` ✕ | POV 인물이 모르는 정보를 서술(지식×구조) | 판 | 장면 | POV, 인물 지식 | 주의 | — |
 | `knowledge.rumor-vs-fact` | 사실인지 믿음·소문인지 갈림 | 추 | 엔티티 | 사실 종류 | — | 항상(`fact-status`) |
@@ -177,8 +179,8 @@
 | `knowledge.relearn` | 이미 아는 것을 처음 알게 된 듯 반응 | 추 | 장면 | 인물 지식 | 주의 | — |
 | `knowledge.export-leak` | 독자용 내보내기에 공개 범위 밖 정보 | 코 | 작품 | 내보내기 JSON | 오류 | — |
 | `promise.no-payoff-plan` | 심었지만 풀 계획 문장이 없음. **기한은 묻지 않음** | 코 | 엔티티 | 약속, `plan` | — | 항상(`payoff-plan`) |
-| `promise.stale-thread` | 마지막 진전 뒤 N화 동안 언급 없음(N 기본 5, 작품별 변경 가능) | 코 | 엔티티 | 진전 locator | — | 항상(`stale-thread`) |
-| `promise.soft-target-passed` | 작가가 답한 회수 계획(softTarget)에 여유 2화를 더해도 미회수(`question-loop.md` §1) | 코 | 엔티티 | 약속, softTarget | 참고(주의·오류로 올리지 않음) | 계획을 바꿀지 1회만(`payoff-plan`) |
+| `promise.stale-thread` | 마지막 진전 뒤 방치 간격 동안 언급 없음. 간격은 그 복선의 개별 값, 없으면 작품 기준값 `staleGap`(둘 다 AI 추천 + 작가 확인, 고정 기본값 없음) | 코 | 엔티티 | 진전 locator, `staleGap` | — | 항상(`stale-thread`, 다시 언급할 화 추천 포함) |
+| `promise.soft-target-passed` | 작가가 답했거나 확인한 회수 계획(softTarget)의 `to`에 `softTargetMargin`을 더해도 미회수(`question-loop.md` §1) | 코 | 엔티티 | 약속, softTarget, `softTargetMargin` | 참고(주의·오류로 올리지 않음) | 계획을 바꿀지 1회만(`payoff-plan`, 새 회수 창 추천 포함) |
 | `promise.over-payoff` | 회수된 약속을 다시 회수 | 코 | 엔티티 | 상태 전이 | 참고 | — |
 | `promise.paid-unplanted` | 회수 장면은 있는데 심은 곳이 없음 | 추 | 장면 | 약속 | 주의 | 심은 곳을 작가가 알려줄 수 있음(`intent`) |
 | `promise.partial-payoff` | 회수 단위 일부만 풀림 | 코 | 엔티티 | 회수 단위 | 참고 | — |
@@ -188,7 +190,7 @@
 | `term.speech-level` | 말투 등급(존대·반말) 이탈 | 추 | 엔티티 | 말투 등급 | 주의 | `intent` |
 | `term.undefined` | 고유 용어가 설명 없이 처음 나옴 | 판 | 장면 | 표기 사전 | 참고 | — |
 | `style.metrics` | 문장 길이·문단 문장 수·반복 어미·대사 비율(승인 샘플 기준) | 코 | 화 | 원고, 기준값 | 참고 | — |
-| `style.exposition-block` | 설명 문단이 1,500자 넘게 연속 | 코 | 장면 | 원고 | 참고 | — |
+| `style.exposition-block` | 설명 문단이 `expositionChars`자 넘게 연속 | 코 | 장면 | 원고, `expositionChars` | 참고 | — |
 | `style.banned-phrase` | 피하고 싶은 표현·상투구 | 코 | 화 | 금지 목록 | 참고 | — |
 | `style.guide` | 문체 가이드 준수 | 판 | 화 | 문체.md | 참고 | — |
 | `style.spelling` | 맞춤법·띄어쓰기 | 코(외부 검사기) | 화 | 검사기 | 참고 | — |
@@ -241,7 +243,7 @@
 |---|---|---|
 | `unreadable` | 문서를 열 수 없거나 잘렸어요 | 파일·권한 확인 후 "이어서 검수" |
 | `no-permission` | 열 권한이 없어요(Docs) | 공유 권한 요청 |
-| `answer-pending` | 작가 답변 대기: 질문 N번 | 해당 질문에 답(`source.canon-drift`의 재확인, `classify`, `missing-setting` 등) |
+| `answer-pending` | 작가 답변 대기: 질문 N번 | 해당 질문에 답(`source.canon-drift`의 재확인, `classify`, `missing-setting`, 추천조차 없는 작품 기준값 `timing` 등) |
 | `missing-input` | 비교할 설정 문서가 없어요(예: 문체.md) | 양식 만들기 |
 | `tool-unavailable` | 검사 도구가 연결되지 않았어요(맞춤법) | 연결 방법 |
 | `budget` | 이번에는 분량 한도 때문에 못 봤어요 | "이어서 검수" |
@@ -326,6 +328,7 @@ expected = { (u, c) | c ∈ C, c가 S의 축·모드에 포함, u ∈ units(c.un
 | C10 | 같은 입력으로 커버리지를 두 번 계산 | 셀 집합, 상태, 완전 여부가 바이트 단위로 같다 |
 | C11 | `rule.application-scope`(규칙×인물)로 "관계만 검수" 실행 | 포함되지 않는다. "규칙만" 또는 "인물만" 실행에는 포함된다 |
 | C12 | 분류하지 못한 구간이 있음 | `classify` 질문이 생기고, 그 구간에 의존하는 셀은 `skipped(answer-pending)`로 보인다. `source.unclassified` 셀 자체는 `checked(질문 1)`이다. 아무 셀에도 반영되지 않고 사라지는 구간은 없다 |
+| C13 | `staleGap`이 추천 초안(6화)뿐이고 '대가'가 6화째 안 나옴 | `promise.stale-thread` 셀은 `checked(질문 1)`, 주의·오류 없음. `structure.timing-baseline` 셀은 `checked(질문 1)`(`timing`). 추천이 검증에 실패해 값이 아예 없으면 `promise.stale-thread` 셀은 `skipped(answer-pending)` |
 
 ## 4. 검수 실행 방식
 
@@ -344,5 +347,5 @@ expected = { (u, c) | c ∈ C, c가 S의 축·모드에 포함, u ∈ units(c.un
 
 ## 5. 남은 확인 사항
 
-- `promise.stale-thread`의 기본 간격 5화는 목업 값이다. 실제 연재 주기에 맞는지는 **미검증**이다(architecture-plan §11-1). 간격이 지나면 지적하지 않고 질문한다.
+- 작품 기준값 추천(`question-loop.md` §1.1)이 실제 연재 원고에서 작가가 수긍할 만한 값과 근거를 내는지는 **미검증**이다. 확인율과 수정 폭을 M0 실원고 검수에서 쟰다. 간격이 지나면 지적하지 않고 질문하는 원칙은 그대로다.
 - 검사 한 개당 셀 수는 장면 수 × 엔티티 수에 비례할 수 있다. 100화 규모에서 셀 수와 계산 시간이 감당할 만한지는 architecture-plan §10.1 스파이크 3에서 측정한다(**미검증**).

@@ -8,7 +8,7 @@
 :root{
   --bg:#f6f5f2; --card:#fff; --ink:#22252b; --ink2:#5b616b; --ink3:#8a909a; --line:#e4e2dc; --soft:#f0eee9;
   --accent:#3b5bdb; --err:#d63c3c; --err-bg:#fdecec; --warn:#c77700; --warn-bg:#fff4e0; --info:#2f7dbd; --info-bg:#e8f2fb;
-  --ok:#2f9e5b; --ok-bg:#e6f6ec; --radius:12px; --shadow:0 1px 2px rgba(0,0,0,.04),0 2px 8px rgba(0,0,0,.04);
+  --ok:#2f9e5b; --ok-bg:#e6f6ec; --q:#6b4bc9; --q-bg:#f1ecfb; --radius:12px; --shadow:0 1px 2px rgba(0,0,0,.04),0 2px 8px rgba(0,0,0,.04);
 }
 *{box-sizing:border-box}
 html,body{margin:0}
@@ -21,7 +21,7 @@ h1,h2,h3,h4{margin:0;line-height:1.35}
 .sub{font-size:13px;color:var(--ink2)}
 .badges{display:flex;gap:8px;flex-wrap:wrap}
 .badge{border:0;border-radius:999px;padding:6px 14px;font-weight:600;font-size:14px}
-.badge.err{background:var(--err-bg);color:var(--err)} .badge.warn{background:var(--warn-bg);color:var(--warn)} .badge.info{background:var(--info-bg);color:var(--info)}
+.badge.err{background:var(--err-bg);color:var(--err)} .badge.warn{background:var(--warn-bg);color:var(--warn)} .badge.info{background:var(--info-bg);color:var(--info)} .badge.q{background:var(--q-bg);color:var(--q)}
 .badge b{font-size:16px;margin-left:4px}
 .tabs{display:flex;gap:2px;padding:0 20px;background:var(--card);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5;overflow-x:auto}
 .tabs button{border:0;background:none;padding:12px 16px;font-size:15px;color:var(--ink2);border-bottom:3px solid transparent;white-space:nowrap}
@@ -114,7 +114,7 @@ main{max-width:1320px;margin:0 auto;padding:22px 24px 60px}
 .board{grid-template-columns:repeat(4,minmax(0,1fr))}
 .col h4{font-size:14px;margin-bottom:8px;display:flex;justify-content:space-between}
 .pcard{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:8px;font-size:14px}
-.pcard.over{border-color:var(--err);background:#fffafa}
+.pcard.passed{border-color:var(--info);background:#f7fbfe}
 .pcard .t{font-weight:700}
 .pcard .s{font-size:13px;color:var(--ink2);margin-top:2px}
 /* report */
@@ -130,8 +130,17 @@ main{max-width:1320px;margin:0 auto;padding:22px 24px 60px}
 .issue dl{margin:12px 0 0;display:grid;grid-template-columns:120px 1fr;gap:10px 14px;font-size:14px}
 .issue dt{color:var(--ink2);font-weight:600;font-size:13px}
 .issue dd{margin:0}
-blockquote{margin:0 0 8px;padding:8px 12px;background:var(--soft);border-radius:8px;font-family:'Apple Myungjo','Batang',serif;font-size:14.5px}
-blockquote cite{display:block;font-family:inherit;font-style:normal;font-size:12px;color:var(--ink3);margin-top:4px;font-family:-apple-system,'Apple SD Gothic Neo','Malgun Gothic',sans-serif}
+blockquote{margin:0 0 8px;padding:8px 12px;background:var(--soft);border-radius:8px;font-family:inherit;font-size:14.5px}
+blockquote cite{display:block;font-family:inherit;font-style:normal;font-size:12px;color:var(--ink3);margin-top:4px}
+.qbox{border-left:5px solid var(--q);margin-bottom:12px}
+.qbox header{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.qbox h3{font-size:16px;flex:1;min-width:200px}
+.qbox .id{font-size:12px;color:var(--ink3)}
+.qno{display:inline-block;font-size:12px;font-weight:700;border-radius:6px;padding:1px 7px;background:var(--q-bg);color:var(--q);white-space:nowrap}
+.qbox .why{font-size:14px;color:var(--ink2);margin:8px 0}
+.qbox ol{margin:6px 0 0;padding-left:22px;font-size:14px}
+.rec{margin-top:10px;padding:8px 12px;border-radius:8px;background:var(--q-bg);font-size:14px}
+.rec b{color:var(--q)}
 .issue ol{margin:0;padding-left:20px}
 .cov{grid-template-columns:1fr 1fr}
 .cov li{font-size:14px}
@@ -179,7 +188,7 @@ footer{max-width:1320px;margin:0 auto;padding:0 24px 30px;font-size:12px;color:v
   </section>
 
   <section id="tab-timeline" class="tab">
-    <h2 class="sec-title">인물별 타임라인 <span class="hint">가로는 화, 위에는 작중 날짜. 점에 마우스를 올리면 사건 내용이 보여요.</span></h2>
+    <h2 class="sec-title">인물별 타임라인 <span class="hint">가로는 화(서술 순서)예요. 작중 날짜는 두지 않고, 화 번호 아래에 그 화의 흐름(상대 시점)만 적어요. 점을 누르면 사건 앞뒤 순서가 보여요.</span></h2>
     <div class="card scroll tl" id="timeline"></div>
     <div class="legend" id="tl-legend"></div>
     <div id="tl-detail" class="card"></div>
@@ -201,6 +210,8 @@ footer{max-width:1320px;margin:0 auto;padding:0 24px 30px;font-size:12px;color:v
   <section id="tab-report" class="tab">
     <div class="filters" id="filters"></div>
     <div id="report"></div>
+    <h2 class="sec-title" id="questions-h">질문함 <span class="hint">답하지 않아도 돼요. 답하면 설정집·줄거리 문서에 적어 두고, 원고는 고치지 않아요.</span></h2>
+    <div id="questions"></div>
     <h2 class="sec-title">이번 검수 범위</h2>
     <div class="grid cov" id="coverage"></div>
   </section>
@@ -671,7 +682,8 @@ footer{max-width:1320px;margin:0 auto;padding:0 24px 30px;font-size:12px;color:v
   {
    "id": "EVT-001",
    "title": "회색성 습격",
-   "storyTime": "1024-03-02",
+   "storyLabel": "서준 실종 3년째 되는 밤",
+   "phase": "습격 전후",
    "chapter": 1,
    "participants": [
     "CHAR-001",
@@ -685,7 +697,8 @@ footer{max-width:1320px;margin:0 auto;padding:0 24px 30px;font-size:12px;color:v
   {
    "id": "EVT-002",
    "title": "서준의 인장 발견",
-   "storyTime": "1024-03-03",
+   "storyLabel": "습격 이튿날 아침",
+   "phase": "습격 전후",
    "chapter": 1,
    "participants": [
     "CHAR-001",
@@ -700,7 +713,8 @@ footer{max-width:1320px;margin:0 auto;padding:0 24px 30px;font-size:12px;color:v
   {
    "id": "EVT-003",
    "title": "카엘의 첫 추적",
-   "storyTime": "1024-03-05",
+   "storyLabel": "인장 발견 며칠 뒤",
+   "phase": "습격 며칠 뒤",
    "chapter": 2,
    "participants": [
     "CHAR-009",
@@ -715,7 +729,8 @@ footer{max-width:1320px;margin:0 auto;padding:0 24px 30px;font-size:12px;color:v
   {
    "id": "EVT-004",
    "title": "하람과의 만남",
-   "storyTime": "1024-03-09",
+   "storyLabel": "항구에 닿은 날",
+   "phase": "항구 도착",
    "chapter": 3,
    "participants": [
     "CHAR-001",
@@ -730,7 +745,8 @@ footer{max-width:1320px;margin:0 auto;padding:0 24px 30px;font-size:12px;color:v
   {
    "id": "EVT-005",
    "title": "비밀 장부 발견",
-   "storyTime": "1024-03-10",
+   "storyLabel": "항구에 닿은 이튿날 밤",
+   "phase": "항구 도착",
    "chapter": 3,
    "participants": [
     "CHAR-001",
@@ -746,7 +762,8 @@ footer{max-width:1320px;margin:0 auto;padding:0 24px 30px;font-size:12px;color:v
   {
    "id": "EVT-006",
    "title": "연화와의 계약",
-   "storyTime": "1024-03-14",
+   "storyLabel": "장부 발견 사흘 뒤, 안개숲의 밤",
+   "phase": "안개숲",
    "chapter": 4,
    "participants": [
     "CHAR-001",
@@ -762,7 +779,8 @@ footer{max-width:1320px;margin:0 auto;padding:0 24px 30px;font-size:12px;color:v
   {
    "id": "EVT-007",
    "title": "항구 축제의 밤",
-   "storyTime": "1024-03-28",
+   "storyLabel": "축제 사흘째 밤",
+   "phase": "축제 전후",
    "chapter": 5,
    "participants": [
     "CHAR-003",
@@ -778,7 +796,8 @@ footer{max-width:1320px;margin:0 auto;padding:0 24px 30px;font-size:12px;color:v
   {
    "id": "EVT-008",
    "title": "벨카르 공방전 · 소율 전사",
-   "storyTime": "1024-03-28",
+   "storyLabel": "공방전 새벽(축제 다음 날 새벽)",
+   "phase": "공방전",
    "chapter": 6,
    "participants": [
     "CHAR-001",
@@ -795,7 +814,8 @@ footer{max-width:1320px;margin:0 auto;padding:0 24px 30px;font-size:12px;color:v
   {
    "id": "EVT-009",
    "title": "도윤의 배신",
-   "storyTime": "1024-04-02",
+   "storyLabel": "요새 문이 열린 밤(앞뒤 순서 미정)",
+   "phase": "배신",
    "chapter": 7,
    "participants": [
     "CHAR-002",
@@ -812,7 +832,8 @@ footer{max-width:1320px;margin:0 auto;padding:0 24px 30px;font-size:12px;color:v
   {
    "id": "EVT-010",
    "title": "서준의 정체",
-   "storyTime": "1024-04-05",
+   "storyLabel": "공방전 이레 뒤, 왕관을 받은 그날",
+   "phase": "왕관",
    "chapter": 8,
    "participants": [
     "CHAR-001",
@@ -827,7 +848,8 @@ footer{max-width:1320px;margin:0 auto;padding:0 24px 30px;font-size:12px;color:v
   {
    "id": "EVT-011",
    "title": "잿빛 왕관 인계",
-   "storyTime": "1024-04-06",
+   "storyLabel": "왕관을 받은 그날 밤",
+   "phase": "왕관",
    "chapter": 8,
    "participants": [
     "CHAR-001",
@@ -842,7 +864,8 @@ footer{max-width:1320px;margin:0 auto;padding:0 24px 30px;font-size:12px;color:v
   {
    "id": "EVT-012",
    "title": "한낮의 탈출",
-   "storyTime": "1024-04-11",
+   "storyLabel": "왕관을 받고 며칠 뒤 한낮",
+   "phase": "탈출",
    "chapter": 9,
    "participants": [
     "CHAR-001",
@@ -858,7 +881,8 @@ footer{max-width:1320px;margin:0 auto;padding:0 24px 30px;font-size:12px;color:v
   {
    "id": "EVT-013",
    "title": "회색성 귀환",
-   "storyTime": "1024-04-15",
+   "storyLabel": "항구를 떠난 지 보름",
+   "phase": "귀환",
    "chapter": 10,
    "participants": [
     "CHAR-001",
@@ -873,7 +897,8 @@ footer{max-width:1320px;margin:0 auto;padding:0 24px 30px;font-size:12px;color:v
   {
    "id": "EVT-014",
    "title": "대사제와의 대면",
-   "storyTime": "1024-04-16",
+   "storyLabel": "귀환 이튿날",
+   "phase": "귀환",
    "chapter": 10,
    "participants": [
     "CHAR-001",
@@ -885,6 +910,237 @@ footer{max-width:1320px;margin:0 auto;padding:0 24px 30px;font-size:12px;color:v
    "causes": [
     "EVT-013"
    ]
+  }
+ ],
+ "order": [
+  {
+   "id": "ORD-001",
+   "a": "EVT-001",
+   "b": "EVT-002",
+   "relation": "before",
+   "gap": {
+    "min": 0.5,
+    "max": 1.5,
+    "unit": "일",
+    "approx": false
+   },
+   "label": "이튿날",
+   "source": {
+    "doc": "manuscript/CH-001.md",
+    "chapter": 1,
+    "quote": "이튿날 아침, 습격자의 시체를 뒤지던 소율이 손을 멈췄다."
+   },
+   "status": "confirmed"
+  },
+  {
+   "id": "ORD-002",
+   "a": "EVT-002",
+   "b": "EVT-003",
+   "relation": "before",
+   "gap": {
+    "min": 2,
+    "max": 9,
+    "unit": "일",
+    "approx": true
+   },
+   "label": "며칠 뒤",
+   "source": {
+    "doc": "manuscript/CH-002.md",
+    "chapter": 2,
+    "quote": "며칠 뒤, 카엘은 회색성 지붕 위에서 그 얼굴을 찾아냈다."
+   },
+   "status": "candidate"
+  },
+  {
+   "id": "ORD-003",
+   "a": "EVT-002",
+   "b": "EVT-004",
+   "relation": "before",
+   "label": "이윽고",
+   "source": {
+    "doc": "manuscript/CH-003.md",
+    "chapter": 3,
+    "quote": "인장의 흔적을 좇아, 이윽고 서하는 하란 항구에 닿았다."
+   },
+   "status": "confirmed"
+  },
+  {
+   "id": "ORD-004",
+   "a": "EVT-004",
+   "b": "EVT-005",
+   "relation": "before",
+   "gap": {
+    "min": 0.5,
+    "max": 1.5,
+    "unit": "일",
+    "approx": false
+   },
+   "label": "이튿날",
+   "source": {
+    "doc": "manuscript/CH-003.md",
+    "chapter": 3,
+    "quote": "이튿날 밤, 하람은 아버지의 서재 열쇠를 내밀었다."
+   },
+   "status": "confirmed"
+  },
+  {
+   "id": "ORD-005",
+   "a": "EVT-005",
+   "b": "EVT-006",
+   "relation": "before",
+   "gap": {
+    "min": 2.5,
+    "max": 3.5,
+    "unit": "일",
+    "approx": false
+   },
+   "label": "그로부터 사흘 뒤",
+   "source": {
+    "doc": "manuscript/CH-004.md",
+    "chapter": 4,
+    "quote": "그로부터 사흘 뒤, 서하는 안개숲에 닿았다."
+   },
+   "status": "confirmed"
+  },
+  {
+   "id": "ORD-006",
+   "a": "EVT-006",
+   "b": "EVT-007",
+   "relation": "before",
+   "label": "이윽고",
+   "source": {
+    "doc": "manuscript/CH-005.md",
+    "chapter": 5,
+    "quote": "이윽고 항구에 축제가 찾아왔다."
+   },
+   "status": "confirmed"
+  },
+  {
+   "id": "ORD-007",
+   "a": "EVT-007",
+   "b": "EVT-008",
+   "relation": "before",
+   "gap": {
+    "min": 3,
+    "max": 12,
+    "unit": "시간",
+    "approx": true
+   },
+   "label": "다음 날 새벽",
+   "source": {
+    "doc": "manuscript/CH-006.md",
+    "chapter": 6,
+    "quote": "다음 날 새벽, 벨카르의 성벽 위에서 서하는 검을 뽑았다."
+   },
+   "status": "confirmed"
+  },
+  {
+   "id": "ORD-008",
+   "a": "EVT-007",
+   "b": "EVT-008",
+   "relation": "before",
+   "gap": {
+    "min": 4.5,
+    "unit": "일",
+    "approx": false
+   },
+   "label": "설정: 말로 닷새 이상",
+   "derivedFrom": "LOC-003",
+   "template": "T1",
+   "source": {
+    "doc": "settings/locations/LOC-003.md",
+    "quote": "하란 항구 … 벨카르 요새까지 말로 닷새 거리."
+   },
+   "status": "confirmed"
+  },
+  {
+   "id": "ORD-009",
+   "a": "EVT-008",
+   "b": "EVT-010",
+   "relation": "before",
+   "gap": {
+    "min": 6.5,
+    "max": 7.5,
+    "unit": "일",
+    "approx": false
+   },
+   "label": "이레 뒤",
+   "source": {
+    "doc": "manuscript/CH-008.md",
+    "chapter": 8,
+    "quote": "공방전이 끝나고 이레 뒤, 서준이 요새의 문 앞에 나타났다."
+   },
+   "status": "confirmed"
+  },
+  {
+   "id": "ORD-010",
+   "a": "EVT-010",
+   "b": "EVT-011",
+   "relation": "before",
+   "label": "그날 밤",
+   "source": {
+    "doc": "manuscript/CH-008.md",
+    "chapter": 8,
+    "quote": "그날 밤, 서준은 왕관을 서하의 품에 밀어 넣었다."
+   },
+   "status": "confirmed"
+  },
+  {
+   "id": "ORD-011",
+   "a": "EVT-011",
+   "b": "EVT-012",
+   "relation": "before",
+   "gap": {
+    "min": 2,
+    "max": 9,
+    "unit": "일",
+    "approx": true
+   },
+   "label": "며칠 뒤",
+   "source": {
+    "doc": "manuscript/CH-009.md",
+    "chapter": 9,
+    "quote": "며칠 뒤, 항구의 정오는 숨 막히게 밝았다."
+   },
+   "status": "candidate"
+  },
+  {
+   "id": "ORD-012",
+   "a": "EVT-012",
+   "b": "EVT-013",
+   "relation": "before",
+   "gap": {
+    "min": 14.5,
+    "max": 15.5,
+    "unit": "일",
+    "approx": false
+   },
+   "label": "보름 뒤",
+   "source": {
+    "doc": "manuscript/CH-010.md",
+    "chapter": 10,
+    "quote": "항구를 떠난 지 보름, 회색성은 잿더미였다."
+   },
+   "status": "confirmed"
+  },
+  {
+   "id": "ORD-013",
+   "a": "EVT-013",
+   "b": "EVT-014",
+   "relation": "before",
+   "gap": {
+    "min": 0.5,
+    "max": 1.5,
+    "unit": "일",
+    "approx": false
+   },
+   "label": "이튿날",
+   "source": {
+    "doc": "manuscript/CH-010.md",
+    "chapter": 10,
+    "quote": "이튿날, 대사제가 무너진 성문 앞에 섰다."
+   },
+   "status": "confirmed"
   }
  ],
  "arcs": [
@@ -1131,42 +1387,147 @@ footer{max-width:1320px;margin:0 auto;padding:0 24px 30px;font-size:12px;color:v
    "title": "서준은 어디에 있나",
    "planted": 1,
    "payoff": 8,
-   "state": "paid"
+   "state": "paid",
+   "plan": "8화에서 서준을 교단 간부로 다시 등장시킨다."
   },
   {
    "id": "PRM-002",
    "title": "연화가 받을 '대가'",
    "planted": 4,
    "payoff": null,
-   "state": "active"
+   "state": "active",
+   "plan": null,
+   "recommendation": {
+    "window": {
+     "from": 11,
+     "to": 12
+    },
+    "reason": "10화 훅에서 연화가 '이제 대가를 받을 때다'라고 예고했고, 3아크(7~10화)가 마무리된 직후라 다음 아크 첫머리에 풀기 좋아요.",
+    "status": "draft"
+   }
   },
   {
    "id": "PRM-003",
    "title": "잿빛 왕관의 진짜 주인",
    "planted": 8,
    "payoff": null,
-   "state": "planted"
+   "state": "planted",
+   "plan": "왕관이 피가 아니라 맹세에 반응한다는 사실로 풀 생각.",
+   "softTarget": {
+    "from": 9,
+    "to": 10,
+    "approx": true,
+    "source": "author"
+   }
   },
   {
    "id": "PRM-004",
    "title": "카엘의 뺨 흉터",
    "planted": 2,
    "payoff": 9,
-   "state": "paid"
+   "state": "paid",
+   "plan": null
   }
  ],
- "issues": [
+ "questions": [
   {
-   "id": "ISS-001",
-   "severity": "error",
-   "category": "인물",
-   "title": "사망한 인물이 다시 등장해요",
-   "message": "한소율은 6화 벨카르 공방전에서 숨을 거뒀는데, 8화에서 회상 표시 없이 대사를 하고 행동합니다. 독자는 소율이 살아 있는 것으로 오해할 수 있어요.",
-   "refs": [
-    "CHAR-006",
-    "EVT-008"
+   "id": "Q-001",
+   "displayNo": 1,
+   "kind": "payoff-plan",
+   "target": {
+    "entity": "PRM-002"
+   },
+   "raisedBy": "promise.no-payoff-plan",
+   "status": "open",
+   "question": "연화가 받을 '대가'(4화)는 언제쯤 회수할 계획인가요? 답하지 않아도 돼요.",
+   "options": [
+    "추천대로 11~12화 무렵",
+    "다른 화(직접 입력)",
+    "아직 모름",
+    "회수 안 함(미끼)"
    ],
-   "chapter": 8,
+   "reason": "4화에서 심은 뒤 회수 계획이 설정집·줄거리·원고 어디에도 없어요. 10화 훅에서 다시 언급만 되었어요.",
+   "evidence": [
+    {
+     "doc": "manuscript/CH-004.md",
+     "quote": "\"대가는 나중에 받겠다. 잊지 마라, 아가씨.\""
+    },
+    {
+     "doc": "manuscript/CH-010.md",
+     "quote": "\"이제 대가를 받을 때다.\""
+    }
+   ],
+   "recommendation": {
+    "window": {
+     "from": 11,
+     "to": 12
+    },
+    "unit": "화",
+    "reason": "10화 훅에서 연화가 '이제 대가를 받을 때다'라고 예고했고, 3아크(7~10화)가 마무리된 직후예요. 지금은 10화까지 썼으니 앞으로 쓸 화를 추천해요.",
+    "basis": [
+     {
+      "doc": "plot/arcs/ARC-03.yaml",
+      "quote": "ARC-03 배신의 계절: 7~10화"
+     }
+    ],
+    "status": "draft"
+   },
+   "answer": null,
+   "reflectedTo": [],
+   "decisionId": null
+  },
+  {
+   "id": "Q-002",
+   "displayNo": 2,
+   "kind": "timing",
+   "target": {
+    "work": true
+   },
+   "raisedBy": "structure.timing-baseline",
+   "status": "open",
+   "question": "열린 복선이 몇 화 동안 안 나오면 알려 드릴까요?",
+   "options": [
+    "추천대로 4화",
+    "다른 값(직접 입력)",
+    "나중에"
+   ],
+   "reason": "방치 알림 간격이 아직 정해지지 않았어요. 정하기 전까지 방치 알림은 참고·질문까지만 나와요.",
+   "recommendation": {
+    "item": "staleGap",
+    "scope": "work",
+    "value": 4,
+    "unit": "화",
+    "reason": "이 작품은 아크가 3~4화 단위예요(1아크 1~3화, 2아크 4~6화, 3아크 7~10화). 한 아크 넘게 안 나오면 독자가 잊기 쉬워요.",
+    "basis": [
+     {
+      "doc": "plot/arcs/ARC-03.yaml",
+      "quote": "ARC-03 배신의 계절: 7~10화"
+     }
+    ],
+    "status": "draft"
+   },
+   "answer": null,
+   "reflectedTo": [],
+   "decisionId": null
+  },
+  {
+   "id": "Q-003",
+   "displayNo": 3,
+   "kind": "flashback",
+   "target": {
+    "doc": "manuscript/CH-008.md",
+    "quote": "\"늦었잖아.\" 소율이 투덜거리며 서하의 어깨를 툭 쳤다.",
+    "entity": "CHAR-006"
+   },
+   "raisedBy": "timeline.flashback-marker",
+   "status": "open",
+   "question": "8화에서 소율이 말하고 움직이는 장면은 어떤 장면인가요?",
+   "options": [
+    "회상",
+    "꿈·환영",
+    "현재(소율이 살아 있음)"
+   ],
+   "reason": "소율은 6화 공방전에서 숨을 거뒀고, 8화 장면은 '공방전 이레 뒤'로 그 뒤에 와요. 그런데 8화 장면에 회상 표시가 없어요. '현재'라고 답하면 사망이 확정인지 한 번 더 묻고, 확정이면 오류로 올려요.",
    "evidence": [
     {
      "doc": "manuscript/CH-006.md",
@@ -1177,18 +1538,23 @@ footer{max-width:1320px;margin:0 auto;padding:0 24px 30px;font-size:12px;color:v
      "quote": "\"늦었잖아.\" 소율이 투덜거리며 서하의 어깨를 툭 쳤다."
     }
    ],
-   "suggestions": [
-    "8화 장면을 회상(꿈·환영)으로 바꾸고 장면 전환을 분명히 표시하세요.",
-    "소율을 살릴 계획이라면 6화의 사망 묘사를 '중상'으로 고치세요.",
-    "8화의 대사를 다른 기사단 동료에게 옮기세요."
-   ]
-  },
+   "refs": [
+    "CHAR-006",
+    "EVT-008"
+   ],
+   "answer": null,
+   "reflectedTo": [],
+   "decisionId": null
+  }
+ ],
+ "issues": [
   {
    "id": "ISS-002",
    "severity": "error",
    "category": "타임라인",
-   "title": "같은 날 두 곳에 있는 주인공",
-   "message": "서하가 3월 28일에 하란 항구(5화)와 벨카르 요새(6화)에 동시에 있습니다. 설정상 두 곳은 말로 닷새 거리예요.",
+   "check": "timeline.travel-time",
+   "title": "하룻밤 사이에 닷새 길을 간 서하",
+   "message": "5화 '축제 사흘째 밤'에 하란 항구에 있던 서하가 6화 '다음 날 새벽'에 벨카르 요새에 있어요. 두 장면 사이는 길어야 반나절인데, 설정상 두 곳은 말로 닷새 거리예요. 나흘 이상 모자라요.",
    "refs": [
     "CHAR-001",
     "EVT-007",
@@ -1200,16 +1566,25 @@ footer{max-width:1320px;margin:0 auto;padding:0 24px 30px;font-size:12px;color:v
    "evidence": [
     {
      "doc": "manuscript/CH-005.md",
-     "quote": "축제 사흘째, 3월 28일 밤. 하란 항구는 불꽃으로 가득했다."
+     "quote": "축제 사흘째 밤. 하란 항구는 불꽃으로 가득했다."
     },
     {
      "doc": "manuscript/CH-006.md",
-     "quote": "3월 28일 새벽, 벨카르의 성벽 위에서 서하는 검을 뽑았다."
+     "quote": "다음 날 새벽, 벨카르의 성벽 위에서 서하는 검을 뽑았다."
+    },
+    {
+     "doc": "settings/locations/LOC-003.md",
+     "quote": "하란 항구 … 벨카르 요새까지 말로 닷새 거리."
     }
    ],
    "suggestions": [
-    "5화 축제 날짜를 3월 22일 이전으로 당기세요.",
-    "6화를 4월 초로 미루고, 7화 이후 날짜도 함께 조정하세요."
+    "6화 첫 문장을 '닷새 뒤 새벽'으로 바꾸세요.",
+    "5화 장면을 축제 전으로 옮기고 두 장면 사이를 띄우세요.",
+    "더 빠른 이동 수단(배, 마법)을 설정집에 추가하세요."
+   ],
+   "constraints": [
+    "ORD-007",
+    "ORD-008"
    ]
   },
   {
@@ -1237,29 +1612,6 @@ footer{max-width:1320px;margin:0 auto;padding:0 24px 30px;font-size:12px;color:v
    "suggestions": [
     "5화 대사를 의심 수준으로 약하게 바꾸세요. 예: \"혹시 오빠가 교단과...\"",
     "5화 이전에 서하가 단서를 얻는 장면을 추가하세요."
-   ]
-  },
-  {
-   "id": "ISS-004",
-   "severity": "warning",
-   "category": "복선",
-   "title": "오래 회수되지 않은 복선: 연화의 '대가'",
-   "message": "4화에서 심은 '대가는 나중에' 복선이 6화가 지나도록 진전이 없습니다. 10화 훅에서 다시 언급만 되었어요.",
-   "refs": [
-    "PRM-002",
-    "CHAR-008",
-    "EVT-006"
-   ],
-   "chapter": 4,
-   "evidence": [
-    {
-     "doc": "manuscript/CH-004.md",
-     "quote": "\"대가는 나중에 받겠다. 잊지 마라, 아가씨.\""
-    }
-   ],
-   "suggestions": [
-    "11~12화에 회수 장면을 계획하세요.",
-    "7~9화 중 한 곳에 대가의 정체를 암시하는 짧은 장면을 넣으세요."
    ]
   },
   {
@@ -1369,8 +1721,13 @@ footer{max-width:1320px;margin:0 auto;padding:0 24px 30px;font-size:12px;color:v
    "status": "checked"
   },
   {
-   "check": "작중 날짜·장소 충돌",
+   "check": "작중 순서·이동 시간 충돌",
    "status": "checked"
+  },
+  {
+   "check": "서술 순서와 회상 표시",
+   "status": "checked",
+   "result": "질문 1"
   },
   {
    "check": "인물별 정보 획득 순서",
@@ -1381,8 +1738,19 @@ footer{max-width:1320px;margin:0 auto;padding:0 24px 30px;font-size:12px;color:v
    "status": "checked"
   },
   {
-   "check": "복선 심기·회수",
-   "status": "checked"
+   "check": "복선 심기·회수 계획",
+   "status": "checked",
+   "result": "질문 1"
+  },
+  {
+   "check": "진행 기준값(방치 알림 등)",
+   "status": "checked",
+   "result": "질문 1"
+  },
+  {
+   "check": "복선 방치 알림",
+   "status": "skipped",
+   "reason": "작가 답변 대기: 질문 2번(방치 알림 간격)"
   },
   {
    "check": "화별 훅·긴장 곡선",
@@ -1405,6 +1773,32 @@ footer{max-width:1320px;margin:0 auto;padding:0 24px 30px;font-size:12px;color:v
    "check": "문체 가이드 준수",
    "status": "skipped",
    "reason": "style/ 폴더에 문체 가이드 문서가 아직 없어요."
+  }
+ ],
+ "baselines": [
+  {
+   "key": "staleGap",
+   "name": "방치 알림 간격",
+   "value": 4,
+   "unit": "화",
+   "status": "draft",
+   "rationale": "아크가 3~4화 단위라 한 아크 넘게 안 나오면 독자가 잊기 쉬워요."
+  },
+  {
+   "key": "softTargetMargin",
+   "name": "회수 계획 여유",
+   "value": 2,
+   "unit": "화",
+   "status": "draft",
+   "rationale": "화 카드에서 계획보다 1~2화 늦어진 적이 있어요."
+  },
+  {
+   "key": "lengthBand",
+   "name": "분량 편차 허용 폭",
+   "value": 30,
+   "unit": "%",
+   "status": "draft",
+   "rationale": "1~10화 분량이 대부분 평균 ±30% 안에 있어요."
   }
  ]
 }</script>
@@ -1448,8 +1842,28 @@ function colorOf(e) {
   return TYPE_COLOR[e.type] || '#999';
 }
 var relValid = function (r, ch) { return r.validFrom <= ch && (r.validTo == null || ch <= r.validTo); };
-var OVERDUE_GAP = 5; // 회수 없이 이만큼 화가 지나면 '지연'
-var isOverdue = function (p) { return p.payoff == null && p.state !== 'dropped' && (maxCh - p.planted) >= OVERDUE_GAP; };
+var Q = D.questions || [];
+var qByEntity = {};
+Q.forEach(function (q) {
+  var ids = (q.refs || []).slice(); if (q.target && q.target.entity && ids.indexOf(q.target.entity) < 0) ids.push(q.target.entity);
+  ids.forEach(function (id) { (qByEntity[id] = qByEntity[id] || []).push(q); });
+});
+var BASE = {}; (D.baselines || []).forEach(function (b) { BASE[b.key] = b; });
+var ordByEv = {}; (D.order || []).forEach(function (o) { [o.a, o.b].forEach(function (id) { (ordByEv[id] = ordByEv[id] || []).push(o); }); });
+// 회수 계획 상태: 고정 기한 없음. 작가 계획(softTarget) + 작품 기준값 softTargetMargin이 지났을 때만 '계획 지남(참고)'
+function promiseStatus(p) {
+  if (p.state === 'paid') return { kind: 'paid', text: p.payoff + '화 회수' };
+  if (p.state === 'dropped') return { kind: 'dropped', text: '폐기' };
+  var st = p.softTarget, m = BASE.softTargetMargin;
+  if (st) {
+    var passed = m && m.value != null && maxCh > st.to + m.value;
+    return { kind: passed ? 'passed' : 'planned', text: '작가 계획 ' + st.from + '~' + st.to + '화' + (passed ? ' · 계획 지남(참고)' : '') };
+  }
+  if (p.plan) return { kind: 'planned', text: '계획 있음' };
+  var q = (qByEntity[p.id] || []).filter(function (x) { return x.kind === 'payoff-plan' && x.status === 'open'; })[0];
+  return { kind: 'noplan', text: '계획 없음' + (q ? ' → 질문함 ' + q.displayNo + '번' : ''), q: q };
+}
+function recText(r) { return r && r.window ? r.window.from + '~' + r.window.to + '화' : r && r.value != null ? r.value + (r.unit || '') : ''; }
 var sevBadge = function (s) { return '<span class="sev ' + SEV[s].cls + '">' + SEV[s].label + '</span>'; };
 function refBtn(id, ch) {
   return '<button class="ref" data-ref="' + esc(id) + '"' + (ch ? ' data-ch="' + ch + '"' : '') + ' style="--c:' + colorOf(byId[id]) + '">' + esc(nm(id)) + '</button>';
@@ -1483,6 +1897,7 @@ $('#tabs').addEventListener('click', function (e) { var b = e.target.closest('bu
 document.addEventListener('click', function (e) {
   var r = e.target.closest('[data-ref]'); if (r) { goRef(r.dataset.ref, r.dataset.ch ? +r.dataset.ch : null); return; }
   var i = e.target.closest('[data-issue]'); if (i) { goIssue(i.dataset.issue); return; }
+  var q = e.target.closest('[data-q]'); if (q) { show('report'); flash('#q-' + q.dataset.q); return; }
   var c = e.target.closest('[data-card]'); if (c) { show('flow'); flash('#card-' + c.dataset.card); }
 });
 
@@ -1503,11 +1918,13 @@ function renderHeader() {
   document.title = D.project.title + ' · novel-harness 대시보드';
   var m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(D.project.updatedAt || '');
   $('#updated').textContent = '마지막 갱신 ' + (m ? m[1] + '년 ' + (+m[2]) + '월 ' + (+m[3]) + '일 ' + m[4] + ':' + m[5] : (D.project.updatedAt || '-')) + ' · ' + D.chapters.length + '화까지 반영';
+  var openQ = Q.filter(function (q) { return q.status === 'open'; }).length;
   $('#badges').innerHTML = SEV_ORDER.map(function (s) {
     var n = D.issues.filter(function (i) { return i.severity === s; }).length;
     return '<button class="badge ' + SEV[s].cls + '" data-sev="' + s + '">' + SEV[s].label + '<b>' + n + '</b></button>';
-  }).join('');
+  }).join('') + '<button class="badge q" data-qbox="1" title="질문은 지적 수에 넣지 않아요">질문<b>' + openQ + '</b></button>';
   $('#badges').addEventListener('click', function (e) {
+    if (e.target.closest('[data-qbox]')) { show('report'); flash('#questions-h'); return; }
     var b = e.target.closest('[data-sev]'); if (!b) return;
     show('report'); repFilter = '전체'; renderReport(); flash('#grp-' + b.dataset.sev);
   });
@@ -1524,14 +1941,15 @@ function renderOverview() {
   var cnt = function (t) { return D.entities.filter(function (e) { return e.type === t; }).length; };
   var words = D.chapters.reduce(function (s, c) { return s + (c.wordCount || 0); }, 0);
   var prop = D.relations.filter(function (r) { return r.status === 'proposed'; }).length;
-  var over = D.promises.filter(isOverdue).length;
+  var noplan = D.promises.filter(function (p) { return promiseStatus(p).kind === 'noplan'; }).length;
   var paid = D.promises.filter(function (p) { return p.state === 'paid'; }).length;
+  var openQ = Q.filter(function (q) { return q.status === 'open'; });
   var stats = [
     ['연재', D.chapters.length + '화'], ['총 분량', words.toLocaleString('ko-KR') + '자'],
     ['등장인물', cnt('character') + '명'], ['세력 · 장소', cnt('faction') + ' · ' + cnt('location')],
     ['관계', D.relations.length + '개' + (prop ? ' <span class="chip prop">미확정 ' + prop + '</span>' : '')],
     ['주요 사건', D.events.length + '건'],
-    ['복선', paid + '/' + D.promises.length + ' 회수' + (over ? ' <span class="chip err">지연 ' + over + '</span>' : '')]
+    ['복선', paid + '/' + D.promises.length + ' 회수' + (noplan ? ' <span class="chip">계획 없음 ' + noplan + '</span>' : '')]
   ];
   var top = D.issues.slice().sort(function (a, b) { return SEV_ORDER.indexOf(a.severity) - SEV_ORDER.indexOf(b.severity); });
   var chars = D.entities.filter(function (e) { return e.type === 'character'; });
@@ -1540,7 +1958,10 @@ function renderOverview() {
     '<div class="grid two" style="margin-top:14px">' +
       '<div class="card"><h2 class="sec-title">먼저 확인해 보세요 <span class="hint">검수에서 찾은 문제</span></h2><ul class="list">' +
         top.map(function (i) { return '<li>' + sevBadge(i.severity) + '<span class="chip">' + esc(i.category) + '</span><button class="rowbtn" data-issue="' + esc(i.id) + '">' + esc(i.title) + '</button><span class="hint">' + (i.chapter ? i.chapter + '화' : '') + '</span></li>'; }).join('') +
-      '</ul></div>' +
+      '</ul>' +
+      (openQ.length ? '<h2 class="sec-title" style="margin-top:18px">작가에게 묻는 것 <span class="hint">지적이 아니라 질문이에요. 답하지 않아도 돼요.</span></h2><ul class="list">' +
+        openQ.map(function (q) { return '<li><span class="qno">질문 ' + q.displayNo + '</span><button class="rowbtn" data-q="' + esc(q.id) + '">' + esc(q.question) + '</button></li>'; }).join('') + '</ul>' : '') +
+      '</div>' +
       '<div class="card"><h2 class="sec-title">이야기 구성 <span class="hint">아크별 긴장도 흐름</span></h2>' +
         D.arcs.map(function (a) { return '<div class="arcrow"><div style="flex:1"><div class="t">' + esc(a.title) + ' <span class="hint">' + a.chapters[0] + '~' + a.chapters[a.chapters.length - 1] + '화</span></div><div class="g">' + esc(a.goal) + '</div></div>' + sparkline(a.chapters) + '</div>'; }).join('') +
       '</div>' +
@@ -1687,9 +2108,10 @@ function renderSide() {
     '<h3>' + esc(e.name) + '</h3>' + (e.aliases && e.aliases.length ? '<div class="hint">다른 이름: ' + e.aliases.map(esc).join(', ') + '</div>' : '') +
     '<p style="margin:10px 0 0">' + esc(e.summary) + '</p>' +
     (iss.length ? '<h4>검수에서 걸린 문제 ' + iss.length + '건</h4><ul class="list">' + iss.map(function (i) { return '<li>' + sevBadge(i.severity) + '<button class="rowbtn" data-issue="' + esc(i.id) + '">' + esc(i.title) + '</button></li>'; }).join('') + '</ul>' : '') +
+    ((qByEntity[id] || []).length ? '<h4>작가에게 묻는 것</h4><ul class="list">' + qByEntity[id].map(function (q) { return '<li><span class="qno">질문 ' + q.displayNo + '</span><button class="rowbtn" data-q="' + esc(q.id) + '">' + esc(q.question) + '</button></li>'; }).join('') + '</ul>' : '') +
     '<h4>' + G.ch + '화 시점의 관계</h4>' + (rels.length ? rels.map(function (r) { return relHtml(r); }).join('') : '<div class="empty">이 시점에 이어진 관계가 없어요.</div>') +
     (past.length ? '<h4>다른 시점의 관계</h4>' + past.map(function (r) { return relHtml(r, true); }).join('') : '') +
-    '<h4>관련 사건</h4>' + (evs.length ? '<ul class="list">' + evs.map(function (ev) { return '<li><span class="chip">' + ev.chapter + '화</span><button class="rowbtn" data-ref="' + ev.id + '">' + esc(ev.title) + '</button><span class="hint">' + esc(ev.storyTime) + '</span></li>'; }).join('') + '</ul>' : '<div class="empty">기록된 사건이 없어요.</div>');
+    '<h4>관련 사건</h4>' + (evs.length ? '<ul class="list">' + evs.map(function (ev) { return '<li><span class="chip">' + ev.chapter + '화</span><button class="rowbtn" data-ref="' + ev.id + '">' + esc(ev.title) + '</button><span class="hint">' + esc(ev.storyLabel) + '</span></li>'; }).join('') + '</ul>' : '<div class="empty">기록된 사건이 없어요.</div>');
 }
 (function bindGraph() {
   var el = $('#graph'), drag = null, bg = false;
@@ -1731,11 +2153,10 @@ function renderTimeline() {
   var evByCh = {}; D.events.forEach(function (ev) { (evByCh[ev.chapter] = evByCh[ev.chapter] || []).push(ev); });
   var evX = {};
   Object.keys(evByCh).forEach(function (k) {
-    var list = evByCh[k].sort(function (a, b) { return a.storyTime < b.storyTime ? -1 : a.storyTime > b.storyTime ? 1 : 0; });
+    var list = evByCh[k]; // 같은 화 안에서는 데이터에 적힌(서술) 순서
     list.forEach(function (ev, i) { evX[ev.id] = cx(ev.chapter) + (i - (list.length - 1) / 2) * 26; });
   });
   var issueEv = {}; D.issues.forEach(function (i) { i.refs.forEach(function (r) { if (byId[r] && byId[r].type === 'event') (issueEv[r] = issueEv[r] || []).push(i); }); });
-  var year = (D.events[0] && D.events[0].storyTime.split('-')[0]) || '';
   var s = '';
   // 아크 배경 + 화 머리글
   var arcOf = {}; D.arcs.forEach(function (a, ai) { a.chapters.forEach(function (c) { arcOf[c] = ai; }); });
@@ -1743,12 +2164,12 @@ function renderTimeline() {
     var x0 = L + CW * (ch - 1);
     s += '<rect x="' + x0 + '" y="' + (TOP - 8) + '" width="' + CW + '" height="' + (H - TOP) + '" fill="' + (arcOf[ch] % 2 ? '#f7f8fc' : '#fff') + '"/>';
     s += '<line x1="' + x0 + '" x2="' + x0 + '" y1="' + (TOP - 8) + '" y2="' + H + '" stroke="#eceae4"/>';
-    var evs = evByCh[ch] || [], dates = evs.map(function (e) { return e.storyTime.slice(5).replace('-', '.'); }).sort();
-    var dl = dates.length ? (dates[0] === dates[dates.length - 1] ? dates[0] : dates[0] + '~' + dates[dates.length - 1]) : '–';
+    var phases = (evByCh[ch] || []).map(function (e) { return e.phase; }).filter(function (p, i, a) { return p && a.indexOf(p) === i; });
+    var dl = phases.length ? phases.join(' · ') : '';
     s += '<text x="' + cx(ch) + '" y="22" text-anchor="middle" font-size="14" font-weight="700" fill="#22252b" data-card="' + ch + '" style="cursor:pointer">' + ch + '화</text>';
     s += '<text x="' + cx(ch) + '" y="40" text-anchor="middle" font-size="11.5" fill="#8a909a">' + esc(dl) + '</text>';
   }
-  s += '<text x="12" y="22" font-size="12" fill="#8a909a">화</text><text x="12" y="40" font-size="12" fill="#8a909a">작중 ' + esc(year) + '년</text>';
+  s += '<text x="12" y="22" font-size="12" fill="#8a909a">화</text><text x="12" y="40" font-size="12" fill="#8a909a">흐름</text>';
   // 레인
   chars.forEach(function (c) {
     var y = laneY[c.id];
@@ -1774,17 +2195,17 @@ function renderTimeline() {
     if (ys.length > 1) s += '<line x1="' + evX[ev.id] + '" x2="' + evX[ev.id] + '" y1="' + Math.min.apply(null, ys) + '" y2="' + Math.max.apply(null, ys) + '" stroke="' + (LOC_COLOR[ev.location] || '#999') + '" stroke-width="' + (TL.sel === ev.id ? 3 : 1.5) + '" opacity=".5"/>';
   });
   D.events.forEach(function (ev) {
-    var sel = TL.sel === ev.id, hasIss = !!issueEv[ev.id];
+    var sel = TL.sel === ev.id, hasIss = !!issueEv[ev.id], unordered = !(ordByEv[ev.id] || []).length;
     ev.participants.forEach(function (p) {
       if (laneY[p] == null) return;
       var x = evX[ev.id], y = laneY[p];
-      s += '<g class="ev" data-ev="' + ev.id + '">' + (hasIss ? '<circle cx="' + x + '" cy="' + y + '" r="' + (sel ? 14 : 12) + '" fill="#fdecec" stroke="#d63c3c" stroke-width="2"/>' : '') +
+      s += '<g class="ev" data-ev="' + ev.id + '">' + (unordered ? '<circle cx="' + x + '" cy="' + y + '" r="' + (sel ? 14 : 12) + '" fill="#fff" stroke="#5b616b" stroke-width="1.5" stroke-dasharray="3 2"><title>앞뒤 순서 미정</title></circle>' : '') + (hasIss ? '<circle cx="' + x + '" cy="' + y + '" r="' + (sel ? 14 : 12) + '" fill="#fdecec" stroke="#d63c3c" stroke-width="2"/>' : '') +
         '<circle cx="' + x + '" cy="' + y + '" r="' + (sel ? 9.5 : 7.5) + '" fill="' + (LOC_COLOR[ev.location] || '#999') + '" stroke="' + (sel ? '#22252b' : '#fff') + '" stroke-width="2"/></g>';
     });
   });
   $('#timeline').innerHTML = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="인물별 타임라인">' + s + '</svg>';
   $('#tl-legend').innerHTML = D.entities.filter(function (e) { return e.type === 'location'; }).map(function (l) { return '<span><i class="dot" style="background:' + LOC_COLOR[l.id] + '"></i>' + esc(l.name) + '</span>'; }).join('') +
-    '<span><i class="dot" style="background:#fdecec;border:2px solid #d63c3c"></i>검수 문제와 연결된 사건</span><span><i class="lline" style="border-color:#d63c3c;border-top-style:dashed"></i>문제가 발견된 화·인물 칸</span><span>진한 막대 = 그 화의 시점 인물</span>';
+    '<span><i class="dot" style="background:#fdecec;border:2px solid #d63c3c"></i>검수 문제와 연결된 사건</span><span><i class="dot" style="border:1.5px dashed #5b616b"></i>작중 앞뒤 순서 미정(충돌로 세지 않음)</span><span><i class="lline" style="border-color:#d63c3c;border-top-style:dashed"></i>문제가 발견된 화·인물 칸</span><span>진한 막대 = 그 화의 시점 인물</span>';
   renderEventDetail();
 }
 function selectEvent(id) { TL.sel = id; renderTimeline(); }
@@ -1793,10 +2214,17 @@ function renderEventDetail() {
   if (!ev) { $('#tl-detail').innerHTML = '<span class="hint">사건 점을 누르면 자세한 내용이 여기에 나와요.</span>'; return; }
   var effects = D.events.filter(function (e) { return e.causes.indexOf(ev.id) >= 0; });
   var iss = issuesByRef[ev.id] || [];
-  $('#tl-detail').innerHTML = '<div class="hint">' + chTitle(ev.chapter) + ' · 작중 ' + esc(ev.storyTime) + ' · ' + esc(nm(ev.location)) + '</div><h3 style="margin:4px 0 6px">' + esc(ev.title) + '</h3><p style="margin:0 0 8px">' + esc(ev.summary) + '</p>' +
+  var ords = ordByEv[ev.id] || [];
+  var ordRow = function (o) {
+    var other = o.a === ev.id ? o.b : o.a, before = o.a === ev.id;
+    return '<li>' + (before ? '이 사건 → ' + refBtn(other) : refBtn(other) + ' → 이 사건') + '<span class="chip">' + esc(o.label || o.relation) + '</span>' +
+      (o.derivedFrom ? '<span class="chip">설정에서</span>' : '') + '<span class="chip' + (o.status === 'confirmed' ? ' ok' : ' prop') + '">' + (o.status === 'confirmed' ? '확정' : '미확정') + '</span></li>';
+  };
+  $('#tl-detail').innerHTML = '<div class="hint">' + chTitle(ev.chapter) + ' · ' + esc(ev.storyLabel) + ' · ' + esc(nm(ev.location)) + '</div><h3 style="margin:4px 0 6px">' + esc(ev.title) + '</h3><p style="margin:0 0 8px">' + esc(ev.summary) + '</p>' +
     '<div>참여 인물: ' + ev.participants.map(function (p) { return refBtn(p, ev.chapter); }).join('') + '</div>' +
     (ev.causes.length ? '<div>원인 사건: ' + ev.causes.map(function (c) { return refBtn(c); }).join('') + '</div>' : '') +
     (effects.length ? '<div>이어지는 사건: ' + effects.map(function (c) { return refBtn(c.id); }).join('') + '</div>' : '') +
+    '<div style="margin-top:6px">작중 앞뒤 순서' + (ords.length ? '<ul class="list">' + ords.map(ordRow).join('') + '</ul>' : ' <span class="chip">순서 미정</span> <span class="hint">앞뒤 사건과 이어 주는 시간 표현이 원고에 없어요. 충돌로 세지 않아요.</span>') + '</div>' +
     (iss.length ? '<ul class="list" style="margin-top:6px">' + iss.map(function (i) { return '<li>' + sevBadge(i.severity) + '<button class="rowbtn" data-issue="' + i.id + '">' + esc(i.title) + '</button></li>'; }).join('') + '</ul>' : '');
 }
 (function bindTimeline() {
@@ -1804,7 +2232,7 @@ function renderEventDetail() {
   el.addEventListener('mouseover', function (e) {
     var g = e.target.closest('[data-ev]'); if (!g) return;
     var ev = byId[g.dataset.ev], iss = issuesByRef[ev.id] || [];
-    showTip('<b>' + esc(ev.title) + '</b><div>' + ev.chapter + '화 · 작중 ' + esc(ev.storyTime) + ' · ' + esc(nm(ev.location)) + '</div><div>' + esc(ev.summary) + '</div><div class="muted" style="color:#c9ccd2">' + ev.participants.map(nm).map(esc).join(', ') + '</div>' +
+    showTip('<b>' + esc(ev.title) + '</b><div>' + ev.chapter + '화 · ' + esc(ev.storyLabel) + ' · ' + esc(nm(ev.location)) + '</div><div>' + esc(ev.summary) + '</div><div class="muted" style="color:#c9ccd2">' + ev.participants.map(nm).map(esc).join(', ') + '</div>' +
       iss.map(function (i) { return '<div class="w">⚠ ' + esc(i.title) + '</div>'; }).join(''), e);
   });
   el.addEventListener('mousemove', function (e) { if (e.target.closest('[data-ev]')) moveTip(e); });
@@ -1829,8 +2257,8 @@ function renderFlow() {
   s += '<text x="6" y="' + (T + TH / 2) + '" font-size="11.5" fill="#5b616b" transform="rotate(-90 12 ' + (T + TH / 2) + ')" text-anchor="middle">긴장도</text>';
   // 분량 막대
   D.chapters.forEach(function (c) {
-    var h = c.wordCount / maxW * BH, over = c.wordCount > avg * 1.3;
-    s += '<rect x="' + r1(cx(c.no) - xw * 0.28) + '" y="' + r1(BT + BH - h) + '" width="' + r1(xw * 0.56) + '" height="' + r1(h) + '" rx="3" fill="' + (over ? '#f4c27a' : '#c9d3f2') + '"><title>' + c.no + '화 ' + c.wordCount.toLocaleString('ko-KR') + '자' + (over ? ' (평균보다 30% 이상 김)' : '') + '</title></rect>';
+    var band = BASE.lengthBand, h = c.wordCount / maxW * BH, over = !!band && c.wordCount > avg * (1 + band.value / 100);
+    s += '<rect x="' + r1(cx(c.no) - xw * 0.28) + '" y="' + r1(BT + BH - h) + '" width="' + r1(xw * 0.56) + '" height="' + r1(h) + '" rx="3" fill="' + (over ? '#f4c27a' : '#c9d3f2') + '"><title>' + c.no + '화 ' + c.wordCount.toLocaleString('ko-KR') + '자' + (over ? ' (분량 편차 허용 폭 ±' + band.value + '%보다 김' + (band.status === 'draft' ? ' · 추천값, 확인 전' : '') + ')' : '') + '</title></rect>';
     s += '<text x="' + r1(cx(c.no)) + '" y="' + r1(BT + BH - h - 4) + '" text-anchor="middle" font-size="10.5" fill="#5b616b">' + (c.wordCount / 1000).toFixed(1) + 'k</text>';
     s += '<text x="' + r1(cx(c.no)) + '" y="' + (H - 10) + '" text-anchor="middle" font-size="12.5" font-weight="700" fill="#22252b" data-card="' + c.no + '" style="cursor:pointer">' + c.no + '화</text>';
   });
@@ -1867,33 +2295,65 @@ function renderFlow() {
 
 /* ---------- promises ---------- */
 function renderPromises() {
-  var L = 230, CW = 70, T = 40, RH = 46, W = L + CW * maxCh + 20, H = T + RH * D.promises.length + 14;
+  var lastCol = maxCh;
+  D.promises.forEach(function (p) {
+    if (p.softTarget) lastCol = Math.max(lastCol, p.softTarget.to);
+    if (p.recommendation && p.recommendation.window) lastCol = Math.max(lastCol, p.recommendation.window.to);
+  });
+  var L = 230, CW = 70, T = 44, RH = 50, W = L + CW * lastCol + 20, H = T + RH * D.promises.length + 14;
   var cx = function (ch) { return L + CW * (ch - 0.5); };
-  var s = '<defs><pattern id="stripe" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="8" height="8" fill="#fbd5d5"/><rect width="4" height="8" fill="#f3a5a5"/></pattern></defs>';
-  for (var ch = 1; ch <= maxCh; ch++) {
-    s += '<line x1="' + (L + CW * (ch - 1)) + '" x2="' + (L + CW * (ch - 1)) + '" y1="' + (T - 10) + '" y2="' + H + '" stroke="#eceae4"/>';
-    s += '<text x="' + cx(ch) + '" y="24" text-anchor="middle" font-size="12.5" font-weight="700" fill="#5b616b">' + ch + '화</text>';
+  var margin = BASE.softTargetMargin;
+  var s = '<defs><pattern id="stripe" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="8" height="8" fill="#d6e8f7"/><rect width="4" height="8" fill="#a9cdeb"/></pattern></defs>';
+  if (lastCol > maxCh) {
+    s += '<rect x="' + (L + CW * maxCh) + '" y="' + (T - 14) + '" width="' + CW * (lastCol - maxCh) + '" height="' + (H - T + 14) + '" fill="#f3f1ec"/>';
   }
+  for (var ch = 1; ch <= lastCol; ch++) {
+    var future = ch > maxCh;
+    s += '<line x1="' + (L + CW * (ch - 1)) + '" x2="' + (L + CW * (ch - 1)) + '" y1="' + (T - 14) + '" y2="' + H + '" stroke="#eceae4"/>';
+    s += '<text x="' + cx(ch) + '" y="20" text-anchor="middle" font-size="12.5" font-weight="700" fill="' + (future ? '#a3a8b0' : '#5b616b') + '">' + ch + '화</text>';
+    if (future) s += '<text x="' + cx(ch) + '" y="34" text-anchor="middle" font-size="10.5" fill="#a3a8b0">아직 안 씀</text>';
+  }
+  if (lastCol > maxCh) s += '<line x1="' + (L + CW * maxCh) + '" x2="' + (L + CW * maxCh) + '" y1="6" y2="' + H + '" stroke="#5b616b" stroke-width="1.5" stroke-dasharray="3 3"><title>지금 ' + maxCh + '화까지 반영</title></line>';
   D.promises.forEach(function (p, i) {
-    var y = T + RH * i + RH / 2, over = isOverdue(p), end = p.payoff || maxCh;
-    var fill = p.state === 'paid' ? '#b7e4c7' : p.state === 'dropped' ? '#dcdcdc' : over ? 'url(#stripe)' : '#c9d3f2';
-    var stroke = p.state === 'paid' ? '#2f9e5b' : p.state === 'dropped' ? '#999' : over ? '#d63c3c' : '#3b5bdb';
+    var y = T + RH * i + RH / 2, ps = promiseStatus(p), passed = ps.kind === 'passed', end = p.payoff || maxCh;
+    var fill = p.state === 'paid' ? '#b7e4c7' : p.state === 'dropped' ? '#dcdcdc' : passed ? 'url(#stripe)' : '#c9d3f2';
+    var stroke = p.state === 'paid' ? '#2f9e5b' : p.state === 'dropped' ? '#999' : passed ? '#2f7dbd' : '#3b5bdb';
+    var subColor = ps.kind === 'noplan' ? '#6b4bc9' : passed ? '#2f7dbd' : '#8a909a';
     s += '<text x="12" y="' + (y + 1) + '" font-size="13.5" font-weight="600" fill="#22252b" data-ref="' + p.id + '" style="cursor:pointer">' + esc(p.title) + '</text>';
-    s += '<text x="12" y="' + (y + 17) + '" font-size="11.5" fill="' + (over ? '#d63c3c' : '#8a909a') + '">' + STATE_LABEL[p.state] + (over ? ' · 회수 지연 (' + (maxCh - p.planted) + '화째)' : '') + '</text>';
+    s += '<text x="12" y="' + (y + 17) + '" font-size="11.5" fill="' + subColor + '"' + (ps.q ? ' data-q="' + ps.q.id + '" style="cursor:pointer"' : '') + '>' + STATE_LABEL[p.state] + (p.state === 'paid' ? '' : ' · ' + esc(ps.text)) + '</text>';
+    if (p.softTarget) {
+      var st = p.softTarget;
+      s += '<rect x="' + (cx(st.from) - CW / 2 + 3) + '" y="' + (y - 15) + '" width="' + (CW * (st.to - st.from + 1) - 6) + '" height="30" rx="8" fill="none" stroke="#3b5bdb" stroke-width="1.5" stroke-dasharray="2 3"><title>' + esc('작가 계획: ' + st.from + '~' + st.to + '화 무렵(기한 아님)') + '</title></rect>';
+    }
+    if (p.payoff == null && p.recommendation && p.recommendation.window) {
+      var rw = p.recommendation.window;
+      s += '<rect x="' + (cx(rw.from) - CW / 2 + 3) + '" y="' + (y - 15) + '" width="' + (CW * (rw.to - rw.from + 1) - 6) + '" height="30" rx="8" fill="#f1ecfb" stroke="#6b4bc9" stroke-width="1.5" stroke-dasharray="4 3"><title>' + esc('AI 추천 회수 창 ' + rw.from + '~' + rw.to + '화(확인 전): ' + p.recommendation.reason) + '</title></rect>';
+      s += '<text x="' + ((cx(rw.from) + cx(rw.to)) / 2) + '" y="' + (y + 4) + '" text-anchor="middle" font-size="11" font-weight="700" fill="#6b4bc9">AI 추천</text>';
+    }
     s += '<rect x="' + cx(p.planted) + '" y="' + (y - 9) + '" width="' + Math.max(4, cx(end) - cx(p.planted) + (p.payoff ? 0 : CW / 2 - 4)) + '" height="18" rx="9" fill="' + fill + '" stroke="' + stroke + '" stroke-width="1.5"' + (p.payoff ? '' : ' stroke-dasharray="5 3"') + '><title>' + esc(p.title + ': ' + p.planted + '화 심음' + (p.payoff ? ' → ' + p.payoff + '화 회수' : ' → 아직 회수 안 됨')) + '</title></rect>';
     s += '<circle cx="' + cx(p.planted) + '" cy="' + y + '" r="7" fill="#fff" stroke="' + stroke + '" stroke-width="2.5"/>';
     if (p.payoff) s += '<circle cx="' + cx(p.payoff) + '" cy="' + y + '" r="8" fill="' + stroke + '"/><path d="M' + (cx(p.payoff) - 4) + ',' + y + ' l3,3 l5,-6" stroke="#fff" stroke-width="2" fill="none"/>';
     else s += '<text x="' + (cx(maxCh) + CW / 2 - 8) + '" y="' + (y + 4) + '" text-anchor="end" font-size="11" font-weight="700" fill="' + stroke + '">?</text>';
   });
   $('#prm-chart').innerHTML = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="복선 지도">' + s + '</svg>' +
-    '<div class="legend"><span><i class="dot" style="border:2.5px solid #3b5bdb"></i>심은 화</span><span><i class="dot" style="background:#2f9e5b"></i>회수한 화</span><span><i class="lline" style="border-color:#3b5bdb;border-top-style:dashed"></i>아직 회수 전</span><span><i class="dot" style="background:#f3a5a5"></i>회수 지연(심은 지 ' + OVERDUE_GAP + '화 이상)</span></div>';
+    '<div class="legend"><span><i class="dot" style="border:2.5px solid #3b5bdb"></i>심은 화</span><span><i class="dot" style="background:#2f9e5b"></i>회수한 화</span><span><i class="lline" style="border-color:#3b5bdb;border-top-style:dashed"></i>아직 회수 전</span>' +
+    '<span><i class="dot" style="border:1.5px dashed #3b5bdb;border-radius:3px"></i>작가 계획 구간(기한 아님)</span>' +
+    '<span><i class="dot" style="background:#f1ecfb;border:1.5px dashed #6b4bc9;border-radius:3px"></i>AI 추천 회수 창(확인 전)</span>' +
+    '<span><i class="dot" style="background:#a9cdeb"></i>계획 지남(참고): 작가 계획 + 여유 ' + (margin ? margin.value + margin.unit + (margin.status === 'draft' ? '(추천값, 확인 전)' : '') : '(미정)') + '가 지나도 회수 전일 때만</span>' +
+    '<span><i class="lline" style="border-color:#5b616b;border-top-style:dashed"></i>지금 ' + maxCh + '화까지 씀</span></div>' +
+    '<p class="hint">고정 회수 기한은 없어요. 계획이 없는 복선은 지적하지 않고 질문함에서 물어봐요.</p>';
   $('#prm-board').innerHTML = ['planted', 'active', 'paid', 'dropped'].map(function (st) {
     var list = D.promises.filter(function (p) { return p.state === st; });
     return '<div class="col card"><h4>' + STATE_LABEL[st] + '<span class="hint">' + list.length + '</span></h4>' +
       (list.length ? list.map(function (p) {
-        var over = isOverdue(p), iss = issuesByRef[p.id] || [];
-        return '<div class="pcard' + (over ? ' over' : '') + '" id="prm-' + p.id + '"><div class="t">' + esc(p.title) + '</div><div class="s">' + p.planted + '화 심음' + (p.payoff ? ' → ' + p.payoff + '화 회수' : ' · 회수 전 (' + (maxCh - p.planted) + '화 경과)') + '</div>' +
-          (over ? '<div style="margin-top:4px"><span class="chip err">회수 지연</span></div>' : '') +
+        var ps = promiseStatus(p), iss = issuesByRef[p.id] || [], rec = p.payoff == null ? p.recommendation : null;
+        var chip = ps.kind === 'noplan' ? (ps.q ? '<button class="chip prop" style="border:0" data-q="' + ps.q.id + '">' + esc(ps.text) + '</button>' : '<span class="chip">' + esc(ps.text) + '</span>')
+          : ps.kind === 'passed' ? '<span class="chip" style="background:var(--info-bg);color:var(--info)">' + esc(ps.text) + '</span>'
+          : ps.kind === 'planned' ? '<span class="chip">' + esc(ps.text) + '</span>' : '';
+        return '<div class="pcard' + (ps.kind === 'passed' ? ' passed' : '') + '" id="prm-' + p.id + '"><div class="t">' + esc(p.title) + '</div><div class="s">' + p.planted + '화 심음' + (p.payoff ? ' → ' + p.payoff + '화 회수' : ' · 회수 전 (' + (maxCh - p.planted) + '화 경과)') + '</div>' +
+          (p.plan ? '<div class="s">계획: ' + esc(p.plan) + '</div>' : '') +
+          (chip ? '<div style="margin-top:4px">' + chip + '</div>' : '') +
+          (rec ? '<div class="s" style="color:var(--q)">AI 추천 ' + esc(recText(rec)) + (rec.window && rec.window.from > maxCh ? ' (지금 ' + maxCh + '화 이후)' : '') + ' · 확인 전</div>' : '') +
           iss.map(function (i) { return '<div style="margin-top:4px">' + sevBadge(i.severity) + ' <button class="rowbtn" data-issue="' + i.id + '" style="font-size:13px">' + esc(i.title) + '</button></div>'; }).join('') + '</div>';
       }).join('') : '<div class="hint">없음</div>') + '</div>';
   }).join('');
@@ -1913,18 +2373,29 @@ function renderReport() {
     if (!list.length) return '';
     return '<h2 class="group-h" id="grp-' + sev + '">' + sevBadge(sev) + ' ' + list.length + '건 <span class="hint">' + { error: '이야기 사실이 서로 맞지 않아요. 꼭 고쳐야 해요.', warning: '독자가 어색하게 느낄 수 있어요.', info: '참고만 하세요. 의도한 것이라면 그대로 둬도 돼요.' }[sev] + '</span></h2>' +
       list.map(function (i) {
-        return '<article class="card issue ' + SEV[sev].cls + '" id="iss-' + i.id + '"><header>' + sevBadge(sev) + '<span class="chip">' + esc(i.category) + '</span><h3>' + esc(i.title) + '</h3><span class="id">' + esc(i.id) + '</span></header><dl>' +
+        return '<article class="card issue ' + SEV[sev].cls + '" id="iss-' + i.id + '"><header>' + sevBadge(sev) + '<span class="chip">' + esc(i.category) + '</span><h3>' + esc(i.title) + '</h3><span class="id">' + (i.check ? esc(i.check) + ' · ' : '') + esc(i.id) + '</span></header><dl>' +
           '<dt>위치</dt><dd>' + (i.chapter ? (chByNo[i.chapter] ? '<button class="ref" data-card="' + i.chapter + '" style="--c:#3b5bdb">' + chTitle(i.chapter) + '</button>' : i.chapter + '화') : '') + i.refs.map(function (r) { return refBtn(r, i.chapter); }).join('') + '</dd>' +
           '<dt>왜 문제인가요?</dt><dd>' + esc(i.message) + '</dd>' +
-          '<dt>근거 (원고 인용)</dt><dd>' + i.evidence.map(function (ev) { return '<blockquote>' + esc(ev.quote) + '<cite>' + esc(ev.doc) + '</cite></blockquote>'; }).join('') + '</dd>' +
+          '<dt>근거 (인용)</dt><dd>' + i.evidence.map(function (ev) { return '<blockquote>' + esc(ev.quote) + '<cite>' + esc(ev.doc) + '</cite></blockquote>'; }).join('') + '</dd>' +
           '<dt>이렇게 고쳐 보세요</dt><dd><ol>' + i.suggestions.map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('') + '</ol></dd></dl></article>';
       }).join('');
   }).join('') || '<p class="hint">이 분류에는 문제가 없어요.</p>';
+  var KIND_Q = { 'payoff-plan': '회수 계획', timing: '진행 기준값', flashback: '회상 여부', 'stale-thread': '방치된 줄기', gap: '간격', 'order-anchor': '기준 사건', 'missing-setting': '빠진 설정', intent: '의도 확인' };
+  $('#questions').innerHTML = Q.length ? Q.map(function (q) {
+    var rec = q.recommendation, refs = (q.refs || (q.target && q.target.entity ? [q.target.entity] : []));
+    return '<article class="card qbox" id="q-' + esc(q.id) + '"><header><span class="qno">질문 ' + q.displayNo + '</span><span class="chip">' + esc(KIND_Q[q.kind] || q.kind) + '</span><h3>' + esc(q.question) + '</h3><span class="id">' + esc(q.raisedBy) + ' · ' + esc(q.id) + '</span></header>' +
+      '<p class="why">' + esc(q.reason) + '</p>' +
+      (refs.length ? '<div>' + refs.map(function (r) { return refBtn(r); }).join('') + '</div>' : '') +
+      (q.evidence ? q.evidence.map(function (ev) { return '<blockquote>' + esc(ev.quote) + '<cite>' + esc(ev.doc) + '</cite></blockquote>'; }).join('') : '') +
+      '<ol>' + q.options.map(function (o) { return '<li>' + esc(o) + '</li>'; }).join('') + '</ol>' +
+      (rec ? '<div class="rec"><b>AI 추천: ' + esc(recText(rec)) + '</b>' + (rec.window && rec.window.from > maxCh ? ' <span class="chip">지금 ' + maxCh + '화 이후</span>' : '') + (rec.status === 'draft' ? ' <span class="chip prop">확인 전</span>' : '') + '<div>' + esc(rec.reason) + '</div></div>' : '') +
+      '</article>';
+  }).join('') : '<p class="hint">질문이 없어요.</p>';
   var ck = D.coverage.filter(function (c) { return c.status === 'checked'; }), sk = D.coverage.filter(function (c) { return c.status !== 'checked'; });
   $('#coverage').innerHTML =
-    '<div class="card"><h3 style="font-size:15px;margin-bottom:6px"><span class="ck">✓</span> 검사한 항목 ' + ck.length + '</h3><ul class="list">' + ck.map(function (c) { return '<li><span class="ck">✓</span>' + esc(c.check) + '</li>'; }).join('') + '</ul></div>' +
+    '<div class="card"><h3 style="font-size:15px;margin-bottom:6px"><span class="ck">✓</span> 검사한 항목 ' + ck.length + '</h3><ul class="list">' + ck.map(function (c) { return '<li><span class="ck">✓</span>' + esc(c.check) + (c.result ? ' <span class="qno">' + esc(c.result) + '</span>' : '') + '</li>'; }).join('') + '</ul></div>' +
     '<div class="card"><h3 style="font-size:15px;margin-bottom:6px"><span class="sk">–</span> 건너뛴 항목 ' + sk.length + '</h3><ul class="list">' + (sk.length ? sk.map(function (c) { return '<li style="display:block"><span class="sk">–</span> <b>' + esc(c.check) + '</b><div class="hint">' + esc(c.reason || '사유 없음') + '</div></li>'; }).join('') : '<li class="hint">모든 항목을 검사했어요.</li>') + '</ul>' +
-    '<p class="hint">건너뛴 항목은 “문제 없음”이 아니라 “아직 확인하지 않음”이라는 뜻이에요.</p></div>';
+    '<p class="hint">건너뛴 항목은 “문제 없음”이 아니라 “아직 확인하지 않음”이라는 뜻이에요. ‘질문 n’은 검사는 했지만 통과로 세지 않고 작가에게 물었다는 뜻이에요.</p></div>';
 }
 $('#filters').addEventListener('click', function (e) { var b = e.target.closest('[data-cat]'); if (b) { repFilter = b.dataset.cat; renderReport(); } });
 
