@@ -108,6 +108,15 @@ describe('observe ingest', () => {
     const res = await ingestObservations(ws, [term], 'm');
     expect(res.rejected).toEqual([]);
   });
+
+  it('호칭은 근거 문장에 그 호칭 말이 있어야 받는다', async () => {
+    const res = await ingestObservations(ws, [{
+      axis: 'honorific', from: '강도윤', to: '이세아', term: '세아야',
+      evidence: [{ doc: '원고/5화.md', quote: '도윤이 회랑 계단을 올라와 세아 옆에 섰다.' }],
+    }], 'm');
+    expect(res.accepted).toEqual([]);
+    expect(res.rejected[0]!.reasons[0]).toContain('‘세아야’이 들어 있는 문장');
+  });
 });
 
 describe('ledger', () => {

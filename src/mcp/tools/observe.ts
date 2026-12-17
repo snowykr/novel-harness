@@ -17,7 +17,8 @@ const SHAPE_HELP = [
   'promise {label, plantedIn:{doc,quote}, progress:[{doc,quote}], paidIn?, state: planted|active|paid|dropped|미끼, plan?, softTarget?}',
   'chapterCard {chapterNo, title?, arc?, pov?, goal?, conflict?, turn?, result?, hook?, tension?(1-5), length?, scenes[], source: plan|observed}',
   'arc {label, chapters?{from,to}, goal?, conflict?, startState?, endState?, turningPoints[]}',
-  'premise {protagonist?, desire?, obstacle?, stakes?} · honorific {from, to, term, since?{chapter}} · styleSample {label?}',
+  'premise {protagonist?, desire?, obstacle?, stakes?} · styleSample {label?}',
+  'honorific {from, to, term, since?{chapter}}: 설정집의 허용 호칭(근거=설정집)과 원고에서 실제로 부른 곳(근거=원고, 화마다 처음 부른 문장 하나, 같은 호칭이 여러 화면 화마다)을 따로 낸다. 근거 인용에 term이 들어 있어야 한다.',
   '"의도적으로 없음"은 {"none": true}, 모르면 필드를 비운다.',
 ].join('\n');
 

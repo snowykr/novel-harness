@@ -211,6 +211,14 @@ export async function ingestObservations(ws: Workspace, inputs: unknown[], extra
       });
       continue;
     }
+    if (input.axis === 'honorific') {
+      // 호칭 사용 위치는 근거 문장으로 잡는다. 호칭 말이 없는 문장이면 엉뚱한 화·문단에 호칭이 붙는다.
+      const term = k(input.term);
+      if (term && !input.evidence.some((ev) => k(ev.quote).includes(term))) {
+        result.rejected.push({ index: i, axis: input.axis, reasons: [`호칭 ‘${input.term}’이 들어 있는 문장을 근거로 골라 주세요.`] });
+        continue;
+      }
+    }
     const obs = { ...resolved, id: input.id ?? generateId(input), status: 'candidate', extractedBy, extractedAt: now } as Observation;
     const check = ObservationSchema.safeParse(obs);
     if (!check.success) {

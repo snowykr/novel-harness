@@ -25,7 +25,7 @@ async function findWorkspace(cwd: string): Promise<Workspace | null> {
 function rulesLine(root: string): string {
   return (
     `규칙: 원고/는 절대 고치지 않아요. 설정집/·줄거리/·.nh/는 직접 쓰지 말고 nh_* 도구로만 바꿔요. ` +
-    `건너뛴 검사를 통과라고 말하지 않아요. nh 도구를 부를 때 workspace="${root}"를 넘기세요.`
+    `건너뛴 검사를 통과라고 말하지 않아요. 작가에게 스킬·도구 이름(novel-*, nh_*)을 말하지 않아요. nh 도구를 부를 때 workspace="${root}"를 넘기세요.`
   );
 }
 
