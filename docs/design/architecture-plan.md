@@ -111,7 +111,7 @@ Store : writeProposal(delta, evidence, base) · snapshot(paths, expected) → op
         confirm(plan, expected, approval) → receipt
 ```
 
-- **local-git**: 시스템에 설치된 Git을 쓴다. 변경마다 지정한 경로만 커밋한다(`git add -A` 금지). 되돌리기는 revert 커밋으로 한다. GitHub push는 작가가 별도로 동의했을 때만, 큐에 넣고 재시도한다.
+- **local-git**: 시스템에 설치된 Git을 쓴다. 변경마다 지정한 경로만 커밋한다(`git add -A` 금지). 되돌리기는 그 기록 직전본을 다시 쓰는 새 커밋으로 한다(원고와 작품 등록 때의 기준 기록은 되돌리지 않는다. 모든 모드 공통, `docs/dev/contract.md` §7). GitHub push는 작가가 별도로 동의했을 때만, 큐에 넣고 재시도한다.
 - **local-plain**: 쓰기 전에 대상 이전본, 상대경로, 전후 해시, 작업명을 manifest와 함께 `.nh/s/`에 내용 주소 방식으로 보관한다(`platform-support.md` W-06). 임시 복사본을 검증한 뒤 반영하고, 중단된 작업은 다음 쓰기 전에 복구한다. 같은 디스크에 있으므로 재해 백업은 아니라고 안내한다.
 - **gdocs**: §6 참조. 로컬 되돌리기는 원격 원고를 건드리지 않는다. 원고 복원은 작가가 Docs 버전 기록에서 직접 한 뒤 재검수한다.
 - **외부 변경 감지(모든 모드)**: 마지막 확정 시점의 manifest 해시와 현재 설정집을 비교한다. 바뀐 것이 있으면 "설정집이 바깥에서 2곳 바뀌었어요. 다시 검수할까요?"라고 묻는다. 외부 편집을 막지는 못하고, 다음에 작품을 열 때 발견한다.
