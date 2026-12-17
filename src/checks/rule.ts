@@ -259,13 +259,18 @@ const selfContradiction: CheckSpec = {
   evaluate(ctx) {
     return ctx.entitiesOf('rule').map((r): CellOutcome => {
       const u: CoverageUnit = { type: 'entity', id: r.id };
-      const facts = factsOf(ctx, r.id).filter((f) => SINGLE_VALUED_RE.test(f.predicate.trim()) && f.kind === '사실' && !f.validFrom && !f.validTo);
+      // 설정집 안의 규칙끼리만 비교한다. 원고에서 뽑은 규칙 사실(장면 묘사의 요약)은 설정 진술이 아니다.
+      const facts = factsOf(ctx, r.id).filter(
+        (f) => SINGLE_VALUED_RE.test(f.predicate.trim()) && f.kind === '사실' && !f.validFrom && !f.validTo && f.evidence.length > 0 && f.evidence.every((l) => ctx.isSettingDoc(l.doc)),
+      );
       const findings: FindingDraft[] = [];
       let recheck = false;
       for (let i = 0; i < facts.length; i++) for (let j = i + 1; j < facts.length; j++) {
         const a = facts[i]!;
         const b = facts[j]!;
         if (norm(a.predicate) !== norm(b.predicate) || norm(a.value) === norm(b.value)) continue;
+        // 같은 문장(겡치는 인용 범위)을 근거로 든 두 값은 한 문장을 다르게 옮긴 것이다(원문 인용과 요약).
+        if (a.evidence.some((x) => b.evidence.some((y) => x.doc === y.doc && x.charStart < y.charEnd && y.charStart < x.charEnd))) continue;
         const sev = severityFor([a, b], '오류');
         if (!sev) {
           recheck = true;

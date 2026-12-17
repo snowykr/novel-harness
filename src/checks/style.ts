@@ -29,9 +29,17 @@ export function metricsOf(paragraphs: string[]): StyleMetrics | null {
   };
 }
 
+/** 작가가 확정한 문체 견본만 기준이 된다(후보는 모델이 고른 것이라 기준이 아니다). */
+function approvedSamples(ctx: CheckContext): CheckContext['styleSamples'] {
+  return ctx.styleSamples.filter((s) => s.status === 'confirmed');
+}
+
+/** 대사 비율은 문단이 이만큼 있는 견본에서만 범위를 얻는다(한 문단 견본은 0% 아니면 100%다). */
+const MIN_RATIO_PARAGRAPHS = 5;
+
 /** 승인 샘플의 인용 문단들. */
 function sampleParagraphs(ctx: CheckContext): string[][] {
-  return ctx.styleSamples.map((s) => s.evidence.map((l) => {
+  return approvedSamples(ctx).map((s) => s.evidence.map((l) => {
     const d = ctx.doc(l.doc);
     const p = d?.paragraphs.find((pp) => pp.no === l.paragraph);
     return p?.text ?? l.quote;
@@ -41,27 +49,30 @@ function sampleParagraphs(ctx: CheckContext): string[][] {
 const metrics: CheckSpec = {
   id: 'style.metrics',
   evaluate(ctx) {
-    const samples = sampleParagraphs(ctx).map(metricsOf).filter((m): m is StyleMetrics => m !== null);
+    const paras = sampleParagraphs(ctx);
+    const samples = paras.map(metricsOf).filter((m): m is StyleMetrics => m !== null);
+    const ratioSamples = paras.filter((ps) => ps.filter((p) => p.trim()).length >= MIN_RATIO_PARAGRAPHS).map(metricsOf).filter((m): m is StyleMetrics => m !== null);
+    const approved = approvedSamples(ctx);
     return ctx.chapters.map((ch): CellOutcome => {
       const u = chapterUnit(ch.no);
       if (ch.unreadable) return skipped(u, 'unreadable');
       if (samples.length === 0) return na(u, 'no-style-sample');
       const m = metricsOf(ch.doc.paragraphs.map((p) => p.text));
-      const deps = { version: ch.doc.version, samples: obsDeps(ctx, ctx.styleSamples) };
+      const deps = { version: ch.doc.version, samples: obsDeps(ctx, approved) };
       if (!m) return checked(u, deps, [], [], '본문 없음');
       // 승인 샘플들의 범위(최소~최대) 밖이면 알린다. 고정 기준 없이 샘플에서 범위를 얻는다.
       const out: string[] = [];
-      const range = (k: keyof StyleMetrics) => [Math.min(...samples.map((s) => s[k])), Math.max(...samples.map((s) => s[k]))] as const;
-      const [sl, sh] = range('avgSentence');
+      const range = (from: StyleMetrics[], k: keyof StyleMetrics) => [Math.min(...from.map((s) => s[k])), Math.max(...from.map((s) => s[k]))] as const;
+      const [sl, sh] = range(samples, 'avgSentence');
       if (m.avgSentence < sl || m.avgSentence > sh) out.push(`평균 문장 길이 ${m.avgSentence.toFixed(0)}자(샘플 ${sl.toFixed(0)}~${sh.toFixed(0)}자)`);
-      const [dl, dh] = range('dialogueRatio');
-      if (samples.length > 1 && (m.dialogueRatio < dl || m.dialogueRatio > dh)) out.push(`대사 문단 비율 ${(m.dialogueRatio * 100).toFixed(0)}%(샘플 ${(dl * 100).toFixed(0)}~${(dh * 100).toFixed(0)}%)`);
+      const [dl, dh] = ratioSamples.length > 1 ? range(ratioSamples, 'dialogueRatio') : [0, 1];
+      if (ratioSamples.length > 1 && (m.dialogueRatio < dl || m.dialogueRatio > dh)) out.push(`대사 문단 비율 ${(m.dialogueRatio * 100).toFixed(0)}%(샘플 ${(dl * 100).toFixed(0)}~${(dh * 100).toFixed(0)}%)`);
       if (out.length === 0) return checked(u, deps);
       return checked(u, deps, [{
         severity: '참고',
         title: `${ch.no}화 문체 지표가 승인 샘플과 달라요`,
         why: out.join(', '),
-        evidence: ctx.styleSamples.flatMap((s) => s.evidence).slice(0, 2),
+        evidence: approved.flatMap((s) => s.evidence).slice(0, 2),
         chapter: ch.no,
       }]);
     });

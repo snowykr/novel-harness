@@ -265,6 +265,45 @@ describe('검수 흐름', () => {
     if (missing) expect(cost[0]!.chapter).toBe(4);
   });
 
+  it.each([
+    // Windows Google 문서 실사용: 추출이 1화 묘사를 규칙의 ‘대가=체온 저하’로 냈다
+    ['원고에서 뽑은 규칙 사실은 설정이 아님', { doc: '원고/1화.md', quote: '손끝이 시렸다.' }, false],
+    ['같은 설정 문장의 요약', { doc: '설정집/세계 규칙/달빛 각인.md', quote: '쓰고 나면 하룻밤 동안 몸의 열이 빠져나가 손끝이 시리다.' }, false],
+    ['설정집의 다른 문장', { doc: '설정집/세계 규칙/달빛 각인.md', quote: '달 왕조의 유물과 문을 깨운다.' }, true],
+  ] as const)('규칙 자기모순: %s', async (_label, evidence, contradiction) => {
+    dir = await copyFixture();
+    const ws = (await initWorkspace(dir, { mode: 'local-plain', title: '달의 성' })).workspace;
+    await scanSources(ws);
+    const raw = JSON.parse(await fs.readFile(OBS_FILE, 'utf8')) as { observations: unknown[] };
+    const extra = { id: 'F-mark-cost-2', axis: 'fact', subject: '달빛 각인', predicate: '대가', value: '체온 저하', kind: '사실', evidence: [evidence] };
+    const res = await ingestObservations(ws, [...raw.observations, extra], 'test');
+    expect(res.rejected).toEqual([]);
+    const run = await runChecks(ws, { scope: { mode: 'whole' } });
+    expect(run.findings.some((f) => f.checkId === 'rule.self-contradiction')).toBe(contradiction);
+  });
+
+  it('문체 지표는 작가가 확정한 견본만 기준으로 쓰고, 한 문단 견본으로 대사 비율을 말하지 않는다', async () => {
+    dir = await copyFixture();
+    const ws = (await initWorkspace(dir, { mode: 'local-plain', title: '달의 성' })).workspace;
+    await scanSources(ws);
+    const raw = JSON.parse(await fs.readFile(OBS_FILE, 'utf8')) as { observations: unknown[] };
+    const samples = [
+      { id: 'S-1', axis: 'styleSample', label: '물건 묘사', evidence: [{ doc: '원고/1화.md', quote: '상자 안에는 편지 한 장과 손가락만 한 열쇠가 들어 있었다.' }] },
+      { id: 'S-2', axis: 'styleSample', label: '내력', evidence: [{ doc: '원고/1화.md', quote: '달의 성은 한때 달 왕조의 여름 궁전이었다.' }] },
+    ];
+    const res = await ingestObservations(ws, [...raw.observations, ...samples], 'test');
+    expect(res.rejected).toEqual([]);
+    const metricCells = async () => (await runChecks(ws, { scope: { mode: 'whole' } })).cells.filter((c) => c.checkId === 'style.metrics');
+    // 후보 견본만 있으면 기준이 없다
+    expect((await metricCells()).every((c) => c.reason === 'no-style-sample')).toBe(true);
+    const ids = res.accepted.filter((a) => a.id === 'S-1' || a.id === 'S-2').map((a) => a.id);
+    expect(ids).toHaveLength(2);
+    await confirmObservations(ws, { ids, op: 'confirm', approval: { via: 'cli', evidence: {} } });
+    const run = await runChecks(ws, { scope: { mode: 'whole' } });
+    expect(run.cells.filter((c) => c.checkId === 'style.metrics').every((c) => c.status === 'checked')).toBe(true);
+    expect(run.findings.filter((f) => f.checkId === 'style.metrics').some((f) => f.why.includes('대사 문단 비율'))).toBe(false);
+  });
+
   it('판 검사는 인용 대조를 통과한 판단 영수증이 있어야 확인함이 된다', async () => {
     const ws = await setup({ confirm: true, widening: 2 });
     const first = await runChecks(ws, { scope: { mode: 'axis', target: '구조' } });
