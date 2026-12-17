@@ -18,8 +18,12 @@ export interface HistoryOpRequest {
  * 쓰기 없이 "마지막 기록 이후 바뀐 것"만 남기는 작업. `checkpoint`는 작가 파일, `state`는 `.nh/` 보존 상태만 담는다.
  * `state` 기록은 작가용 이력 목록에서 빠진다(되돌릴 작품 문서가 없다).
  */
-export const CHECKPOINT_OPS: ReadonlySet<string> = new Set(['checkpoint', 'state']);
+export const CHECKPOINT_OPS: ReadonlySet<string> = new Set(['checkpoint', 'state', 'baseline']);
 export const STATE_OP = 'state';
+/**
+ * 작품 등록 직후 기존 작가 파일을 처음 담는 기준 기록. 이전본이 없으므로(전부 '추가') 되돌리지 않고 비교 기준으로만 쓴다.
+ */
+export const BASELINE_OP = 'baseline';
 
 export interface HistoryQuery {
   /** 최근 몇 건(걸러진 뒤 기준). */
@@ -48,6 +52,19 @@ export interface HistoryApplyResult {
   error?: string;
   /** git: 우리와 무관하게 이미 staged된 파일. 건드리지 않고 남겨 둔다. */
   unrelatedStaged?: string[];
+  /**
+   * 요청했지만 기록하지 못한 경로(예: Git이 무시하는 파일). 비어 있지 않으면 preserved는 false다.
+   * preserved가 false인데 이 값이 없으면 요청한 경로 전부를 기록하지 못한 것이다.
+   */
+  unsavedPaths?: string[];
+}
+
+/** 결과에서 실제로 기록된 경로만(요청 경로 중). */
+export function recordedPaths(result: HistoryApplyResult, paths: readonly string[]): string[] {
+  if (result.preserved) return [...paths];
+  if (!result.unsavedPaths) return [];
+  const unsaved = new Set(result.unsavedPaths);
+  return paths.filter((p) => !unsaved.has(p));
 }
 
 export interface RestoreFilePlan {
@@ -81,9 +98,17 @@ export interface RestoreLabel {
   trailers?: Record<string, string>;
 }
 
+/** 되돌릴 파일 하나: 미리보기가 본 지금 내용 해시(current)와 되돌릴 내용 해시(restoreTo, null = 삭제). */
+export interface RestoreTarget {
+  current: string | null;
+  restoreTo: string | null;
+}
+
 export interface RestorePreview {
   opId: string;
   title: string;
+  /** 그 기록의 작업 종류(`Nh-Op`). */
+  nhOp: string;
   files: RestoreFilePlan[];
 }
 
@@ -93,11 +118,16 @@ export interface HistoryStore {
   ensureReady(): Promise<void>;
   /**
    * write를 실행하고 그 결과를 지정 경로만 기록한다.
-   * write가 실패하면 기록하지 않고 오류를 그대로 던진다.
+   * write가 실패하면 지정 경로를 쓰기 전 내용으로 되돌리고 오류를 그대로 던진다.
+   * 되돌리기도 실패하면 `write-rollback-failed`(details.paths = 못 되돌린 경로)를 던진다.
    */
   apply(op: HistoryOpRequest, write: () => Promise<void>): Promise<HistoryApplyResult>;
   history(query?: HistoryQuery): Promise<HistoryEntry[]>;
   previewRestore(opId: string): Promise<RestorePreview>;
-  /** expected: path → previewRestore가 돌려준 currentSha. 하나라도 다르면 거부한다. */
-  restore(opId: string, expected: Record<string, string | null>, only?: Set<string>, label?: RestoreLabel): Promise<HistoryApplyResult>;
+  /** 기록 이후 아직 기록되지 않은 변경이 있는(또는 기록할 수 없는) 경로. 쓰기 전에 작가 변경을 먼저 남길 때 쓴다. */
+  unrecorded(paths: string[]): Promise<string[]>;
+  /**
+   * targets의 파일만 되돌린다. 지금 내용이 current와 다르거나, 읽은 이전본이 restoreTo와 다르면 쓰기 전에 거부한다.
+   */
+  restore(opId: string, targets: Record<string, RestoreTarget>, label?: RestoreLabel): Promise<HistoryApplyResult>;
 }

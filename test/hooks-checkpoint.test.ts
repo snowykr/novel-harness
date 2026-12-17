@@ -69,7 +69,7 @@ describe('Stop 훅 체크포인트', () => {
 
     expect((await dispatchHook('Stop', { cwd: ws.root })).output).toEqual({});
     const h1 = await listHistory(ws, 50);
-    const start = h1.find((e) => e.nhOp === 'checkpoint');
+    const start = h1.find((e) => e.nhOp === 'baseline');
     expect(start?.title).toMatch(/작품 파일 기록 시작/);
     expect(start?.paths).toContain(chapter);
 
@@ -218,22 +218,23 @@ describe('.nh 보존 상태 기록', () => {
 
   it('작가 파일 기록에 함께 담긴 보존 상태는 되돌리기가 덮어쓰지 않는다', async () => {
     const ws = await workspace('local-git');
+    const plot = '줄거리/복선.md';
     await dispatchHook('Stop', { cwd: ws.root });
-    const original = await fs.readFile(ws.abs(chapter), 'utf8');
-    await fs.appendFile(ws.abs(chapter), '\n작가가 덧붙인 문장.\n');
+    const original = await fs.readFile(ws.abs(plot), 'utf8');
+    await fs.appendFile(ws.abs(plot), '\n작가가 덧붙인 문장.\n');
     await addObservation(ws);
     await dispatchHook('Stop', { cwd: ws.root });
     const files = git(ws.root, 'show', '--name-only', '--format=', 'HEAD').split('\n').filter(Boolean).sort();
-    expect(files).toEqual([NH_PATHS.observations, chapter].sort());
+    expect(files).toEqual([NH_PATHS.observations, plot].sort());
     const op = (await listHistory(ws, 50))[0]!;
     expect(op.nhOp).toBe('checkpoint');
 
     const observations = await fs.readFile(ws.abs(NH_PATHS.observations), 'utf8');
     const preview = await previewRestore(ws, op.id);
-    expect(preview.files.map((f) => f.path)).toEqual([chapter]);
+    expect(preview.files.map((f) => f.path)).toEqual([plot]);
     const res = await restoreOp(ws, op.id, Object.fromEntries(preview.files.map((f) => [f.path, f.currentSha])));
     expect(res.preserved).toBe(true);
-    expect(await fs.readFile(ws.abs(chapter), 'utf8')).toBe(original);
+    expect(await fs.readFile(ws.abs(plot), 'utf8')).toBe(original);
     expect(await fs.readFile(ws.abs(NH_PATHS.observations), 'utf8')).toBe(observations);
   });
 

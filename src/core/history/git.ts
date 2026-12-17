@@ -4,6 +4,7 @@ import { sha256 } from '../hash.js';
 import { atomicWrite } from '../fsx.js';
 import { fromPosixRel } from '../paths.js';
 import { NhError, errorMessage } from '../errors.js';
+import { CHECKPOINT_OPS } from './store.js';
 import type {
   HistoryApplyResult,
   HistoryEntry,
@@ -13,8 +14,10 @@ import type {
   RestoreFilePlan,
   RestoreLabel,
   RestorePreview,
+  RestoreTarget,
 } from './store.js';
 import { restoreDiff } from './diff.js';
+import { captureBefore, readOrNull, writeOrRollback } from './rollback.js';
 
 export interface GitInfo {
   path: string;
@@ -87,7 +90,8 @@ export class GitStore implements HistoryStore {
   private run(args: string[], opts: RunOptions = {}): Promise<RunResult> {
     const git = this.git;
     if (!git) throw new NhError('git-missing', gitInstallGuidance());
-    const base = ['-c', 'core.quotepath=false'];
+    // 바이트 그대로 기록·복원한다(autocrlf가 켜진 Windows에서도 CRLF 파일이 바뀐 것처럼 보이거나 LF로 되돌아오지 않게).
+    const base = ['-c', 'core.quotepath=false', '-c', 'core.autocrlf=false', '-c', 'core.safecrlf=false'];
     if (process.platform === 'win32') base.push('-c', 'core.longpaths=true');
     return new Promise((resolve, reject) => {
       execFile(
@@ -156,7 +160,7 @@ export class GitStore implements HistoryStore {
     return r.stdout.split('\0').filter(Boolean);
   }
 
-  /** 지정한 경로 중 변경된 것(작업 폴더 기준). */
+  /** 지정한 경로 중 변경된 것(작업 폴더 기준). Git이 무시하는 파일은 나오지 않는다. */
   private async changedPaths(paths: string[]): Promise<string[]> {
     if (paths.length === 0) return [];
     const r = await this.run(['status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames', '--', ...paths]);
@@ -169,12 +173,35 @@ export class GitStore implements HistoryStore {
     return paths.filter((p) => changed.has(p));
   }
 
+  /** 지정한 경로 중 Git이 무시해서 기록할 수 없는(추적되지 않은) 파일. */
+  private async ignoredPaths(paths: string[]): Promise<string[]> {
+    if (paths.length === 0) return [];
+    const r = await this.run(['ls-files', '-z', '--others', '--ignored', '--exclude-standard', '--', ...paths]);
+    const ignored = new Set(r.stdout.split('\0').filter(Boolean));
+    return paths.filter((p) => ignored.has(p));
+  }
+
+  async unrecorded(paths: string[]): Promise<string[]> {
+    await this.ensureReady();
+    const unique = [...new Set(paths)];
+    const dirty = new Set([...(await this.changedPaths(unique)), ...(await this.ignoredPaths(unique))]);
+    return unique.filter((p) => dirty.has(p));
+  }
+
   private async commitPaths(op: HistoryOpRequest): Promise<HistoryApplyResult> {
     const paths = [...new Set(op.paths)];
+    const ignored = await this.ignoredPaths(paths);
     const ours = await this.changedPaths(paths);
     const oursTop = new Set(paths.map((p) => this.prefix + p));
     const unrelatedStaged = (await this.stagedTopPaths()).filter((p) => !oursTop.has(p));
-    if (ours.length === 0) return { entry: null, preserved: true, unrelatedStaged };
+    const unrecordable: Partial<HistoryApplyResult> = ignored.length > 0
+      ? {
+          preserved: false,
+          unsavedPaths: ignored,
+          error: `Git이 무시하도록 설정된 파일이라 기록하지 못했어요(미보존): ${ignored.map((p) => p.split('/').pop()).join(', ')}`,
+        }
+      : {};
+    if (ours.length === 0) return { entry: null, preserved: true, unrelatedStaged, ...unrecordable };
     const trailers = { 'Nh-Op': op.nhOp, ...(op.trailers ?? {}) };
     const message = `${op.title}\n\n${Object.entries(trailers).map(([k, v]) => `${k}: ${v}`).join('\n')}\n`;
     await this.run(['add', '--', ...ours]);
@@ -185,13 +212,16 @@ export class GitStore implements HistoryStore {
       entry: { id: sha.slice(0, 12), ts, title: op.title, nhOp: op.nhOp, paths: ours },
       preserved: true,
       unrelatedStaged,
+      ...unrecordable,
     };
   }
 
   async apply(op: HistoryOpRequest, write: () => Promise<void>): Promise<HistoryApplyResult> {
     // Git이 사라졌으면 쓰기 전에 멈춘다(스냅샷으로 조용히 바꾸지 않는다).
     await this.ensureReady();
-    await write();
+    // 쓰기 도중 실패하면 이미 바뀐 파일을 쓰기 전 내용으로 되돌린다(일부만 바뀐 채 기록 없이 남지 않게).
+    const before = CHECKPOINT_OPS.has(op.nhOp) ? new Map<string, Buffer | null>() : await captureBefore(this.root, [...new Set(op.paths)]);
+    await writeOrRollback(this.root, before, write);
     try {
       return await this.commitPaths(op);
     } catch (err) {
@@ -227,28 +257,33 @@ export class GitStore implements HistoryStore {
     return r.stdout.split('\0').filter(Boolean);
   }
 
-  private async resolveOp(opId: string): Promise<{ sha: string; title: string; hasParent: boolean }> {
+  private async resolveOp(opId: string): Promise<{ sha: string; title: string; nhOp: string; hasParent: boolean }> {
     if (!/^[0-9a-f]{7,40}$/.test(opId)) throw new NhError('op-not-found', `기록을 찾지 못했어요: ${opId}`);
     const r = await this.run(['rev-parse', '--verify', '-q', `${opId}^{commit}`], { allowFail: true });
     if (r.code !== 0) throw new NhError('op-not-found', `기록을 찾지 못했어요: ${opId}`);
     const sha = r.stdout.trim();
-    const title = (await this.run(['log', '-1', '--format=%s', sha])).stdout.trim();
+    const [title = '', nhOp = ''] = (await this.run(['log', '-1', '--format=%s%x1f%(trailers:key=Nh-Op,valueonly,separator=%x2c)', sha])).stdout
+      .trim()
+      .split('\x1f')
+      .map((x) => x.trim());
     const parent = await this.run(['rev-parse', '--verify', '-q', `${sha}^`], { allowFail: true });
-    return { sha, title, hasParent: parent.code === 0 };
+    return { sha, title, nhOp, hasParent: parent.code === 0 };
   }
 
+  /**
+   * rev의 rel 내용. 그 시점에 파일이 없었으면 null. 읽기 실패는 던진다(실패를 '없음'으로 보고 지우지 않게).
+   */
   private async blob(rev: string, rel: string): Promise<Buffer | null> {
-    const r = await this.run(['show', `${rev}:./${rel}`], { allowFail: true, encoding: 'buffer' });
-    return r.code === 0 ? r.stdoutBuf : null;
+    const ls = await this.run(['ls-tree', '-z', rev, '--', rel]);
+    const entry = ls.stdout.split('\0').find((e) => e.split('\t')[1] === rel);
+    if (!entry) return null;
+    const [, type] = entry.split('\t')[0]!.split(' ');
+    if (type !== 'blob') throw new NhError('git-not-file', `기록 속 ${rel}이(가) 파일이 아니라 되돌릴 수 없어요.`, { rel });
+    return (await this.run(['cat-file', 'blob', `${rev}:./${rel}`], { encoding: 'buffer' })).stdoutBuf;
   }
 
   private async currentBytes(rel: string): Promise<Buffer | null> {
-    try {
-      return await fs.readFile(fromPosixRel(this.root, rel));
-    } catch (err) {
-      if ((err as { code?: string }).code === 'ENOENT') return null;
-      throw err;
-    }
+    return readOrNull(fromPosixRel(this.root, rel));
   }
 
   private async currentSha(rel: string): Promise<string | null> {
@@ -258,7 +293,7 @@ export class GitStore implements HistoryStore {
 
   async previewRestore(opId: string): Promise<RestorePreview> {
     await this.ensureReady();
-    const { sha, title, hasParent } = await this.resolveOp(opId);
+    const { sha, title, nhOp, hasParent } = await this.resolveOp(opId);
     const files: RestoreFilePlan[] = [];
     for (const rel of await this.commitFiles(sha)) {
       const after = await this.blob(sha, rel);
@@ -275,25 +310,27 @@ export class GitStore implements HistoryStore {
         diff: restoreDiff(current, before),
       });
     }
-    return { opId: sha.slice(0, 12), title, files };
+    return { opId: sha.slice(0, 12), title, nhOp, files };
   }
 
-  async restore(opId: string, expected: Record<string, string | null>, only?: Set<string>, label: RestoreLabel = {}): Promise<HistoryApplyResult> {
+  async restore(opId: string, targets: Record<string, RestoreTarget>, label: RestoreLabel = {}): Promise<HistoryApplyResult> {
     await this.ensureReady();
     const { sha, title, hasParent } = await this.resolveOp(opId);
-    const rels = (await this.commitFiles(sha)).filter((rel) => !only || only.has(rel));
+    const opFiles = new Set(await this.commitFiles(sha));
     const contents = new Map<string, Buffer | null>();
-    for (const rel of rels) {
-      if (!(rel in expected)) {
-        throw new NhError('restore-expected-missing', `되돌리기 확인값이 빠졌어요: ${rel}. 미리보기부터 다시 해 주세요.`);
-      }
-      if ((await this.currentSha(rel)) !== expected[rel]) {
+    for (const [rel, t] of Object.entries(targets)) {
+      if (!opFiles.has(rel)) throw new NhError('restore-path-not-in-op', `이 기록에서 바뀐 문서가 아니에요: ${rel}.`, { missing: [rel] });
+      if ((await this.currentSha(rel)) !== t.current) {
         throw new NhError('restore-stale', `미리보기 뒤에 파일이 바뀌어 되돌리기를 멈췄어요: ${rel}. 미리보기부터 다시 해 주세요.`, { path: rel });
       }
-      contents.set(rel, hasParent ? await this.blob(`${sha}^`, rel) : null);
+      const bytes = hasParent ? await this.blob(`${sha}^`, rel) : null;
+      if ((bytes ? sha256(bytes) : null) !== t.restoreTo) {
+        throw new NhError('restore-target-changed', `되돌릴 내용이 미리보기와 달라 멈췄어요: ${rel}. 미리보기부터 다시 해 주세요.`, { path: rel });
+      }
+      contents.set(rel, bytes);
     }
     return this.apply(
-      { title: label.title ?? `되돌리기: ${title}`, nhOp: 'restore', paths: rels, trailers: { 'Nh-Restores': sha, ...(label.trailers ?? {}) } },
+      { title: label.title ?? `되돌리기: ${title}`, nhOp: 'restore', paths: [...contents.keys()], trailers: { 'Nh-Restores': sha, ...(label.trailers ?? {}) } },
       async () => {
         for (const [rel, bytes] of contents) {
           const abs = fromPosixRel(this.root, rel);

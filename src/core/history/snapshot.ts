@@ -15,8 +15,10 @@ import {
   type RestoreFilePlan,
   type RestoreLabel,
   type RestorePreview,
+  type RestoreTarget,
 } from './store.js';
 import { restoreDiff } from './diff.js';
+import { captureBefore, readOrNull, writeOrRollback } from './rollback.js';
 
 interface ManifestFile {
   path: string;
@@ -99,12 +101,7 @@ export class SnapshotStore implements HistoryStore {
   }
 
   private async currentBytes(rel: string): Promise<Buffer | null> {
-    try {
-      return await fs.readFile(fromPosixRel(this.root, rel));
-    } catch (err) {
-      if ((err as { code?: string }).code === 'ENOENT') return null;
-      throw err;
-    }
+    return readOrNull(fromPosixRel(this.root, rel));
   }
 
   private async currentSha(rel: string): Promise<string | null> {
@@ -152,11 +149,13 @@ export class SnapshotStore implements HistoryStore {
     }
     const pending: PendingFile = { id, ts: now.toISOString(), title: op.title, nhOp: op.nhOp, files: befores };
     if (op.trailers) pending.trailers = op.trailers;
+    const images = CHECKPOINT_OPS.has(op.nhOp) ? new Map<string, Buffer | null>() : await captureBefore(this.root, paths);
     await writeJson(this.pendingFile, pending);
+    // 쓰기 도중 실패하면 쓰기 전 내용으로 되돌린다. 되돌리기까지 실패하면 pending을 남겨 다음 작업이 '중단된 기록'으로 남긴다.
     try {
-      await write();
+      await writeOrRollback(this.root, images, write);
     } catch (err) {
-      await fs.rm(this.pendingFile, { force: true });
+      if (!(err instanceof NhError && err.code === 'write-rollback-failed')) await fs.rm(this.pendingFile, { force: true });
       throw err;
     }
     try {
@@ -235,29 +234,38 @@ export class SnapshotStore implements HistoryStore {
       if (before !== undefined) plan.diff = restoreDiff(current, before);
       files.push(plan);
     }
-    return { opId, title: m.title, files };
+    return { opId, title: m.title, nhOp: m.nhOp, files };
   }
 
-  async restore(opId: string, expected: Record<string, string | null>, only?: Set<string>, label: RestoreLabel = {}): Promise<HistoryApplyResult> {
+  async unrecorded(paths: string[]): Promise<string[]> {
+    const unique = [...new Set(paths)];
+    const last = await this.lastRecordedAfter(unique);
+    const out: string[] = [];
+    for (const p of unique) if ((await this.currentSha(p)) !== (last.get(p) ?? null)) out.push(p);
+    return out;
+  }
+
+  async restore(opId: string, targets: Record<string, RestoreTarget>, label: RestoreLabel = {}): Promise<HistoryApplyResult> {
     const m = await this.loadManifest(opId);
-    const files = m.files.filter((f) => !only || only.has(f.path));
-    for (const f of files) {
-      if (!(f.path in expected)) {
-        throw new NhError('restore-expected-missing', `되돌리기 확인값이 빠졌어요: ${f.path}. 미리보기부터 다시 해 주세요.`);
-      }
-      const cur = await this.currentSha(f.path);
-      if (cur !== expected[f.path]) {
-        throw new NhError('restore-stale', `미리보기 뒤에 파일이 바뀌어 되돌리기를 멈췄어요: ${f.path}. 미리보기부터 다시 해 주세요.`, { path: f.path });
-      }
-    }
-    // 쓰기 전에 모든 이전본을 검증한다(일부만 되돌리는 일을 막는다).
+    const byPath = new Map(m.files.map((f) => [f.path, f]));
+    // 쓰기 전에 모든 확인값과 이전본을 검증한다(일부만 되돌리는 일을 막는다).
     const contents = new Map<string, Buffer | null>();
-    for (const f of files) contents.set(f.path, f.before ? await this.readObject(f.before) : null);
+    for (const [rel, t] of Object.entries(targets)) {
+      const f = byPath.get(rel);
+      if (!f) throw new NhError('restore-path-not-in-op', `이 기록에서 바뀐 문서가 아니에요: ${rel}.`, { missing: [rel] });
+      if ((await this.currentSha(rel)) !== t.current) {
+        throw new NhError('restore-stale', `미리보기 뒤에 파일이 바뀌어 되돌리기를 멈췄어요: ${rel}. 미리보기부터 다시 해 주세요.`, { path: rel });
+      }
+      if (f.before !== t.restoreTo) {
+        throw new NhError('restore-target-changed', `되돌릴 내용이 미리보기와 달라 멈췄어요: ${rel}. 미리보기부터 다시 해 주세요.`, { path: rel });
+      }
+      contents.set(rel, f.before ? await this.readObject(f.before) : null);
+    }
     return this.apply(
       {
         title: label.title ?? `되돌리기: ${m.title}`,
         nhOp: 'restore',
-        paths: files.map((f) => f.path),
+        paths: [...contents.keys()],
         trailers: { 'Nh-Restores': opId, ...(label.trailers ?? {}) },
       },
       async () => {

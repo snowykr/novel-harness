@@ -49,7 +49,7 @@ describe('workspace init', () => {
     try {
       await expect(initWorkspace(dir, { mode: 'local-git' })).rejects.toThrow(/Git이라는 프로그램/);
       const err = await initWorkspace(dir, { mode: 'local-git' }).catch((e: Error) => e);
-      expect(String((err as Error).message)).toMatch(process.platform === 'darwin' ? /xcode-select --install/ : /git/);
+      expect(String((err as Error).message)).toMatch(process.platform === 'darwin' ? /xcode-select --install/ : /git/i);
       expect(await exists(path.join(dir, '.nh'))).toBe(false);
     } finally {
       if (prev === undefined) delete process.env.NH_GIT;

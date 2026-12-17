@@ -12,7 +12,7 @@ import {
 } from './types.js';
 import { GitStore, findGit, gitInstallGuidance } from './history/git.js';
 import { SnapshotStore } from './history/snapshot.js';
-import type { HistoryApplyResult, HistoryOpRequest, HistoryStore } from './history/store.js';
+import { CHECKPOINT_OPS, recordedPaths, type HistoryApplyResult, type HistoryOpRequest, type HistoryStore } from './history/store.js';
 
 /** 작가에게 보이는 폴더(architecture-plan §3). */
 export const AUTHOR_DIRS = ['설정집', '줄거리', '원고', '아이디어'] as const;
@@ -213,31 +213,70 @@ export async function readUnsaved(ws: Workspace): Promise<UnsavedRecord[]> {
   return readJsonOr<UnsavedRecord[]>(ws.abs(NH_PATHS.unsaved), []);
 }
 
+/** 미보존 기록을 하나 더한다(다음 세션에서 알린다). */
+export async function recordUnsaved(ws: Workspace, title: string, paths: readonly string[], error: string): Promise<void> {
+  const unsaved = await readUnsaved(ws);
+  unsaved.push({ ts: new Date().toISOString(), title, paths: [...paths], error });
+  await writeJson(ws.abs(NH_PATHS.unsaved), unsaved);
+}
+
 const isAuthorPath = (rel: string) => AUTHOR_DIRS.some((d) => rel === d || rel.startsWith(`${d}/`));
+const isNhPath = (rel: string) => rel === NH_DIR || rel.startsWith(`${NH_DIR}/`);
 
 /**
  * nh 작업(반영·되돌리기 등)이 이력에 남긴 작가 파일을 체크포인트 기준값에도 반영한다.
  * 이걸 안 하면 다음 Stop 훅이 이미 기록된 변경을 '작업 중 바뀐 파일'로 다시 잡아 빈 기록을 작가 이력에 남긴다.
- * 기준값이 아직 없으면(첫 기록 전) 건드리지 않는다.
+ * 기준값이 아직 없으면(첫 기록 전) 건드리지 않는다. 기준값 키는 NFC 이름이다.
  */
 export async function syncCheckpointCache(ws: Workspace, paths: readonly string[]): Promise<void> {
   const authorPaths = paths.filter(isAuthorPath);
   if (authorPaths.length === 0) return;
-  const cache = await readJsonOr<{ files: Record<string, string>; at?: string } | null>(ws.abs(NH_PATHS.checkpointCache), null);
+  const cache = await readJsonOr<{ files: Record<string, string>; disk?: Record<string, string>; at?: string } | null>(ws.abs(NH_PATHS.checkpointCache), null);
   if (!cache) return;
   for (const rel of authorPaths) {
+    const key = rel.normalize('NFC');
     try {
-      cache.files[rel] = sha256(await fs.readFile(ws.abs(rel)));
-    } catch {
-      delete cache.files[rel];
+      cache.files[key] = sha256(await fs.readFile(ws.abs(rel)));
+      if (key !== rel) (cache.disk ??= {})[key] = rel;
+    } catch (err) {
+      if ((err as { code?: string }).code !== 'ENOENT') throw err;
+      delete cache.files[key];
+      if (cache.disk) delete cache.disk[key];
     }
   }
   await writeJson(ws.abs(NH_PATHS.checkpointCache), cache);
 }
 
 /**
+ * 쓰기 전에, 쓸 작가 문서 중 마지막 기록 뒤 작가가 고친(아직 기록되지 않은) 것을 체크포인트 하나로 먼저 남긴다.
+ * 이걸 안 하면 Git 모드에서 이 작업을 되돌릴 때 기록 직전본(작가 수정 전)으로 돌아가 작가 수정이 사라진다.
+ * 먼저 남기지 못하면 미보존으로 남기고 작업을 멈춘다(작가 파일은 그대로). 호출자가 작품 락을 잡는다.
+ */
+export async function preserveAuthorChanges(ws: Workspace, store: HistoryStore, paths: readonly string[]): Promise<HistoryApplyResult | null> {
+  const docs = [...new Set(paths)].filter((p) => !isNhPath(p));
+  if (docs.length === 0) return null;
+  const dirty = await store.unrecorded(docs);
+  if (dirty.length === 0) return null;
+  const title = `작업 전 바뀐 파일 보존(${dirty.length}개)`;
+  const pre = await store.apply({ title, nhOp: 'checkpoint', paths: dirty }, async () => {});
+  await syncCheckpointCache(ws, recordedPaths(pre, dirty));
+  if (!pre.preserved) {
+    const lost = pre.unsavedPaths ?? dirty;
+    await recordUnsaved(ws, title, lost, pre.error ?? '');
+    throw new NhError(
+      'history-unpreserved',
+      `작가가 고친 내용을 먼저 기록하지 못해 작업을 멈췄어요(미보존). 고친 내용은 그대로 있어요. ${pre.error ?? ''}`.trim(),
+      { paths: lost },
+    );
+  }
+  return pre;
+}
+
+/**
  * 이력 저장소로 쓰기를 실행한다. 바뀐 보존 상태(`DURABLE_STATE_PATHS`)도 같은 기록에 함께 남긴다.
+ * 쓰기 작업이면 먼저 작가가 고친 미기록 변경을 따로 남긴다(`preserveAuthorChanges`).
  * 보존에 실패하면 `.nh/unsaved.json`에 남겨 다음 세션에서 알린다. 보존에 성공하면 같은 경로의 이전 미보존 기록을 지운다.
+ * 호출자가 작품 락을 잡는다.
  */
 export async function applyWithHistory(
   ws: Workspace,
@@ -246,13 +285,23 @@ export async function applyWithHistory(
 ): Promise<HistoryApplyResult> {
   const op: HistoryOpRequest = { ...request, paths: [...new Set([...request.paths, ...DURABLE_STATE_PATHS])] };
   const store = createHistoryStore(ws);
-  const result = await store.apply(op, write);
-  if (result.preserved) await syncCheckpointCache(ws, request.paths);
-  const unsaved = await readUnsaved(ws);
+  if (!CHECKPOINT_OPS.has(op.nhOp)) await preserveAuthorChanges(ws, store, request.paths);
+  let result: HistoryApplyResult;
+  try {
+    result = await store.apply(op, write);
+  } catch (err) {
+    if (err instanceof NhError && err.code === 'write-rollback-failed') {
+      await recordUnsaved(ws, op.title, (err.details?.paths as string[] | undefined) ?? request.paths, err.message);
+    }
+    throw err;
+  }
+  await syncCheckpointCache(ws, recordedPaths(result, request.paths));
   if (!result.preserved) {
-    unsaved.push({ ts: new Date().toISOString(), title: op.title, paths: request.paths, error: result.error ?? '' });
-    await writeJson(ws.abs(NH_PATHS.unsaved), unsaved);
-  } else if (unsaved.length > 0) {
+    await recordUnsaved(ws, op.title, result.unsavedPaths ?? request.paths, result.error ?? '');
+    return result;
+  }
+  const unsaved = await readUnsaved(ws);
+  if (unsaved.length > 0) {
     const covered = new Set(op.paths);
     const rest = unsaved.filter((u) => !u.paths.every((p) => covered.has(p)));
     if (rest.length !== unsaved.length) {

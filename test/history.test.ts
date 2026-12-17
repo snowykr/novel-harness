@@ -84,7 +84,9 @@ describe('GitStore', () => {
     expect(res.preserved).toBe(true);
     expect(await fs.readFile(ws.abs(settingFile), 'utf8')).toBe(`${original}\n- 예외: 월식 밤\n`);
     expect(git(dir, 'log', '-1', '--format=%B')).toContain(`Nh-Restores: `);
-    expect(git(dir, 'rev-list', '--count', 'HEAD').trim()).toBe('4');
+    // 등록 · 작가 파일 먼저 보존(작업 전, 아직 기록되지 않은 설정 문서) · 반영 두 번 · 되돌리기
+    expect(git(dir, 'rev-list', '--count', 'HEAD').trim()).toBe('5');
+    expect((await listHistory(ws)).map((h) => h.title)).toContain('작업 전 바뀐 파일 보존(1개)');
 
     const init = (await listHistory(ws)).find((h) => h.nhOp === 'init')!;
     const p = await previewRestore(ws, init.id);
@@ -140,7 +142,7 @@ describe('SnapshotStore', () => {
     });
     const preview = await store.previewRestore(op.entry!.id);
     await fs.writeFile(path.join(dir, '.nh', 's', 'objects', preview.files[0]!.restoreToSha!), '변조');
-    await expect(store.restore(op.entry!.id, { [rel]: preview.files[0]!.currentSha })).rejects.toThrow('손상');
+    await expect(store.restore(op.entry!.id, { [rel]: { current: preview.files[0]!.currentSha, restoreTo: preview.files[0]!.restoreToSha } })).rejects.toThrow('손상');
     expect(await fs.readFile(ws.abs(rel), 'utf8')).toBe('다음\n');
   });
 
