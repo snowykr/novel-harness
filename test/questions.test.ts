@@ -499,6 +499,32 @@ describe('답 기록과 문서 반영', () => {
   });
 });
 
+describe('한 문서에 모은 설정집에 반영할 자리', () => {
+  // Windows Google 문서 실사용: 이동 시간 답이 설정집 맨 끝(도윤 호칭 문장 뒤)에 들어갈 뻔했다
+  const SETTINGS = '# 설정집\n\n## 지리\n은하 항구에서 서리 요새까지는 말로 하루 걸린다.\n요새는 북쪽 고개 위에 있다.\n\n## 인물\n### 강도윤\n세아에게는 항상 존댓말을 쓰고 \'아가씨\'라고 부른다.\n';
+
+  it.each([
+    ['절 안 근거', '은하 항구에서 서리 요새까지는 말로 하루 걸린다.', '요새는 북쪽 고개 위에 있다.'],
+    ['절 제목 없는 근거', null, null],
+  ] as const)('missing-setting 답은 근거 문장이 있는 절 끝에 넣는다: %s', async (_label, quote, anchorText) => {
+    dir = await makeTmp('구글 작품');
+    ws = (await initWorkspace(dir, { mode: 'gdocs', title: '달의 성', gdocsHomeDocId: 'home' })).workspace;
+    const text = quote ? SETTINGS : '은하 항구에서 서리 요새까지는 말로 하루 걸린다.\n요새는 북쪽 고개 위에 있다.\n';
+    await putGdocsDoc(ws, { fileId: 'f-set', revisionId: 'r1', title: '설정집', kind: '설정집', text });
+    const ev = await loc(ws, 'gdocs:f-set', '은하 항구에서 서리 요새까지는 말로 하루 걸린다.');
+    const [q] = (await raiseQuestions(ws, [{
+      kind: 'missing-setting', target: { locator: ev }, question: '말로 하루가 맞나요?', options: ['맞아요', '더 걸려요'],
+      reason: '', raisedBy: 'timeline.travel-time', evidence: [ev],
+    }])).raised;
+    await answerQuestions(ws, { userQuote: '사실 이틀 거리야', confirmText: CONFIRM, entries: [{ questionId: q!.id, interpretation: { action: 'answer', text: '이틀 거리' } }] });
+    const [plan] = await previewReflections(ws);
+    expect(plan!.state).toBe('gdocs-plan');
+    // 절 제목이 없으면 근거 문장 바로 뒤
+    expect(plan!.gdocs!.anchorText).toBe(anchorText ?? '은하 항구에서 서리 요새까지는 말로 하루 걸린다.');
+    expect(plan!.gdocs!.insertText).toContain('이틀 거리');
+  });
+});
+
 describe('시점 추천과 작품 기준값', () => {
   beforeEach(() => setup());
 

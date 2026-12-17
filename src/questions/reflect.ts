@@ -236,7 +236,9 @@ type Target =
   | { doc: string; exists: boolean; mode: 'promise'; label: string; section?: string }
   | { doc: string; exists: boolean; mode: 'section'; section: string }
   | { doc: string; exists: boolean; mode: 'end' }
-  | { doc: string; exists: boolean; mode: 'before'; quote: string };
+  | { doc: string; exists: boolean; mode: 'before'; quote: string }
+  /** 근거 문장이 있는 절의 끝(절 제목이 없으면 그 문장 바로 뒤). 설정을 한 문서에 모아 쓰는 작가(특히 Google 문서)를 위해. */
+  | { doc: string; exists: boolean; mode: 'near'; quote: string };
 
 /** 이름(확장자 뺼 파일 이름·gdocs 제목)이 같은 문서. 둘 이상이면 고르지 않는다(추측해서 엉뚱한 문서에 쓰지 않게). */
 function findByBase(ctx: Ctx, base: string, kind?: SourceDocMeta['kind']): CatalogDoc | undefined {
@@ -252,6 +254,12 @@ async function defaultDoc(ctx: Ctx, rel: string): Promise<{ doc: string; exists:
   if (ctx.gdocs) return found ? { doc: found.id, exists: true } : null;
   if (found) return { doc: found.id, exists: true };
   return { doc: rel, exists: await exists(fromPosixRel(ctx.ws.root, rel)) };
+}
+
+/** 질문 근거 중 설정집 문서에 있는 첫 인용. */
+function settingEvidence(ctx: Ctx, q: Question): { doc: string; quote: string } | undefined {
+  const l = q.evidence.find((x) => ctx.catalog.find((d) => d.id === x.doc)?.kind === '설정집');
+  return l ? { doc: l.doc, quote: l.quote } : undefined;
 }
 
 async function resolveTarget(ctx: Ctx, q: Question, it: Interpretation): Promise<Target | { needs: string }> {
@@ -303,8 +311,8 @@ async function resolveTarget(ctx: Ctx, q: Question, it: Interpretation): Promise
         const rel = findByBase(ctx, '관계', '설정집');
         if (rel) return { doc: rel.id, exists: true, mode: 'end' };
       }
-      const evDoc = q.evidence.map((l) => ctx.catalog.find((d) => d.id === l.doc)).find((d) => d && d.kind === '설정집');
-      if (evDoc) return { doc: evDoc.id, exists: true, mode: 'end' };
+      const ev = settingEvidence(ctx, q);
+      if (ev) return { doc: ev.doc, exists: true, mode: 'near', quote: ev.quote };
       return { needs: `${name ? `'${name}'의 ` : ''}설정집 문서를 찾지 못했어요. 어느 문서에 적을지 알려 주세요.` };
     }
     case 'flashback':
@@ -320,8 +328,8 @@ async function resolveTarget(ctx: Ctx, q: Question, it: Interpretation): Promise
         return { doc: card.id, exists: true, mode: 'end' };
       }
       if (q.kind === 'gap' || q.kind === 'missing-setting') {
-        const evDoc = q.evidence.map((l) => ctx.catalog.find((d) => d.id === l.doc)).find((d) => d && d.kind === '설정집');
-        if (evDoc) return { doc: evDoc.id, exists: true, mode: 'end' };
+        const ev = settingEvidence(ctx, q);
+        if (ev) return { doc: ev.doc, exists: true, mode: 'near', quote: ev.quote };
       }
       return { needs: `${ch !== undefined ? `${ch}화 ` : ''}화 카드를 찾지 못했어요. 어느 문서에 적을지 알려 주세요.` };
     }
@@ -404,6 +412,15 @@ function computeEdit(lines: string[], target: Target, fullLine: string): LineEdi
     }
     case 'end':
       return appendAtEnd(lines, [fullLine]);
+    case 'near': {
+      const idx = lines.findIndex((l) => l.includes(target.quote));
+      if (idx === -1) return appendAtEnd(lines, [fullLine]);
+      let h = -1;
+      for (let i = idx; i >= 0; i--) if (headingAt(lines[i]!)) { h = i; break; }
+      if (h === -1) return { at: idx + 1, deleteCount: 0, insert: [fullLine] };
+      const end = sectionEnd(lines, h, headingAt(lines[h]!)!.level);
+      return { at: afterContent(lines, h, end), deleteCount: 0, insert: [fullLine] };
+    }
     case 'before': {
       const idx = lines.findIndex((l) => l.includes(target.quote) || target.quote.includes(l.trim()) && l.trim() !== '');
       if (idx === -1) return { needs: '분류할 단락이 문서에서 안 보여요. 지우셨나요?' };
