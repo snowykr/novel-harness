@@ -1,7 +1,7 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { initWorkspace, type Workspace } from '../src/core/workspace.js';
+import { DURABLE_STATE_PATHS, initWorkspace, type Workspace } from '../src/core/workspace.js';
 import { scanSources } from '../src/core/sources.js';
 import { ingestObservations } from '../src/core/observe.js';
 import { buildIndex } from '../src/core/index-build.js';
@@ -9,7 +9,8 @@ import { confirmObservations, recordDecision } from '../src/core/ledger.js';
 import { loadQuestions, saveQuestions } from '../src/core/questions-file.js';
 import { buildContext } from '../src/checks/context.js';
 import { runChecks } from '../src/checks/engine.js';
-import { submitJudgment } from '../src/checks/judgments.js';
+import { capJudgmentSeverity, submitJudgment } from '../src/checks/judgments.js';
+import { listJudgmentTasks } from '../src/checks/judgment-tasks.js';
 import { answerQuestions } from '../src/questions/answer.js';
 import { nextBundles } from '../src/questions/bundle.js';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -228,5 +229,87 @@ describe('검수 흐름', () => {
     expect(cell.result).toContain('모델 판단');
     // 다른 화는 여전히 영수증 대기
     expect(second.cells.find((c) => c.checkId === 'structure.hook' && c.unit.id === 'ch:4')!.reason).toBe('needs-model-judgment');
+  });
+
+  it('판단 과제: 대기 칸마다 기준·읽을 원문 범위·제출 대상을 주고, 판단을 내면 과제에서 빠진다', async () => {
+    const ws = await setup({ confirm: true, widening: 2 });
+    const run = await runChecks(ws, { scope: { mode: 'whole' } });
+    const pending = run.cells.filter((c) => c.reason === 'needs-model-judgment');
+    let list = listJudgmentTasks(await buildContext(ws));
+    // nh_check의 판단 대기 칸과 과제가 1:1
+    expect(list.total).toBe(pending.length);
+    expect(list.tasks.map((t) => `${t.checkId}|${t.unit.id}`).sort()).toEqual(pending.map((c) => `${c.checkId}|${c.unit.id}`).sort());
+    for (const t of list.tasks) {
+      expect(t.rubric.question).toBeTruthy();
+      expect(t.read.length).toBeGreaterThan(0);
+      expect(t.severityCap).toBe('주의');
+    }
+    const hook5 = list.tasks.find((t) => t.checkId === 'structure.hook' && t.unit.id === 'ch:5')!;
+    expect(hook5.chapter).toBe(5);
+    expect(hook5.read[0]!.doc).toBe('원고/5화.md');
+    expect(hook5.read[0]!.fromParagraph).toBeGreaterThan(1);
+    expect(list.tasks.filter((t) => t.checkId === 'style.spelling').map((t) => t.read[0]!.doc)).toEqual(['원고/1화.md', '원고/2화.md', '원고/3화.md', '원고/4화.md', '원고/5화.md']);
+    const pov = list.tasks.find((t) => t.checkId === 'knowledge.pov-leak');
+    if (pov) expect(pov.read[0]!.toParagraph).toBeGreaterThanOrEqual(pov.read[0]!.fromParagraph!);
+    // 화별 묶음(병렬 판단용): 화 순서, 합계 = 과제 수
+    const chs = list.groups.filter((g) => g.chapter !== undefined).map((g) => g.chapter!);
+    expect(chs).toEqual([...chs].sort((a, b) => a - b));
+    expect(list.groups.reduce((a, g) => a + g.count, 0)).toBe(list.total);
+    expect(listJudgmentTasks(await buildContext(ws), { chapters: [5, 5] }).tasks.every((t) => t.chapter === 5)).toBe(true);
+
+    await submitJudgment(ws, { checkId: 'structure.hook', unit: hook5.unit, verdict: 'pass', evidence: [{ doc: '원고/5화.md', quote: '철문 너머에서 아주 희미하게, 누군가 숨 쉬는 소리가 들려왔다.' }], submittedBy: 'test' }, await buildContext(ws));
+    list = listJudgmentTasks(await buildContext(ws));
+    expect(list.total).toBe(pending.length - 1);
+    expect(list.tasks.some((t) => t.checkId === 'structure.hook' && t.unit.id === 'ch:5')).toBe(false);
+    // 영수증은 보존 대상 경로에 남는다
+    expect(DURABLE_STATE_PATHS).toContain('.nh/receipts/judgments.json');
+    await fs.access(path.join(dir!, '.nh', 'receipts', 'judgments.json'));
+  });
+
+  it('맞춤법은 AI 판단 칸: 오류 후보마다 검증된 인용 + 고침 제안, 가짜 인용이 하나라도 있으면 전체 거절, 등급은 주의를 넘지 않는다', async () => {
+    const ws = await setup({ confirm: true, widening: 2 });
+    const first = await runChecks(ws, { scope: { mode: 'axis', target: '문체' } });
+    expect(first.cells.filter((c) => c.checkId === 'style.spelling').every((c) => c.reason === 'needs-model-judgment')).toBe(true);
+    const unit = { type: 'chapter' as const, id: 'ch:2' };
+    const real1 = '쇠로 된 자물쇠에는 열쇠 구멍이 없었다.';
+    const real2 = '리안은 책장 뒤로 몸을 숨겼다.';
+    // 인용 없는 지적은 없다: 항목 하나의 인용이 가짜면 판단 전체를 받지 않는다.
+    await expect(submitJudgment(ws, {
+      checkId: 'style.spelling', unit, verdict: 'finding', evidence: [{ doc: '원고/2화.md', quote: real1 }], submittedBy: 'test',
+      findings: [
+        { evidence: [{ doc: '원고/2화.md', quote: real1 }], why: '띄어쓰기', suggestion: '쇠로된' },
+        { evidence: [{ doc: '원고/2화.md', quote: '원문에 없는 문장이에요.' }], why: '맞춤법' },
+      ],
+    }, await buildContext(ws))).rejects.toThrow(/인용/);
+    await expect(fs.access(path.join(dir!, '.nh', 'receipts', 'judgments.json'))).rejects.toThrow();
+
+    const j = await submitJudgment(ws, {
+      checkId: 'style.spelling', unit, verdict: 'finding', evidence: [{ doc: '원고/2화.md', quote: real1 }], submittedBy: 'test',
+      findings: [
+        { evidence: [{ doc: '원고/2화.md', quote: real1 }], why: '예시 판단 1', suggestion: '쇠로된' },
+        { evidence: [{ doc: '원고/2화.md', quote: real2 }], why: '예시 판단 2', suggestion: '책장뒤로', severity: '주의' },
+      ],
+    }, await buildContext(ws));
+    expect(j.items).toHaveLength(2);
+    const second = await runChecks(ws, { scope: { mode: 'axis', target: '문체' } });
+    const cell = second.cells.find((c) => c.checkId === 'style.spelling' && c.unit.id === 'ch:2')!;
+    expect(cell.status).toBe('checked');
+    const fs2 = second.findings.filter((f) => f.checkId === 'style.spelling');
+    expect(fs2.map((f) => [f.severity, f.evidence[0]!.quote, f.fixOptions[0]])).toEqual([
+      ['주의', real2, '‘책장뒤로’(으)로 고치기'],
+      ['참고', real1, '‘쇠로된’(으)로 고치기'],
+    ]);
+    expect(fs2.every((f) => f.chapter === 2)).toBe(true);
+
+    // 오래된 영수증에 오류 등급이 있어도 판단 지적은 주의로 낙추어 보인다.
+    const file = path.join(dir!, '.nh', 'receipts', 'judgments.json');
+    const stored = JSON.parse(await fs.readFile(file, 'utf8')) as { judgments: { severity?: string; items?: unknown }[] };
+    stored.judgments[0]!.severity = '오류';
+    delete stored.judgments[0]!.items;
+    await fs.writeFile(file, JSON.stringify(stored));
+    const third = await runChecks(ws, { scope: { mode: 'axis', target: '문체' } });
+    expect(third.findings.filter((f) => f.checkId === 'style.spelling').map((f) => f.severity)).toEqual(['주의']);
+    expect(capJudgmentSeverity('오류')).toBe('주의');
+    expect(capJudgmentSeverity('참고')).toBe('참고');
   });
 });

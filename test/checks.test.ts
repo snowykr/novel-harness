@@ -116,9 +116,12 @@ describe('달의 성 전체 검수', () => {
     const judgment = run.cells.filter((c) => CHECK_CATALOG.find((d) => d.id === c.checkId)!.method === '판');
     expect(judgment.length).toBeGreaterThan(0);
     for (const c of judgment) expect(c.status === 'skipped' ? c.reason : c.status).toMatch(/needs-model-judgment|not-applicable|unreadable/);
-    // 외부 맞춤법 검사기가 없으므로 완전이 아니라 누락 있음
+    // 판단 영수증이 없으므로 완전이 아니라 누락 있음. 맞춤법도 AI 판단 칸이고 '도구 미연결'은 없다.
     expect(run.state).toBe('완료(누락 있음)');
-    expect(run.cells.filter((c) => c.checkId === 'style.spelling').every((c) => c.reason === 'tool-unavailable')).toBe(true);
+    const spelling = run.cells.filter((c) => c.checkId === 'style.spelling');
+    expect(spelling.length).toBe(5);
+    expect(spelling.every((c) => c.reason === 'needs-model-judgment')).toBe(true);
+    expect(run.cells.some((c) => c.reason === 'tool-unavailable')).toBe(false);
   });
 
   it('칸이 없는 검사는 단위 대상이 아예 없는 것뿐이다(세력·물건 기록 없음)', () => {
@@ -201,8 +204,12 @@ describe('달의 성 전체 검수', () => {
     expect(text).toContain('작품 전체 검수');
     expect(data.counts.오류).toBeGreaterThanOrEqual(3);
     expect(data.topFindings[0]!.severity).toBe('오류');
-    const sk = data.skipped.find((s) => s.reason === 'tool-unavailable')!;
-    expect(sk.label).toBeTruthy();
+    const sk = data.skipped.find((s) => s.reason === 'needs-model-judgment')!;
+    expect(sk.label).toBe('AI가 원문을 읽고 판단해야 하는 칸인데 아직 판단하지 않았어요');
+    expect(sk.hint).not.toMatch(/nh_/);
+    expect(data.judgmentPending!.count).toBe(sk.count);
+    expect(data.judgmentPending!.byCheck.map((b) => b.checkId)).toContain('style.spelling');
+    expect(text).toContain(`AI 판단 대기 ${sk.count}칸`);
     expect(sk.examples.join(' ')).toMatch(/\d화/);
     expect(JSON.stringify(data.skipped)).not.toMatch(/ch:\d|E-[a-z]/);
   });

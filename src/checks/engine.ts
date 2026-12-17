@@ -436,6 +436,8 @@ export interface CheckSummary {
   questions: { displayNo?: number; kind: string; question: string; options: string[] }[];
   skipped: { reason: string; label: string; count: number; examples: string[]; hint: string }[];
   notApplicableCount: number;
+  /** AI 판단 대기 칸(에이전트용 안내). 판단 과제는 nh_judgment_tasks로 받는다. */
+  judgmentPending?: { count: number; byCheck: { checkId: string; title: string; count: number }[]; next: string };
   errors?: string[];
 }
 
@@ -474,6 +476,10 @@ export function summarize(run: CheckRunResult): { text: string; data: CheckSumma
   parts.push(sev.length ? sev.join(', ') : '지적 없음');
   if (counts.질문) parts.push(`질문 ${counts.질문}`);
   parts.push(`확인 ${counts.checked}칸 · 못 본 칸 ${counts.skipped} · 해당 없음 ${counts.notApplicable}`);
+  const pending = skippedBy.get('needs-model-judgment') ?? [];
+  const byCheck = new Map<string, number>();
+  for (const c of pending) byCheck.set(c.checkId, (byCheck.get(c.checkId) ?? 0) + 1);
+  if (pending.length) parts.push(`AI 판단 대기 ${pending.length}칸`);
   const text = `${parts.join(' — ')}.${run.errors.length ? ` 검사 ${run.errors.length}개가 실패했어요.` : ''}`;
   return {
     text,
@@ -485,6 +491,15 @@ export function summarize(run: CheckRunResult): { text: string; data: CheckSumma
       questions,
       skipped,
       notApplicableCount: counts.notApplicable,
+      ...(pending.length
+        ? {
+          judgmentPending: {
+            count: pending.length,
+            byCheck: [...byCheck.entries()].map(([checkId, count]) => ({ checkId, title: CHECK_BY_ID.get(checkId)?.title ?? checkId, count })),
+            next: '판단 패스: nh_judgment_tasks로 과제를 받아(화별로 나눠 서브에이전트 병렬 가능) 원문을 nh_source_get으로 읽고 nh_judgment_submit으로 낸 뒤 nh_check를 다시 돌린다.',
+          },
+        }
+        : {}),
       ...(run.errors.length ? { errors: run.errors.map((e) => `${CHECK_BY_ID.get(e.checkId)?.title ?? e.checkId}: ${e.message}`) } : {}),
     },
   };

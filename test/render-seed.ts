@@ -132,7 +132,7 @@ export async function writeReview(ws: Workspace): Promise<void> {
     { checkId: 'promise.no-payoff-plan', checkVersion: '1', unit: { type: 'entity', id: 'PRM-key' }, status: 'checked', result: '질문 1', inputHash: 'h5' },
     { checkId: 'structure.hook-presence', checkVersion: '1', unit: { type: 'chapter', id: '2' }, status: 'skipped', reason: 'needs-model-judgment', inputHash: 'h6' },
     { checkId: 'structure.hook-presence', checkVersion: '1', unit: { type: 'chapter', id: '3' }, status: 'skipped', reason: 'needs-model-judgment', inputHash: 'h7' },
-    { checkId: 'style.spelling', checkVersion: '1', unit: { type: 'doc', id: '원고/1화.md' }, status: 'skipped', reason: 'tool-unavailable', inputHash: 'h8' },
+    { checkId: 'style.metrics', checkVersion: '1', unit: { type: 'doc', id: '원고/1화.md' }, status: 'skipped', reason: 'unreadable', inputHash: 'h8' },
   ];
   const meta = { version: 1, runId: 'R-test', ts: '2026-12-17T08:00:00.000Z', indexHash: index.indexHash, scope: { mode: 'whole' }, state: '완료(누락 있음)' };
   await writeJson(ws.abs(REVIEW_RESULT_PATHS.findings), { ...meta, findings });

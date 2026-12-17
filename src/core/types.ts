@@ -461,7 +461,7 @@ export type Finding = z.infer<typeof FindingSchema>;
 
 /** structure-and-review-axes §3.1 skipped 사유 코드. */
 export const SkipReasonSchema = z.enum([
-  'unreadable', 'no-permission', 'answer-pending', 'missing-input', 'tool-unavailable', 'budget', 'upstream-failed',
+  'unreadable', 'no-permission', 'answer-pending', 'missing-input', 'budget', 'upstream-failed',
 ]);
 export type SkipReason = z.infer<typeof SkipReasonSchema>;
 

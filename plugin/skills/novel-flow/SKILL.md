@@ -15,7 +15,7 @@ description: 전체 스토리라인과 화별 흐름(아크, 화 카드의 목�
 ## 절차
 
 1. `nh_view`(workspace, kind=`flow`, upto?) → 아크 → 화 카드 Mermaid, 긴장 곡선, 분량 표.
-2. 흐름 지적이 궁금하면 `nh_check`(scope=`axis`, target=`structure`) 결과를 `novel-review` 형식으로 덧붙여요. 판단이 필요한 칸이 비면 `검사하지 않음`으로 말해요.
+2. 흐름 지적이 궁금하면 `nh_check`(scope=`axis`, target=`structure`)를 돌려요. 화의 비트(목표·갈등·전환·결과)와 끝 장치(훅)는 AI 판단 칸이라, `judgmentPending`이 있으면 `novel-review`의 **AI 판단 패스**(`nh_judgment_tasks` → 화별 서브에이전트 병렬 판단 → `nh_judgment_submit` → `nh_check` 다시)를 한 뒤 결과를 `novel-review` 형식으로 덧붙여요. 판단하지 못한 칸은 `검사하지 않음`으로 말해요("훅 없는 화"는 판단을 마친 화에서만 말해요).
 3. **재배치("7화를 5화 뒤로 옮기면?")**: 원고는 그대로 두고, 바꾼 순서에서 문제가 될 것(먼저 알아야 할 정보가 뒤로 가는지, 복선 회수 순서, 관계 시작·끝)을 현재 관찰과 `nh_view`(kind=`timeline`/`promises`) 자료로 비교해 전후 표로 보여 줘요. 확정 판정처럼 말하지 말고 "예상"이라고 해요.
 4. 화 카드가 없거나 부족하면 `novel-organize`로 `chapterCard`·`arc` 추출을 제안해요.
 5. 전체판: `nh_render` 링크 + `#flow`. Codex 앱에서 도움이 되면 `nh_visualize`(view=`flow`) → `line`을 한 줄에 그것만 출력.

@@ -9,7 +9,7 @@ import { ingestObservations } from '../src/core/observe.js';
 import { confirmObservations } from '../src/core/ledger.js';
 import { copyFixture, DIST, REPO_ROOT, rmTmp } from './helpers.js';
 
-const CHECK_TOOLS = ['nh_check', 'nh_findings', 'nh_coverage', 'nh_judgment_submit'];
+const CHECK_TOOLS = ['nh_check', 'nh_findings', 'nh_coverage', 'nh_judgment_tasks', 'nh_judgment_submit'];
 const OBS_FILE = path.join(path.dirname(new URL(import.meta.url).pathname), 'fixtures', 'dalui-seong.observations.json');
 
 type ToolText = { content: { type: string; text: string }[]; isError?: boolean };
@@ -46,7 +46,7 @@ describe('검수 도구(MCP stdio)', () => {
     if (dir) await rmTmp(dir);
   });
 
-  it('도구 4개가 한국어·영어 설명과 workspace 인자를 갖고, 승인 대기(prompt)가 아니다', async () => {
+  it('검수 도구가 한국어·영어 설명과 workspace 인자를 갖고, 승인 대기(prompt)가 아니다', async () => {
     const { tools } = await client.listTools();
     for (const name of CHECK_TOOLS) {
       const t = tools.find((x) => x.name === name);
@@ -64,11 +64,23 @@ describe('검수 도구(MCP stdio)', () => {
     const check = await client.callTool({ name: 'nh_check', arguments: { workspace: dir, scope: 'whole' } });
     expect((check as ToolText).isError).toBeFalsy();
     expect((check as ToolText).content[0]!.text).toMatch(/^작품 전체 검수 /);
-    const data = jsonOf(check) as { state: string; counts: Record<string, number>; topFindings: { title: string }[]; questions: unknown[]; skipped: { reason: string }[] };
+    const data = jsonOf(check) as { state: string; counts: Record<string, number>; topFindings: { title: string }[]; questions: unknown[]; skipped: { reason: string; count: number }[] };
     expect(data.state).toBe('완료(누락 있음)');
     expect(data.counts['오류']).toBeGreaterThanOrEqual(2);
     expect(data.questions.length).toBeGreaterThan(0);
     expect(data.skipped.some((s) => s.reason === 'needs-model-judgment')).toBe(true);
+    expect(data.skipped.some((s) => s.reason === 'tool-unavailable')).toBe(false);
+    const jp = (data as unknown as { judgmentPending: { count: number; next: string } }).judgmentPending;
+    expect(jp.count).toBe(data.skipped.find((s) => s.reason === 'needs-model-judgment')!.count);
+    expect(jp.next).toContain('nh_judgment_tasks');
+
+    // 판단 과제: 기준·읽을 범위·제출 형식을 함께 준다.
+    const tasksRes = await client.callTool({ name: 'nh_judgment_tasks', arguments: { workspace: dir, chapter: '5화' } });
+    expect((tasksRes as ToolText).content[0]!.text).toMatch(/^AI 판단 대기 \d+칸 — 5화 \d+\./);
+    const tasks = jsonOf(tasksRes) as { total: number; output: { tool: string }; tasks: { checkId: string; chapter: number; rubric: { question: string }; read: { doc: string }[] }[] };
+    expect(tasks.output.tool).toBe('nh_judgment_submit');
+    expect(tasks.tasks.every((t) => t.chapter === 5 && t.rubric.question && t.read.length > 0)).toBe(true);
+    expect(tasks.tasks.map((t) => t.checkId)).toEqual(expect.arrayContaining(['structure.chapter-beats', 'structure.hook', 'style.spelling']));
 
     const f = jsonOf(await client.callTool({ name: 'nh_findings', arguments: { workspace: dir, checkId: 'timeline.', chapter: '2화' } })) as { findings: { checkId: string }[] };
     expect(f.findings.map((x) => x.checkId)).toEqual(['timeline.knowledge-before-use']);

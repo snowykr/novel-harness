@@ -228,8 +228,8 @@ describe('리포트 Markdown', () => {
     expect(md).toContain('- 왜 문제인가요:');
     expect(md).toContain('- 고를 수 있는 방법: ① 두 장면 사이에 시간 경과를 넣기 ②');
     expect(md).toContain('[의심 · 확정되면 오류]');
-    expect(md).toMatch(/- 모델 판단 결과가 아직 없어요\(2화, 3화\) — 2칸/);
-    expect(md).toMatch(/- 필요한 도구가 연결되지 않았어요\(원고\/1화\) — 1칸/);
+    expect(md).toMatch(/- AI가 원문을 읽고 판단하기 전이에요\(2화, 3화\) — 2칸/);
+    expect(md).toMatch(/- 문서를 열 수 없어요\(원고\/1화\) — 1칸/);
     expect(md).toContain('해당 없음 1칸은 숨겼어요.');
     expect(md).toContain('### 질문 1. 은빛 열쇠는 어떻게 풀 생각인가요?');
     expect(md).toContain('- 추천(6~9화):');
@@ -238,7 +238,7 @@ describe('리포트 Markdown', () => {
 
   it('검사하지 않음 묶음은 칸 수 순서', () => {
     const g = skippedGroups(vm);
-    expect(g.map((x) => [x.reason, x.count])).toEqual([['needs-model-judgment', 2], ['tool-unavailable', 1]]);
+    expect(g.map((x) => [x.reason, x.count])).toEqual([['needs-model-judgment', 2], ['unreadable', 1]]);
   });
 });
 

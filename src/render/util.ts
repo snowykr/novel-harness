@@ -85,10 +85,9 @@ export const SKIP_REASON_LABEL: Record<SkipReason | string, { text: string; fix:
   'no-permission': { text: '문서를 볼 권한이 없어요', fix: '문서 공유 권한을 확인해 주세요.' },
   'answer-pending': { text: '질문의 답을 기다리고 있어요', fix: '질문함의 질문에 답하면 검사할 수 있어요.' },
   'missing-input': { text: '검사에 필요한 설정이 없어요', fix: '설정집이나 줄거리에 해당 내용을 적어 주세요.' },
-  'tool-unavailable': { text: '필요한 도구가 연결되지 않았어요', fix: '도구를 연결한 뒤 다시 검수해 주세요.' },
   budget: { text: '분량 한도로 멈췄어요', fix: '"이어서 검수"라고 말해 주세요.' },
   'upstream-failed': { text: '앞 단계 검사가 끝나지 않았어요', fix: '앞 단계를 먼저 마치면 이어서 검사해요.' },
-  'needs-model-judgment': { text: '모델 판단 결과가 아직 없어요', fix: '"이어서 검수"라고 말하면 판단을 받아요.' },
+  'needs-model-judgment': { text: 'AI가 원문을 읽고 판단하기 전이에요', fix: '"이어서 검수"라고 말하면 AI가 원문을 읽고 판단해요.' },
 };
 
 export function skipReasonLabel(reason: string | undefined): { text: string; fix: string } {

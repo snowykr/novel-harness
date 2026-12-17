@@ -1,4 +1,4 @@
-/** style.* 검사(문체 지표, 설명 문단, 피하고 싶은 표현, 문체 가이드[판], 맞춤법[외부 검사기]). */
+/** style.* 검사(문체 지표, 설명 문단, 피하고 싶은 표현, 문체 가이드[판], 맞춤법[판]). */
 import type { CoverageUnit, Locator } from '../core/types.js';
 import { capSeverityForDraft } from '../questions/settings.js';
 import type { CheckContext } from './context.js';
@@ -143,12 +143,13 @@ const guide = judgmentCheck('style.guide', (ctx) => {
   }));
 });
 
-const spelling: CheckSpec = {
-  id: 'style.spelling',
-  evaluate(ctx) {
-    // 외부 맞춤법 검사기가 아직 연결되지 않았다(§3 C5). 통과로 세지 않는다.
-    return ctx.chapters.map((ch) => skipped(chapterUnit(ch.no), ch.unreadable ? 'unreadable' : 'tool-unavailable', { version: ch.doc.version ?? null }));
-  },
-};
+/** 맞춤법·띄어쓰기: 외부 검사기 없이 모델이 원문을 읽고 오류 후보를 낸다(인용 대조 통과한 것만 지적). */
+const spelling = judgmentCheck('style.spelling', (ctx) =>
+  ctx.chapters.map((ch) => ({
+    unit: chapterUnit(ch.no),
+    deps: { version: ch.doc.version ?? null },
+    ...(ch.unreadable ? { skip: 'unreadable' } : {}),
+  })),
+);
 
 export const STYLE_CHECKS: CheckSpec[] = [metrics, expositionBlock, bannedPhrase, guide, spelling];

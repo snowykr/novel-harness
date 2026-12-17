@@ -193,7 +193,7 @@
 | `style.exposition-block` | 설명 문단이 `expositionChars`자 넘게 연속 | 코 | 장면 | 원고, `expositionChars` | 참고 | — |
 | `style.banned-phrase` | 피하고 싶은 표현·상투구 | 코 | 화 | 금지 목록 | 참고 | — |
 | `style.guide` | 문체 가이드 준수 | 판 | 화 | 문체.md | 참고 | — |
-| `style.spelling` | 맞춤법·띄어쓰기 | 코(외부 검사기) | 화 | 검사기 | 참고 | — |
+| `style.spelling` | 맞춤법·띄어쓰기(모델이 오류 후보마다 원문 인용 + 고친 표기를 내고 인용 대조를 통과한 것만 지적. 대사 입말·사투리·고유 용어 제외) | 판 | 화 | 원고 | 참고 | — |
 
 ✕ 표시는 축을 가로지르는 검사다. 각 검사는 카탈로그에 `axes`(예: `rule.application-scope` → 규칙, 인물)를 가지므로 축 단위 실행(§4)에서 양쪽 축 모두에 포함된다.
 
@@ -245,9 +245,9 @@
 | `no-permission` | 열 권한이 없어요(Docs) | 공유 권한 요청 |
 | `answer-pending` | 작가 답변 대기: 질문 N번 | 해당 질문에 답(`source.canon-drift`의 재확인, `classify`, `missing-setting`, 추천조차 없는 작품 기준값 `timing` 등) |
 | `missing-input` | 비교할 설정 문서가 없어요(예: 문체.md) | 양식 만들기 |
-| `tool-unavailable` | 검사 도구가 연결되지 않았어요(맞춤법) | 연결 방법 |
 | `budget` | 이번에는 분량 한도 때문에 못 봤어요 | "이어서 검수" |
 | `upstream-failed` | 앞 단계(추출·인용 대조)가 실패했어요 | 재시도 |
+| `needs-model-judgment` | AI가 원문을 읽고 판단해야 하는 칸인데 아직 판단하지 않았어요(판 셀, 영수증 없음) | "이어서 검수" |
 
 ### 3.2 계산 절차
 
@@ -267,7 +267,7 @@ expected = { (u, c) | c ∈ C, c가 S의 축·모드에 포함, u ∈ units(c.un
 
 - `inputHash`는 셀이 읽는 원문 구간의 sha256, 의존 색인 레코드, 관련 결정 원장 항목으로 만든다. 이 중 하나만 바뀌어도 key가 달라져 이전 결과를 재사용하지 않는다.
 - 단위 목록, 적용 조건, key 계산은 모두 코드가 한다. 같은 입력이면 같은 셀 집합과 같은 상태가 나온다. 모델은 셀 안의 판단만 한다.
-- 영수증(`.nh/receipts/`)에는 셀 key, 상태, 근거 locator, 모델 판단이면 판단 근거 인용을 남긴다. 판(모델 판단) 셀은 영수증의 인용 대조(`source.quote-verify`)를 통과해야 `checked`가 되고, 실패하면 `skipped(upstream-failed)`가 된다.
+- 영수증(`.nh/receipts/`)에는 셀 key, 상태, 근거 locator, 모델 판단이면 판단 근거 인용을 남긴다. 판단 과제(`nh_judgment_tasks`)는 영수증 없는 판 셀마다 판단 기준·읽을 원문 범위·관련 기록·제출 대상을 준다. 판 셀의 지적은 확정 근거끼리의 충돌이 아니므로 등급이 `주의`를 넘지 않는다(인용 없으면 지적 없음). 판(모델 판단) 셀은 영수증의 인용 대조(`source.quote-verify`)를 통과해야 `checked`가 되고, 실패하면 `skipped(upstream-failed)`가 된다.
 - **의존 전파**: `source.readable`이 실패한 문서의 장면·화 셀은 모두 `skipped(unreadable)`가 된다. 그 문서에서 나온 관찰에 의존하는 엔티티·쌍 셀도 마찬가지다. 다른 문서만으로 판정할 수 있는 셀은 그대로 검사하되, 영수증에 "4화 제외"를 남긴다.
 
 ### 3.3 부분 실행과 컨텍스트 한도
@@ -320,7 +320,7 @@ expected = { (u, c) | c ∈ C, c가 S의 축·모드에 포함, u ∈ units(c.un
 | C2 | 4화 파일이 깨져 읽을 수 없음 | 4화의 장면·화 셀은 모두 `skipped(unreadable)`. 리포트에 "문서를 열 수 없어요(4화) — n칸"이 나온다. 실행 상태는 `완료(누락 있음)`이고 `완전`이 아니다 |
 | C3 | `rule.condition-violation`을 v1→v2로 올림 | 이 검사의 모든 셀 key가 달라져 이전 결과를 재사용하지 않는다. 다음 실행 전까지 커버리지 화면에 `미결`로 보인다 |
 | C4 | 9화 한 문단의 인용 삭제 | 그 구간에 의존하는 셀만 무효가 되고, 무관한 화의 셀은 재사용된다 |
-| C5 | 맞춤법 검사기 미연결 | `style.spelling` 셀 전부 `skipped(tool-unavailable)`. 통과 수에 들어가지 않는다 |
+| C5 | 맞춤법 판단 영수증 없음 | `style.spelling` 셀 전부 `skipped(needs-model-judgment)`. 통과 수에 들어가지 않는다. 외부 검사기는 쓰지 않는다 |
 | C6 | 장면에 규칙 적용 대상 인물이 없음 | `rule.condition-violation` 셀이 `not-applicable`. 적용 대상 링크가 미상이면 not-applicable이 아니라 검사 대상이다 |
 | C7 | 토큰 한도로 9~10화에서 멈춤 | 남은 셀은 `skipped(budget)`. "이어서 검수"는 그 셀만 실행하고, 끝나면 상태가 갱신된다 |
 | C8 | 실행 도중 강제 종료 | 영수증이 없는 셀은 `unresolved`. 실행이 완료로 표시되지 않는다 |

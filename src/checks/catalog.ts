@@ -98,7 +98,7 @@ export const CHECK_CATALOG: CheckDef[] = [
   d('style.exposition-block', ['style'], 'scene', '코', '설명 문단이 길게 이어짐', '참고'),
   d('style.banned-phrase', ['style'], 'chapter', '코', '피하고 싶은 표현', '참고'),
   d('style.guide', ['style'], 'chapter', '판', '문체 가이드 준수', '참고'),
-  d('style.spelling', ['style'], 'chapter', '코', '맞춤법·띄어쓰기', '참고'),
+  d('style.spelling', ['style'], 'chapter', '판', '맞춤법·띄어쓰기', '참고'),
   // timeline (relative-order-gate §4.1)
   d('timeline.order-cycle', ['timeline'], 'work', '코', '작중 순서 순환', '오류'),
   d('timeline.gap-stn', ['timeline'], 'work', '코', '사건 간격끼리 모순', '오류'),
@@ -123,9 +123,79 @@ export const SKIP_REASON_LABELS: Record<string, { label: string; fix: string }> 
   'no-permission': { label: '열 권한이 없어요(Docs)', fix: '문서 공유 권한을 요청해 주세요' },
   'answer-pending': { label: '작가 답변 대기', fix: '질문함의 관련 질문에 답해 주세요' },
   'missing-input': { label: '비교할 설정이나 기록이 없어요', fix: '설정집에 해당 내용을 적거나 관찰을 추출해 주세요' },
-  'tool-unavailable': { label: '검사 도구가 연결되지 않았어요', fix: '검사 도구를 연결하면 볼 수 있어요' },
   budget: { label: '이번에는 분량 한도 때문에 못 봤어요', fix: '"이어서 검수"라고 말해 주세요' },
   'upstream-failed': { label: '앞 단계(추출·인용 대조·순서 계산)가 실패했어요', fix: '다시 추출하거나 앞 단계 지적을 먼저 정리해 주세요' },
-  'needs-model-judgment': { label: '모델 판단이 필요한 칸이에요(판단 영수증 없음)', fix: '에이전트가 판단 영수증(nh_judgment_submit)을 내면 검사돼요' },
+  'needs-model-judgment': { label: 'AI가 원문을 읽고 판단해야 하는 칸인데 아직 판단하지 않았어요', fix: '"이어서 검수"라고 말하면 AI가 원문을 읽고 판단해요' },
   'recheck-pending': { label: '근거 문서가 바뀌어 재확인 대기', fix: '바뀐 설정을 다시 확인(확정)해 주세요' },
+};
+
+/**
+ * 판(모델 판단) 검사의 판단 기준. 판단 과제(nh_judgment_tasks)에 그대로 실려 모델이 읽는다.
+ * - question: 칸마다 답할 물음
+ * - pass / finding / askAuthor: 통과·지적·작가 질문으로 낼 조건
+ * 판단 지적은 확정 근거끼리의 충돌이 아니므로 등급이 `주의`를 넘지 않는다(JUDGMENT_SEVERITY_CAP).
+ */
+export interface JudgmentRubric {
+  question: string;
+  pass: string;
+  finding: string;
+  askAuthor?: string;
+}
+
+export const JUDGMENT_RUBRICS: Record<string, JudgmentRubric> = {
+  'structure.chapter-beats': {
+    question: '이 화에 목표·갈등·전환·결과가 원고에서 드러나는가?',
+    pass: '네 요소가 모두 보인다. 각 요소를 보여 주는 문장을 인용한다.',
+    finding: '하나 이상이 빠지거나 흐리다. 빠진 요소를 why에 적고, 그 요소가 있어야 할 자리의 문장을 인용한다.',
+    askAuthor: '화 카드(계획)와 원고가 달라 어느 쪽이 의도인지 모를 때.',
+  },
+  'structure.hook': {
+    question: '화 끝(마지막 문단들)에 다음 화로 끄는 장치(풀리지 않은 물음·위기·반전·예고)가 있는가?',
+    pass: '장치가 있다. 그 문장을 인용한다.',
+    finding: '이야기가 닫힌 채 끝나 다음 화로 끄는 힘이 없다. 마지막 문장을 인용한다.',
+    askAuthor: '일부러 닫은 결말(아크 끝 등)인지 알 수 없을 때.',
+  },
+  'knowledge.pov-leak': {
+    question: '시점 인물이 아직 알 수 없는 정보(다른 인물의 속마음, 자리에 없던 일, 나중에 알게 될 사실)를 서술이 시점 인물의 앎처럼 드러내는가?',
+    pass: '시점 인물이 보고 듣고 아는 범위 안에서만 서술한다. 대표 문장 하나를 인용한다.',
+    finding: '시점 밖 정보가 새어 나온다. 새어 나온 문장을 인용하고 왜 시점 인물이 알 수 없는지 적는다.',
+    askAuthor: '전지적 서술로 바꾼 의도인지 알 수 없을 때.',
+  },
+  'character.motivation-shift': {
+    question: '이 인물의 동기(원하는 것·두려움·목표)가 원고에서 계기 장면 없이 뒤집히는가?',
+    pass: '동기가 유지되거나, 바뀌는 곳에 계기 장면이 있다. 동기를 보여 주는 문장을 인용한다.',
+    finding: '계기 없이 반대로 행동하거나 동기가 바뀐다. 기록된 동기 문장과 어긋나는 원고 문장을 함께 인용한다.',
+    askAuthor: '숨은 계기(뒤에서 밝힐 반전)일 수 있을 때.',
+  },
+  'term.undefined': {
+    question: '이 장면에서 처음 나오는 고유 용어가 독자가 뜻을 짐작할 단서(설명·문맥) 없이 쓰이는가?',
+    pass: '처음 나올 때 설명이나 문맥 단서가 있다. 그 문장을 인용한다.',
+    finding: '단서 없이 쓰인다. 용어가 처음 나오는 문장을 인용한다.',
+  },
+  'relation.faction-consistency': {
+    question: '적대 세력에 속한 두 인물이 근거(배신·밀약·개인 사정) 없이 협력하는가?',
+    pass: '협력에 근거가 있거나 협력하지 않는다. 근거 문장을 인용한다.',
+    finding: '근거 없이 협력한다. 협력 장면 문장을 인용한다.',
+    askAuthor: '숨은 관계일 수 있을 때.',
+  },
+  'faction.territory-event': {
+    question: '적 세력이 다스리는 곳에서 아군이 아무 제약·위험 없이 움직이는가?',
+    pass: '제약·위험·변장 같은 대응이 보인다. 그 문장을 인용한다.',
+    finding: '아무 제약 없이 움직인다. 그 장면 문장을 인용한다.',
+  },
+  'rule.institution': {
+    question: '사회 제도(법·신분·계급)를 어긴 행동에 대가나 주변 반응이 없는가?',
+    pass: '대가나 반응이 있다. 그 문장을 인용한다.',
+    finding: '대가도 반응도 없다. 위반 장면 문장을 인용한다.',
+  },
+  'style.guide': {
+    question: '이 화가 문체 가이드(지키고 싶은 문체·피하고 싶은 표현)를 따르는가?',
+    pass: '따른다. 가이드에 맞는 대표 문장을 인용한다.',
+    finding: '어긋난다. 어긋난 문장을 인용하고 가이드의 어느 항목인지 적는다.',
+  },
+  'style.spelling': {
+    question: '이 화에 맞춤법·띄어쓰기 오류로 보이는 곳이 있는가? 대사의 입말·의도한 사투리·작품 고유 용어는 오류가 아니다.',
+    pass: '끝까지 읽었고 오류가 없다. 아무 문장 하나를 인용한다.',
+    finding: '오류마다 findings 한 항목: 틀린 곳이 든 원문 문장을 글자 그대로 인용하고, suggestion에 고친 표기, why에 어떤 규칙인지 적는다. 확신이 없으면 넣지 않는다.',
+  },
 };
