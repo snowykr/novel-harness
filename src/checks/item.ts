@@ -63,7 +63,7 @@ const duplicateLocation: CheckSpec = {
       for (const r of res.results) {
         const x = gate.events.get(r.x)!;
         const y = gate.events.get(r.y)!;
-        merge(m, mapVerdict('item.duplicate-location', r.verdict, {
+        merge(m, mapVerdict(ctx, 'item.duplicate-location', r.verdict, {
           title: `${it.name}${josa(it.name, '이/가')} 같은 때 두 곳에 있어요`,
           lead: `${x.label}(${x.place})${josa(x.place ?? x.label, '과/와')} ${y.label}(${y.place})${josa(y.place ?? y.label, '이/가')} 같은 때로 묶여 있어요.`,
           at: manuscriptLoc(gate.events.get(r.later)!),
@@ -104,7 +104,7 @@ const destroyedReuse: CheckSpec = {
             waiting = true;
             continue;
           }
-          merge(m, mapVerdict('item.destroyed-reuse', v, {
+          merge(m, mapVerdict(ctx, 'item.destroyed-reuse', v, {
             title: `${norm(d.value) ? `‘${d.value}’` : '파괴된'} ${it.name}${josa(it.name, '을/를')} 다시 써요`,
             lead: `“${d.evidence[0]?.quote ?? d.value}” 뒤인 ${e.label} 장면에 다시 나와요.`,
             at: manuscriptLoc(e),

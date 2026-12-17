@@ -14,15 +14,25 @@ export interface Mapped {
   findings: FindingDraft[];
   questions: QuestionDraft[];
   recheck: boolean;
+  /** 판정에 쓴 작가 답(간격 질문). 셀 의존값에 넣어 답이 바뀌면 범위 밖 셀도 다시 보게 한다. */
+  answers: string[];
 }
 
-export const empty = (): Mapped => ({ findings: [], questions: [], recheck: false });
+export const empty = (): Mapped => ({ findings: [], questions: [], recheck: false, answers: [] });
 
 export function merge(into: Mapped, m: Mapped): void {
   into.findings.push(...m.findings);
   into.questions.push(...m.questions);
   into.recheck ||= m.recheck;
+  into.answers.push(...m.answers);
 }
+
+/** 간격 질문의 선택지. 번호(1부터)가 답의 뜻이다. */
+export const GAP_OPTIONS = ['표현 그대로예요(설정이나 원고를 고칠게요)', '대략이라 더 길 수 있어요', '설정 쪽이 틀렸어요'] as const;
+/** ① 표현 그대로: 넓혀 보지 않고 충돌로 본다. */
+const GAP_LITERAL = 1;
+/** ② 대략이라 더 길 수 있음, ③ 설정이 틀림(설정집 반영으로 고침): 작가가 정했으니 다시 묻거나 지적하지 않는다. */
+const GAP_SETTLED = new Set([2, 3]);
 
 /**
  * 순서 판정 하나 → 지적/질문. `at`은 질문을 붙일 원고 위치(뒤 사건).
@@ -30,6 +40,7 @@ export function merge(into: Mapped, m: Mapped): void {
  * `lead`는 흐름 설명 앞에 붙일 문장.
  */
 export function mapVerdict(
+  ctx: Pick<CheckContext, 'answer'>,
   checkId: string,
   v: Verdict | null | undefined,
   o: { title: string; at?: Locator | undefined; evidence?: Locator[]; refs?: string[]; fixOptions?: string[]; chapter?: number | undefined; involved?: Observation[]; lead?: string; base?: '오류' | '주의' },
@@ -60,11 +71,30 @@ export function mapVerdict(
   }
   const at = o.at ?? evidence.find((l) => l.chapter !== undefined) ?? evidence[0];
   if (!at) return m;
+  const a = ctx.answer('gap', { locator: at });
+  if (a?.status === 'answered' && a.choice !== undefined && (a.choice === GAP_LITERAL || GAP_SETTLED.has(a.choice))) {
+    m.answers.push(JSON.stringify([checkId, at.doc, at.paragraph ?? null, at.quote, a.choice]));
+    if (a.choice !== GAP_LITERAL) return m;
+    const base = o.base ?? '오류';
+    const confirmed = c.constraints.every((x) => x.statuses.every((s) => s === 'confirmed')) && involved.every((x) => x.status === 'confirmed');
+    const severity = confirmed ? base : '의심';
+    m.findings.push({
+      severity,
+      ...(severity === '의심' ? { baseSeverity: base } : {}),
+      title: o.title,
+      why: `작가가 ‘${GAP_OPTIONS[0]}’라고 답해 넓혀 보지 않았어요.\n${o.lead ? `${o.lead}\n` : ''}${c.chain}`,
+      evidence,
+      refs: [...new Set([...(o.refs ?? []), ...involved.map((x) => x.id), ...c.obsIds])],
+      ...(o.fixOptions ? { fixOptions: o.fixOptions } : {}),
+      ...(o.chapter !== undefined ? { chapter: o.chapter } : {}),
+    });
+    return m;
+  }
   m.questions.push({
     kind: 'gap',
     target: { locator: at },
     question: `${o.title} — 원문의 대략적인 시간 표현을 어떻게 볼까요?`,
-    options: ['표현 그대로예요(설정이나 원고를 고칠게요)', '대략이라 더 길 수 있어요', '설정 쪽이 틀렸어요'],
+    options: [...GAP_OPTIONS],
     reason:
       v.reason === 'widening-unconfirmed'
         ? `‘대략’ 표현이 끼어 있는데 얼마나 넓혀 볼지(대략 간격 여유) 아직 정하지 않아 오류로 단정하지 않았어요.\n${c.chain}`
@@ -77,7 +107,8 @@ export function mapVerdict(
   return m;
 }
 
-export function outcome(u: CoverageUnit, deps: unknown, m: Mapped, extraSkip?: string): CellOutcome {
+export function outcome(u: CoverageUnit, cellDeps: unknown, m: Mapped, extraSkip?: string): CellOutcome {
+  const deps = m.answers.length ? { deps: cellDeps, answers: [...m.answers].sort() } : cellDeps;
   if (m.recheck && m.findings.length === 0 && m.questions.length === 0) return skipped(u, 'recheck-pending', deps);
   if (extraSkip && m.findings.length === 0 && m.questions.length === 0) return skipped(u, extraSkip, deps);
   return checked(u, deps, m.findings, m.questions);
@@ -109,7 +140,7 @@ const orderCycle: CheckSpec = {
     if (ctx.orders.length === 0) return [na(work(), 'no-order-constraint')];
     const m = empty();
     for (const c of gate.cycles) {
-      merge(m, mapVerdict('timeline.order-cycle', c.verdict, {
+      merge(m, mapVerdict(ctx, 'timeline.order-cycle', c.verdict, {
         title: '작중 순서가 돌고 돌아요',
         refs: c.constraints.flatMap((x) => x.obsIds),
         fixOptions: ['순서 표현 하나를 고치기', '회상 장면이면 표지를 넣기'],
@@ -130,7 +161,7 @@ const gapStn: CheckSpec = {
       // 순수 순서 순환은 order-cycle이, approx 긴장은 approx-tension이 맡는다
       if (b.verdict.type === 'question-gap') continue;
       if (b.verdict.conflict.constraints.length > 0 && b.verdict.conflict.constraints.every((x) => cycleKeys.has(x.key))) continue;
-      merge(m, mapVerdict('timeline.gap-stn', b.verdict, { title: '사건 간격끼리 서로 맞지 않아요', fixOptions: ['시간 표현 하나를 고치기'] }));
+      merge(m, mapVerdict(ctx, 'timeline.gap-stn', b.verdict, { title: '사건 간격끼리 서로 맞지 않아요', fixOptions: ['시간 표현 하나를 고치기'] }));
     }
     if (gate.remainingConflicts > 0 && m.findings.length === 0 && m.questions.length === 0) return [skipped(work(), 'budget', baseDeps(ctx))];
     const cell = outcome(work(), baseDeps(ctx), m);
@@ -154,7 +185,7 @@ const approxTension: CheckSpec = {
       const v = gate.approxQuestions.get([meta.a, meta.b].sort().join('|'));
       const later = gate.narrativeOrder(meta.a, meta.b) <= 0 ? meta.b : meta.a;
       const at = manuscriptLoc(gate.events.get(later)!) ?? meta.evidence[0];
-      const m = mapVerdict('timeline.approx-tension', v, { title: `${gate.events.get(meta.a)!.label}–${gate.events.get(meta.b)!.label} 간격이 빠듯해요`, at });
+      const m = mapVerdict(ctx, 'timeline.approx-tension', v, { title: `${gate.events.get(meta.a)!.label}–${gate.events.get(meta.b)!.label} 간격이 빠듯해요`, at });
       out.push(outcome(u, { base: baseDeps(ctx), meta: meta.obsIds }, m));
     }
     return out.sort((a, b) => (a.unit.id < b.unit.id ? -1 : 1));
@@ -192,7 +223,7 @@ const travelTime: CheckSpec = {
         }
         const later = gate.events.get(r.later)!;
         const earlier = gate.events.get(r.later === r.x ? r.y : r.x)!;
-        merge(m, mapVerdict('timeline.travel-time', r.verdict, {
+        merge(m, mapVerdict(ctx, 'timeline.travel-time', r.verdict, {
           title: `${ctx.label(r.entity)}${josa(ctx.label(r.entity), '이/가')} ${earlier.place}에서 ${later.place}까지 너무 빨리 이동해요`,
           at: manuscriptLoc(later),
           evidence: [...earlier.evidence, ...later.evidence],
@@ -245,7 +276,7 @@ const coPresence: CheckSpec = {
       for (const r of res.results) {
         const x = gate.events.get(r.x)!;
         const y = gate.events.get(r.y)!;
-        merge(m, mapVerdict('timeline.co-presence', r.verdict, {
+        merge(m, mapVerdict(ctx, 'timeline.co-presence', r.verdict, {
           title: `${e.name}${josa(e.name, '이/가')} 같은 때 두 곳(${x.place}, ${y.place})에 있어요`,
           at: manuscriptLoc(gate.events.get(r.later)!),
           evidence: [...x.evidence, ...y.evidence],
@@ -275,7 +306,7 @@ const ruleCooldown: CheckSpec = {
       const m = empty();
       for (const r of res.results) {
         if (sceneOfEvent(gate, r.later) !== s.key) continue;
-        merge(m, mapVerdict('timeline.rule-cooldown', r.verdict, {
+        merge(m, mapVerdict(ctx, 'timeline.rule-cooldown', r.verdict, {
           title: `${ctx.label(r.user)}${josa(ctx.label(r.user), '이/가')} ${ctx.label(r.rule)}${josa(ctx.label(r.rule), '을/를')} 주기보다 빨리 다시 써요`,
           at: manuscriptLoc(gate.events.get(r.later)!),
           evidence: [...gate.events.get(r.x)!.evidence, ...gate.events.get(r.y)!.evidence],
@@ -302,7 +333,7 @@ const processDuration: CheckSpec = {
       const m = empty();
       for (const r of mine) {
         const end = gate.events.get(r.endEvent)!;
-        merge(m, mapVerdict('timeline.process-duration', r.verdict, {
+        merge(m, mapVerdict(ctx, 'timeline.process-duration', r.verdict, {
           title: `${r.fact.subject}의 ${r.fact.predicate}보다 빨리 끝나요`,
           at: manuscriptLoc(end),
           evidence: end.evidence,
@@ -327,7 +358,7 @@ const ageLifespan: CheckSpec = {
       const deps = { base: baseDeps(ctx), facts: obsDeps(ctx, [birth, ...facts]) };
       const r = gate.ageLifespan(e.id)!;
       if (r.verdict === null) return skipped(u, 'upstream-failed', deps);
-      const m = mapVerdict('timeline.age-lifespan', r.verdict, { title: `${e.name}의 나이·수명이 사건 순서와 맞지 않아요`, refs: facts.map((f) => f.id) });
+      const m = mapVerdict(ctx, 'timeline.age-lifespan', r.verdict, { title: `${e.name}의 나이·수명이 사건 순서와 맞지 않아요`, refs: facts.map((f) => f.id) });
       return outcome(u, deps, m);
     });
   },
@@ -365,7 +396,7 @@ const causalPrereq: CheckSpec = {
           }
           continue;
         }
-        merge(m, mapVerdict('timeline.causal-prereq', r.verdict, {
+        merge(m, mapVerdict(ctx, 'timeline.causal-prereq', r.verdict, {
           title: `‘${ev.label}’${josa(ev.label, '이/가')} 선행 조건 ‘${gate.events.get(r.prereq)!.label}’보다 먼저 일어나요`,
           at: manuscriptLoc(ev),
           evidence: [...ev.evidence, ...gate.events.get(r.prereq)!.evidence],
@@ -398,7 +429,7 @@ const deathThenAct: CheckSpec = {
       if (live.some((c) => flashUndecided(c.state))) return skipped(u, 'answer-pending', deps);
       const m = empty();
       for (const c of live) {
-        merge(m, mapVerdict('timeline.death-then-act', c.verdict, {
+        merge(m, mapVerdict(ctx, 'timeline.death-then-act', c.verdict, {
           title: `${e.name}${josa(e.name, '이/가')} 죽은 뒤에 행동해요`,
           at: manuscriptLoc(c.event),
           evidence: c.evidence,
@@ -426,7 +457,7 @@ const knowledgeBeforeUse: CheckSpec = {
       if (!gate.query) return skipped(u, 'upstream-failed', deps);
       const m = empty();
       for (const r of mine) {
-        merge(m, mapVerdict('timeline.knowledge-before-use', r.verdict, {
+        merge(m, mapVerdict(ctx, 'timeline.knowledge-before-use', r.verdict, {
           title: `${ctx.label(r.knowledge.who)}${josa(ctx.label(r.knowledge.who), '이/가')} 알기 전에 ‘${r.knowledge.fact}’${josa(r.knowledge.fact, '을/를')} 써요`,
           at: manuscriptLoc(r.use),
           evidence: [...r.useFact.evidence, ...r.use.evidence, r.knowledge.learnedIn],

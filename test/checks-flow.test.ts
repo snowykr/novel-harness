@@ -179,6 +179,38 @@ describe('검수 흐름', () => {
     expect(qs.some((q) => q.raisedBy === 'timeline.travel-time')).toBe(true);
   });
 
+  it.each([
+    [1, '표현 그대로예요(설정이나 원고를 고칠게요)', '오류'],
+    [2, '대략이라 더 길 수 있어요', null],
+    [3, '설정 쪽이 틀렸어요', null],
+  ] as const)('gap 질문에 %i번(%s)으로 답하면 판정이 답을 따른다', async (choice, text, severity) => {
+    const ws = await setup({ confirm: true });
+    await runChecks(ws, { scope: { mode: 'whole' } });
+    const q = (await loadQuestions(ws)).questions.find((x) => x.kind === 'gap' && x.raisedBy === 'timeline.travel-time')!;
+    expect(q.options[choice - 1]).toBe(text);
+    const out = await answerQuestions(ws, {
+      userQuote: text,
+      confirmText: `이렇게 기록할게요: ${text}. 맞나요?`,
+      confirmQuote: '맞아요',
+      entries: [{ questionId: q.id, interpretation: { action: 'answer', text, choice } }],
+    });
+    expect(out[0]!.status).toBe('recorded');
+    const run = await runChecks(ws, { scope: { mode: 'whole' } });
+    const travel = run.findings.filter((f) => f.checkId === 'timeline.travel-time');
+    const cell = run.cells.find((c) => c.checkId === 'timeline.travel-time' && c.unit.id === 'ch:4/s:1')!;
+    expect(cell.status).toBe('checked');
+    if (severity) {
+      expect(travel.map((f) => f.severity)).toEqual([severity]);
+      expect(travel[0]!.why).toContain('넓혀 보지 않았어요');
+    } else {
+      expect(travel).toEqual([]);
+      expect(cell.result).not.toMatch(/질문/);
+    }
+    // 답한 질문을 다시 열지 않는다
+    const again = (await loadQuestions(ws)).questions.filter((x) => x.kind === 'gap' && x.raisedBy === 'timeline.travel-time');
+    expect(again.filter((x) => x.status === 'open')).toEqual([]);
+  });
+
   it('이동 시간 설정이 없으면 같은 길은 작품 전체에서 한 번만 묻는다', async () => {
     dir = await copyFixture();
     const ws = (await initWorkspace(dir, { mode: 'local-plain', title: '달의 성' })).workspace;

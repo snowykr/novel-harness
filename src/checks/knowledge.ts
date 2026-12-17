@@ -139,7 +139,7 @@ const relearn: CheckSpec = {
       const mine = results.filter((r) => learnedHere.includes(r.knowledge));
       const m = empty();
       for (const r of mine) {
-        merge(m, mapVerdict('knowledge.relearn', r.verdict, {
+        merge(m, mapVerdict(ctx, 'knowledge.relearn', r.verdict, {
           title: `이미 아는 것을 처음 알게 된 듯 반응해요: ${ctx.label(r.knowledge.who)}`,
           lead: `“${r.fact.evidence[0]?.quote ?? r.fact.value}”에서 이미 알았는데 “${r.knowledge.learnedIn.quote}”에서 처음 아는 것처럼 나와요.`,
           at: r.knowledge.learnedIn,

@@ -168,7 +168,7 @@ const state: CheckSpec = {
             waiting = true;
             continue;
           }
-          merge(m, mapVerdict('place.state', v, {
+          merge(m, mapVerdict(ctx, 'place.state', v, {
             title: `${norm(d.value) ? `‘${d.value}’된` : '파괴된'} ${p.name}${josa(p.name, '이/가')} 다시 나와요`,
             lead: `“${d.evidence[0]?.quote ?? d.value}” 뒤인 ${e.label} 장면에서 그대로 쓰여요. 재건을 생략했다면 설정집에 적어 주세요.`,
             at: manuscriptLoc(e),

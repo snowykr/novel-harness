@@ -271,7 +271,7 @@ const endedStillActive: CheckSpec = {
       if (live.some((c) => flashUndecided(c.state))) return skipped(u, 'answer-pending', deps);
       const m = empty();
       for (const c of live) {
-        merge(m, mapVerdict('relation.ended-still-active', c.verdict, {
+        merge(m, mapVerdict(ctx, 'relation.ended-still-active', c.verdict, {
           title: `끝난 관계인데 함께 나와요: ${ctx.label(p.a)}–${ctx.label(p.b)}`,
           lead: `‘${c.relation!.type}’ 관계가 끝난 뒤의 장면이고, 작가가 ‘현재 장면’이라고 답했어요.`,
           at: manuscriptLoc(c.event),
