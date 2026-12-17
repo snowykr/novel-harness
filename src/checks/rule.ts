@@ -113,6 +113,25 @@ export function conditionViolations(ctx: CheckContext, checkId: string, type: 'r
 
 const conditionViolation: CheckSpec = { id: 'rule.condition-violation', evaluate: (ctx) => conditionViolations(ctx, 'rule.condition-violation', 'rule') };
 
+/**
+ * 사용한 뒤 같은 화에서 드러난 대가. 사건 사실 `대가` 말고도, 쓴 인물이나 사건에 붙은 사실로
+ * 술어에 `대가` 또는 규칙 이름이 든 것(예 ‘달빛 각인 사용 후 증상’)이 사용 문단 이후 같은 원고 문서에 있으면 치른 것으로 본다
+ * (“그날 밤 … 손끝에서 한기가 가시지 않았다”처럼 대가가 뒤 장면에 나오는 경우).
+ */
+function laterCosts(ctx: CheckContext, m: Use, names: string[]): FactObs[] {
+  const at = m.event.evidence.filter((l) => l.doc.startsWith('원고/'));
+  if (at.length === 0) return [];
+  const doc = at[0]!.doc;
+  const from = Math.min(...at.filter((l) => l.doc === doc).map((l) => l.paragraph ?? 0));
+  const subjects = new Set([m.event.id, ...m.users]);
+  return ctx.facts.filter((f) => {
+    if (f.subject !== m.event.id && !subjects.has(ctx.resolve(f.subject) ?? '')) return false;
+    const p = norm(f.predicate);
+    if (!p.includes('대가') && !names.some((n) => n && p.includes(norm(n)))) return false;
+    return f.evidence.some((l) => l.doc === doc && (l.paragraph ?? 0) >= from);
+  });
+}
+
 const costMissing: CheckSpec = {
   id: 'rule.cost-missing',
   evaluate(ctx) {
@@ -128,7 +147,8 @@ const costMissing: CheckSpec = {
       for (const m of mine) {
         const ent = ctx.entity(m.target)!;
         const costs = factsOf(ctx, m.target).filter((f) => f.predicate.trim() === '대가');
-        const paid = eventFacts(ctx, m.event).filter((f) => f.predicate.trim() === '대가');
+        const direct = eventFacts(ctx, m.event).filter((f) => f.predicate.trim() === '대가');
+        const paid = direct.length ? direct : laterCosts(ctx, m, [ent.name, ...ent.aliases]);
         used.push(m.event, ent, ...costs, ...paid);
         if (costs.length === 0) {
           questions.push({

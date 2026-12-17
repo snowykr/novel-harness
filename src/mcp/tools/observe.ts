@@ -30,6 +30,7 @@ const FACT_VOCAB = [
   '- 생사·파괴: subject=인물·장소·물건, predicate="상태", value="사망"/"파괴", validFrom=그 사건 id. 회상 장면: subject=사건 id, predicate="회상".',
   '- 세계 규칙·물건 조건: subject=규칙 이름, predicate="조건:<항목>", value=필요한 값(예 조건:빛=달빛). "예외"(없으면 "(없음)"), "대가", "적용 대상", "주기".',
   '  규칙·물건을 쓰는 사건은 participants에 그 규칙·물건 이름을 넣고, 사건 사실 subject=사건 id, predicate=<항목>(예 "빛"), value=그 장면의 값(예 "햇살"). 조건 값과 같은 말 체계의 짧은 단어로.',
+  '  쓴 뒤 대가가 드러나면(같은 장면이든 그 뒤 문단이든): subject=그 사용 사건 id, predicate="대가", value=드러난 대가(예 "손끝의 한기"), 근거=대가가 나오는 원고 문장.',
   '- 지식 사용: subject=그 정보를 쓰는 사건 id, predicate="사용 지식", value=knowledge.fact와 글자까지 같은 문장. 이미 아는 사실: subject=인물, predicate="앎", validFrom=사건 id.',
   '- 인과: subject=결과 사건 id, predicate="선행 조건", value=선행 사건 id.',
   '- 표기: subject=바른 표기, predicate="틀린 표기", value=틀린 표기. 말투: subject=말하는 인물, predicate="말투:<듣는 인물>", value=존댓말|반말. 피할 표현: predicate="금지 표현".',

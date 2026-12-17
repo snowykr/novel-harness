@@ -246,6 +246,25 @@ describe('검수 흐름', () => {
     expect(second.findings.some((f) => f.checkId === 'rule.application-scope')).toBe(true);
   });
 
+  it.each([
+    ['대가 기록 없음', [], true],
+    // Windows 실사용: 추출이 대가를 사건 사실 대신 쓴 인물의 ‘<규칙> 사용 후 증상’으로 냈다(같은 화 뒤 장면)
+    ['같은 화 뒤 문단, 인물 사실', [{ id: 'F-seah-after', axis: 'fact', subject: '이세아', predicate: '달빛 각인 사용 후 증상', value: '손끝의 한기', kind: '사실', evidence: [{ doc: '원고/4화.md', quote: '손끝에서 한기가 가시지 않았다.' }] }], false],
+    ['다른 화의 인물 사실은 치른 대가가 아님', [{ id: 'F-seah-other', axis: 'fact', subject: '이세아', predicate: '달빛 각인 대가', value: '손끝이 시림', kind: '사실', evidence: [{ doc: '원고/1화.md', quote: '손끝이 시렸다.' }] }], true],
+  ] as const)('규칙의 대가: %s', async (_label, extra, missing) => {
+    dir = await copyFixture();
+    const ws = (await initWorkspace(dir, { mode: 'local-plain', title: '달의 성' })).workspace;
+    await scanSources(ws);
+    const raw = JSON.parse(await fs.readFile(OBS_FILE, 'utf8')) as { observations: { id?: string }[] };
+    const obs = [...raw.observations.filter((o) => o.id !== 'F-e4-cost'), ...extra];
+    const res = await ingestObservations(ws, obs, 'test');
+    expect(res.rejected).toEqual([]);
+    const run = await runChecks(ws, { scope: { mode: 'whole' } });
+    const cost = run.findings.filter((f) => f.checkId === 'rule.cost-missing');
+    expect(cost.length > 0).toBe(missing);
+    if (missing) expect(cost[0]!.chapter).toBe(4);
+  });
+
   it('판 검사는 인용 대조를 통과한 판단 영수증이 있어야 확인함이 된다', async () => {
     const ws = await setup({ confirm: true, widening: 2 });
     const first = await runChecks(ws, { scope: { mode: 'axis', target: '구조' } });
