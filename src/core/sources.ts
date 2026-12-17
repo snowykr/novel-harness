@@ -1,7 +1,7 @@
 import { promises as fs, type Dirent } from 'node:fs';
 import path from 'node:path';
 import { NhError } from './errors.js';
-import { atomicWrite, decodeUtf8Strict, readJsonOr, writeJson } from './fsx.js';
+import { atomicWrite, decodeUtf8Strict, readJsonOr, withLock, writeJson } from './fsx.js';
 import { normalizeText, rawSha, sha256 } from './hash.js';
 import { splitParagraphs } from './locator.js';
 import { docIdFromRel, fromPosixRel, toPosixRel } from './paths.js';
@@ -195,11 +195,12 @@ export function gdocsDocId(fileId: string, tabId?: string): string {
   return tabId ? `gdocs:${fileId}#${tabId}` : `gdocs:${fileId}`;
 }
 
-function gdocsCachePath(ws: Workspace, id: string): string {
-  return ws.abs(`${NH_PATHS.cache}/gdocs/${sha256(id).slice(0, 32)}.txt`);
+/** Google 문서 본문 캐시: 정규화 텍스트의 sha256(normSha)으로 주소를 정한다. 등록 정보와 본문이 어긋날 수 없다. */
+function gdocsCachePath(ws: Workspace, normSha: string): string {
+  return ws.abs(`${NH_PATHS.cache}/gdocs/${normSha}.txt`);
 }
 
-/** 에이전트가 Drive 플러그인으로 읽은 Google 문서 본문을 등록한다(원격 I/O는 core가 하지 않는다). */
+/** 에이전트가 Drive 플러그인으로 읽은 Google 문서 본문을 등록한다(원격 I/O는 core가 하지 않는다). 작품 락을 직접 잡으니 락 안에서 부르지 않는다. */
 export async function putGdocsDoc(ws: Workspace, input: GdocsPutInput): Promise<{ meta: SourceDocMeta; status: 'added' | 'changed' | 'unchanged' }> {
   const id = gdocsDocId(input.fileId, input.tabId);
   const bytes = new TextEncoder().encode(input.text);
@@ -215,21 +216,24 @@ export async function putGdocsDoc(ws: Workspace, input: GdocsPutInput): Promise<
     decoded: input.text,
     ...(chapterNo ? { chapterNo } : {}),
   });
-  await atomicWrite(gdocsCachePath(ws, id), doc.text);
-  const reg = await loadRegistry(ws);
-  const idx = reg.docs.findIndex((d) => d.id === id);
+  // 본문은 내용 해시 주소라 동시에 써도 같은 내용이다. 등록 정보는 작품 락 안에서 읽고 고쳐 쓴다(동시 등록이 서로를 지우지 않게).
+  await atomicWrite(gdocsCachePath(ws, doc.normSha), doc.text);
   const meta = toMeta(doc);
-  let status: 'added' | 'changed' | 'unchanged' = 'added';
-  if (idx >= 0) {
-    const old = reg.docs[idx]!;
-    status = old.normSha === meta.normSha && old.gdocs?.revisionId === input.revisionId ? 'unchanged' : 'changed';
-    reg.docs[idx] = meta;
-  } else {
-    reg.docs.push(meta);
-  }
-  reg.scannedAt = new Date().toISOString();
-  await saveRegistry(ws, reg);
-  return { meta, status };
+  return withLock(ws.abs(NH_PATHS.lock), async () => {
+    const reg = await loadRegistry(ws);
+    const idx = reg.docs.findIndex((d) => d.id === id);
+    let status: 'added' | 'changed' | 'unchanged' = 'added';
+    if (idx >= 0) {
+      const old = reg.docs[idx]!;
+      status = old.normSha === meta.normSha && old.gdocs?.revisionId === input.revisionId ? 'unchanged' : 'changed';
+      reg.docs[idx] = meta;
+    } else {
+      reg.docs.push(meta);
+    }
+    reg.scannedAt = new Date().toISOString();
+    await saveRegistry(ws, reg);
+    return { meta, status };
+  });
 }
 
 /** 문서의 개정판 표시(Locator.version): 로컬은 normSha, gdocs는 revisionId. */
@@ -253,10 +257,14 @@ export async function readSource(ws: Workspace, docId: string, reg?: SourceRegis
   if (!meta) throw new NhError('doc-not-found', `등록되지 않은 문서예요: ${docId}. 먼저 문서 읽기(nh_scan / nh_source_put)를 해 주세요.`);
   if (meta.readError) throw new NhError('doc-unreadable', `${meta.id}: ${meta.readError}`);
   if (meta.gdocs) {
-    let text: string;
+    let text: string | null;
     try {
-      text = await fs.readFile(gdocsCachePath(ws, meta.id), 'utf8');
+      text = await fs.readFile(gdocsCachePath(ws, meta.normSha), 'utf8');
     } catch {
+      text = null;
+    }
+    // 본문이 등록 정보의 해시와 다르면(깨진 캐시) 없는 것으로 본다.
+    if (text === null || sha256(text) !== meta.normSha) {
       throw new NhError('doc-cache-missing', `Google 문서 본문이 없어요: ${meta.title ?? meta.id}. 다시 읽어서 넘겨 주세요.`);
     }
     return { meta, text, version: meta.gdocs.revisionId };
