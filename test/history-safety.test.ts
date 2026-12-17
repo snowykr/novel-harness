@@ -282,9 +282,9 @@ describe('바이트 그대로 기록', () => {
 describe('NFD 파일 이름', () => {
   it('디스크 이름으로 읽고 기록하며, 비교는 NFC 이름으로 한다', async () => {
     const nfc = '설정집/새 메모.md';
-    const nfd = nfc.normalize('NFD');
     const ws = await setup('local-plain', async (dir) => {
-      await fs.writeFile(path.join(dir, ...nfd.split('/')), '처음\n');
+      // 폴더는 기존 NFC 이름 그대로, 파일 이름만 NFD(NTFS는 두 철자를 다른 이름으로 본다).
+      await fs.writeFile(path.join(dir, '설정집', '새 메모.md'.normalize('NFD')), '처음\n');
     });
     const onDisk = (await fs.readdir(ws.abs('설정집'))).find((n) => n.normalize('NFC') === '새 메모.md')!;
     const disk = `설정집/${onDisk}`;
