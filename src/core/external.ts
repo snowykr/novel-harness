@@ -1,4 +1,4 @@
-import { readDecisions } from './ledger.js';
+import { harnessVersionChain, readDecisions } from './ledger.js';
 import { currentDocVersions } from './index-build.js';
 import { kindFromRel, loadRegistry } from './sources.js';
 import type { Decision, SourceKind } from './types.js';
@@ -35,10 +35,11 @@ export async function detectExternalChanges(ws: Workspace): Promise<ExternalChan
   const manifest = confirmedManifest(decisions);
   if (manifest.size === 0) return [];
   const current = await currentDocVersions(ws, reg);
+  const chain = harnessVersionChain(decisions);
   const out: ExternalChange[] = [];
   for (const [doc, m] of manifest) {
     const cur = current[doc] ?? null;
-    if (cur === m.version) continue;
+    if (cur === m.version || cur === chain(doc, m.version)) continue;
     const meta = reg.docs.find((d) => d.id === doc);
     out.push({
       doc,

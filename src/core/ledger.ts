@@ -95,6 +95,33 @@ export function foldSettings(decisions: Decision[]): WorkSettings {
   return out;
 }
 
+/**
+ * nh가 직접 쓴 판본 이동(reflect 결정의 previousVersions → basis.docVersions)을 따라가는 함수.
+ * 확정·답의 근거 판본이 nh 반영으로만 바뀌었으면 지금 판본으로 이어져 '바깥 변경'이나 재확인 대상으로 보지 않는다.
+ */
+export function harnessVersionChain(decisions: Decision[]): (doc: string, version: string) => string {
+  const next = new Map<string, string>();
+  for (const d of decisions) {
+    if (d.op !== 'reflect') continue;
+    const prev = (d.payload?.previousVersions ?? {}) as Record<string, unknown>;
+    for (const [doc, v] of Object.entries(d.basis.docVersions)) {
+      const old = prev[doc];
+      if (typeof old === 'string' && old !== v) next.set(`${doc}\u0000${old}`, v);
+    }
+  }
+  return (doc, version) => {
+    let cur = version;
+    const seen = new Set<string>();
+    while (!seen.has(cur)) {
+      seen.add(cur);
+      const n = next.get(`${doc}\u0000${cur}`);
+      if (n === undefined) break;
+      cur = n;
+    }
+    return cur;
+  };
+}
+
 /** 관찰의 모든 위치 필드(evidence + 축별 위치). */
 export function observationLocators(o: Observation): Locator[] {
   const locs = [...o.evidence];
@@ -130,11 +157,12 @@ export interface RecordDecisionResult {
 
 /** 지금 문서 version과 비교해 바뀐 문서 목록을 돌려준다. */
 export async function staleDocs(ws: Workspace, docVersions: Record<string, string>): Promise<string[]> {
-  const reg = await loadRegistry(ws);
+  const [reg, decisions] = await Promise.all([loadRegistry(ws), readDecisions(ws)]);
+  const chain = harnessVersionChain(decisions);
   const stale: string[] = [];
   for (const [doc, version] of Object.entries(docVersions)) {
     const cur = await currentVersion(ws, doc, reg);
-    if (cur !== version) stale.push(doc);
+    if (cur !== version && cur !== chain(doc, version)) stale.push(doc);
   }
   return stale.sort();
 }
@@ -176,6 +204,28 @@ async function appendDecisionLocked(ws: Workspace, input: RecordDecisionInput): 
     () => appendLine(ws.abs(NH_PATHS.decisions), JSON.stringify(decision)),
   );
   return { decision, history };
+}
+
+/**
+ * nh_reflect가 문서에 적은 판본 이동을 원장에 남긴다. 호출자가 작품 락과 이력 기록(NH_PATHS.decisions 포함)을 맡는다.
+ */
+export async function appendReflectDecisionUnlocked(
+  ws: Workspace,
+  input: { targets: string[]; previousVersions: Record<string, string>; docVersions: Record<string, string>; approval: Approval },
+): Promise<Decision> {
+  const decisions = await readDecisions(ws);
+  const decision: Decision = {
+    id: nextDecisionId(decisions),
+    ts: new Date().toISOString(),
+    op: 'reflect',
+    targets: input.targets,
+    payload: { previousVersions: input.previousVersions },
+    basis: { docVersions: input.docVersions, policyVersion: POLICY_VERSION },
+    approval: input.approval,
+  };
+  DecisionSchema.parse(decision);
+  await appendLine(ws.abs(NH_PATHS.decisions), JSON.stringify(decision));
+  return decision;
 }
 
 /** 결정 1건을 작품 락 안에서 원장에 추가한다(질문 답·작품 기준값 등 다른 레인도 이 함수를 쓴다). */

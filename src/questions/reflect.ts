@@ -10,10 +10,10 @@ import { NhError } from '../core/errors.js';
 import { exists, readAuthorFile, withLock, writeAuthorFile, type TextFormat } from '../core/fsx.js';
 import { normalizeText, sha256, stableHash } from '../core/hash.js';
 import { computeIndex } from '../core/index-build.js';
-import { readDecisions } from '../core/ledger.js';
+import { appendReflectDecisionUnlocked, readDecisions } from '../core/ledger.js';
 import { fromPosixRel } from '../core/paths.js';
 import { loadQuestions, saveQuestions } from '../core/questions-file.js';
-import { loadRegistry, readSource } from '../core/sources.js';
+import { currentVersion, loadRegistry, readSource } from '../core/sources.js';
 import {
   WORK_SETTING_UNITS,
   WorkSettingKeySchema,
@@ -712,7 +712,13 @@ export async function applyReflections(ws: Workspace, items: ReflectItem[]): Pro
     }
     const labels = [...byDoc.values()].flat().map(({ q }) => shortText(q.answer?.text ?? q.question, 20));
     const title = `작가 답변 반영: ${labels.slice(0, 2).join(', ')}${labels.length > 2 ? ` 외 ${labels.length - 2}건` : ''}`;
-    const history = await applyWithHistory(ws, { title, nhOp: 'reflect', paths: [...written, NH_PATHS.questions] }, async () => {
+    const previousVersions: Record<string, string> = {};
+    const history = await applyWithHistory(ws, { title, nhOp: 'reflect', paths: [...written, NH_PATHS.questions, NH_PATHS.decisions] }, async () => {
+      const reg = await loadRegistry(ws);
+      for (const doc of written) {
+        const v = await currentVersion(ws, doc, reg);
+        if (v !== null) previousVersions[doc] = v;
+      }
       for (const [doc, list] of byDoc) {
         const abs = fromPosixRel(ws.root, doc);
         let lines: string[] = [];
@@ -745,6 +751,22 @@ export async function applyReflections(ws: Workspace, items: ReflectItem[]): Pro
         }
       }
       await saveQuestions(ws, file);
+      // nh가 적은 판본 이동을 원장에 남긴다(바깥 변경·재확인 대상으로 오인하지 않게).
+      const docVersions: Record<string, string> = {};
+      for (const doc of written) {
+        const v = await currentVersion(ws, doc, reg);
+        if (v !== null) docVersions[doc] = v;
+      }
+      const reflected = [...byDoc.values()].flat().map(({ q }) => q.id);
+      await appendReflectDecisionUnlocked(ws, {
+        targets: reflected,
+        previousVersions,
+        docVersions,
+        approval: {
+          via: 'mcp-approval',
+          evidence: { tool: 'nh_reflect', approvalMode: 'prompt', previewHashes: items.filter((i) => reflected.includes(i.questionId)).map((i) => i.previewHash ?? null) },
+        },
+      });
     });
     return { outcomes, written, history: { preserved: history.preserved, ...(history.error ? { error: history.error } : {}) } };
   });

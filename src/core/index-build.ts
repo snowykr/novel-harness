@@ -1,6 +1,6 @@
 import { readJsonOr, writeJson } from './fsx.js';
 import { stableHash } from './hash.js';
-import { foldStatuses, observationLocators, readDecisions } from './ledger.js';
+import { foldStatuses, harnessVersionChain, observationLocators, readDecisions } from './ledger.js';
 import { loadObservations } from './observe.js';
 import { currentVersion, loadRegistry, versionOf } from './sources.js';
 import {
@@ -37,6 +37,7 @@ export function mergeIndex(args: {
   docVersions: Record<string, string>;
 }): CurrentIndex {
   const folded = foldStatuses(args.decisions);
+  const chain = harnessVersionChain(args.decisions);
   const meta: CurrentIndex['meta'] = {};
   const counts = { candidate: 0, confirmed: 0, rejected: 0, recheck: 0 };
   const observations: Observation[] = [];
@@ -45,7 +46,7 @@ export function mergeIndex(args: {
     const stale = observationLocators(o).some((l) => args.docVersions[l.doc] !== l.version);
     let status = f?.status ?? 'candidate';
     if (status === 'confirmed' && f) {
-      const basisStale = Object.entries(f.decision.basis.docVersions).some(([doc, v]) => args.docVersions[doc] !== v);
+      const basisStale = Object.entries(f.decision.basis.docVersions).some(([doc, v]) => args.docVersions[doc] !== chain(doc, v));
       if (basisStale) status = 'recheck';
     }
     counts[status] += 1;

@@ -383,7 +383,8 @@ export type ObservationStore = z.infer<typeof ObservationStoreSchema>;
 
 // ───────────────────────── 승인 원장(Decision) ─────────────────────────
 
-export const DecisionOpSchema = z.enum(['confirm', 'reject', 'revise', 'keep', 'withdraw', 'answer', 'setting']);
+/** reflect: 작가가 승인한 답을 nh가 설정집·줄거리에 적은 기록(payload.previousVersions → basis.docVersions). 바깥 변경으로 보지 않는다. */
+export const DecisionOpSchema = z.enum(['confirm', 'reject', 'revise', 'keep', 'withdraw', 'answer', 'setting', 'reflect']);
 export type DecisionOp = z.infer<typeof DecisionOpSchema>;
 
 export const ApprovalViaSchema = z.enum(['mcp-approval', 'elicitation', 'cli', 'hook-turn', 'none']);

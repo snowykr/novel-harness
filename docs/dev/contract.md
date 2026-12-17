@@ -23,7 +23,7 @@
 | `WorkspaceConfig` | `{version, title, mode, history, gdocs?, createdAt}` | `.nh/config.json` |
 | `POLICY_VERSION` | 확정 basis에 묶이는 정책 버전. 검증 규칙을 바꾸면 올린다 | — |
 
-상태 결정 규칙(`src/core/index-build.ts`): 원장의 마지막 결정이 상태를 정한다(`confirm·revise·keep`→confirmed, `reject·withdraw`→rejected). 확정의 basis 문서 version이 지금과 다르면 `recheck`. 미확정 관찰의 근거 문서가 바뀌면 `stale=true`.
+상태 결정 규칙(`src/core/index-build.ts`): 원장의 마지막 결정이 상태를 정한다(`confirm·revise·keep`→confirmed, `reject·withdraw`→rejected). 확정의 basis 문서 version이 지금과 다르면 `recheck`. 단 `reflect` 결정(nh_reflect가 작가 승인으로 문서에 적음, `payload.previousVersions` → `basis.docVersions`)으로만 이어진 판본 이동은 바뀐 것으로 보지 않는다(`harnessVersionChain`, 외부 변경 감지·`staleDocs`도 같음). 미확정 관찰의 근거 문서가 바뀌면 `stale=true`.
 
 ## 2. 모듈 지도
 

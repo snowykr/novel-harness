@@ -5,13 +5,15 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { initWorkspace, type Workspace } from '../src/core/workspace.js';
 import { putGdocsDoc, readSource, scanSources } from '../src/core/sources.js';
 import { ingestObservations } from '../src/core/observe.js';
-import { readDecisions } from '../src/core/ledger.js';
+import { confirmObservations, readDecisions } from '../src/core/ledger.js';
+import { computeIndex } from '../src/core/index-build.js';
 import { makeLocator, verifyQuote } from '../src/core/locator.js';
 import { loadQuestions } from '../src/core/questions-file.js';
 import { sha256 } from '../src/core/hash.js';
 import type { Locator, Question } from '../src/core/types.js';
 import { raiseQuestions, expireQuestions, type QuestionDraft } from '../src/questions/raise.js';
 import { answerQuestions, deferQuestion, dismissQuestion } from '../src/questions/answer.js';
+import { detectExternalChanges } from '../src/core/external.js';
 import { applyReflections, previewReflections, ackReflection, checkReflections } from '../src/questions/reflect.js';
 import {
   capSeverityForDraft,
@@ -220,8 +222,13 @@ describe('답 기록과 문서 반영', () => {
     expect(plan!.line).toBe(`- 회수 계획: 9~10화 무렵 (작가 답변, ${md})`);
     expect(plan!.context!.before.at(-1)).toBe('### 어떻게 풀 생각인지');
 
+    // 복선.md를 근거로 확정한 설정: nh 반영 뒤에도 재확인 대상이 되지 않아야 한다.
+    const ing = await ingestObservations(ws, [{ axis: 'entity', entityType: 'item', name: '은빛 열쇠', aliases: [], evidence: [{ doc: '줄거리/복선.md', quote: '- 4화: 석판의 구멍에 맞지 않는다.' }] }], 'test');
+    await confirmObservations(ws, { ids: ing.accepted.map((a) => a.id), op: 'confirm', approval: { via: 'cli', evidence: {} } });
+
     const res = await applyReflections(ws, [{ questionId: q!.id, previewHash: plan!.previewHash! }]);
     expect(res.outcomes[0]!.status).toBe('reflected');
+    expect((await computeIndex(ws)).counts.recheck).toBe(0);
     const text = await fs.readFile(path.join(dir, '줄거리', '복선.md'), 'utf8');
     const lines = text.split('\n');
     const i = lines.findIndex((l) => l.startsWith('- 회수 계획: 9~10화 무렵'));
@@ -231,8 +238,13 @@ describe('답 기록과 문서 반영', () => {
     expect(await manuscriptHashes()).toEqual(before);
     const show = execFileSync('git', ['-c', 'core.quotepath=false', 'show', '--name-only', '--format=%s', 'HEAD'], { cwd: dir, encoding: 'utf8' });
     expect(show).toMatch(/작가 답변 반영/);
-    expect(show.split('\n').filter((l) => l && !l.startsWith('작가')).sort()).toEqual(['.nh/questions.json', '줄거리/복선.md']);
+    expect(show.split('\n').filter((l) => l && !l.startsWith('작가')).sort()).toEqual(['.nh/decisions.jsonl', '.nh/questions.json', '줄거리/복선.md']);
     expect((await loadQuestions(ws)).questions[0]!.reflection).toBe('반영됨');
+    // nh가 적은 변경은 원장(reflect)에 남아 '바깥 변경'으로 보지 않는다. 답의 근거였던 복선.md도 마찬가지.
+    const rd = (await readDecisions(ws)).at(-1)!;
+    expect(rd.op).toBe('reflect');
+    expect(Object.keys(rd.basis.docVersions)).toEqual(['줄거리/복선.md']);
+    expect(await detectExternalChanges(ws)).toEqual([]);
 
     // T4: 위에 문단 3개 삽입 + 항목을 다른 제목 아래로 이동 → 앵커로 찾음, 중복 없음
     const moved = lines.filter((_, k) => k !== i);
@@ -240,6 +252,8 @@ describe('답 기록과 문서 반영', () => {
     moved.splice(j + 1, 0, lines[i]!);
     const edited = ['첫 문단.', '', '둘째 문단.', '', '셋째 문단.', '', ...moved].join('\n');
     await fs.writeFile(path.join(dir, '줄거리', '복선.md'), edited);
+    // 작가가 바깥에서 고친 것은 그대로 알린다.
+    expect((await detectExternalChanges(ws)).map((c) => c.doc)).toEqual(['줄거리/복선.md']);
     const [again] = await previewReflections(ws, { questionIds: [q!.id] });
     expect(again!.state).toBe('already');
     const r2 = await applyReflections(ws, [{ questionId: q!.id }]);
