@@ -19,7 +19,7 @@
 | `CheckDef` / `Finding` / `CoverageCell` / `Receipt` | 검사 카탈로그 항목 / 지적 / 커버리지 셀 / 검수 영수증 | `.nh/receipts/<runId>.json` |
 | `Question` / `Bundle` / `QuestionsFile` | 질문(12 kind) / 묶음 / 질문함 | `.nh/questions.json` |
 | `Recommendation` / `WorkSettings` | 추천 객체 / 작품 기준값 9개(고정 기본값 없음) | 확정값은 `setting` 결정, 초안은 `.nh/settings-drafts.json`(읽기는 `loadWorkSettings`) |
-| `ViewModel` | 렌더러 입력. 목업 `sample-index.json`의 상위 집합 + `coverage`·`questions`·`bundles`·`order`·근거 | 렌더러가 생성 |
+| `ViewModel` | 렌더러 입력. 목업 `sample-index.json`의 상위 집합 + `coverage`·`questions`·`bundles`·`order`·근거. `project.counts`는 nh_status와 같은 설정 항목(관찰) 확정/미확정/재확인 수 + 등록된 대상(엔티티) 수(`settingCounts`·`settingCountsLine`, `src/core/status.ts`) | 렌더러가 생성 |
 | `WorkspaceConfig` | `{version, title, mode, history, gdocs?, createdAt}` | `.nh/config.json` |
 | `POLICY_VERSION` | 확정 basis에 묶이는 정책 버전. 검증 규칙을 바꾸면 올린다 | — |
 

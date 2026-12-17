@@ -685,6 +685,13 @@ export const ViewModelSchema = z.object({
     indexHash: z.string().optional(),
     /** 독자용 내보내기면 공개 범위 마지막 화. 작가용이면 없음. */
     revealedThrough: z.number().int().positive().optional(),
+    /** 설정 항목(관찰) 상태별 수 + 등록된 대상(엔티티) 수. nh_status와 같은 값(작가용만). */
+    counts: z.object({
+      confirmed: z.number().int(),
+      candidate: z.number().int(),
+      recheck: z.number().int(),
+      entities: z.number().int(),
+    }).optional(),
     /** 마지막 검수 실행 상태(.nh/index/coverage.json). 없으면 '검수 전'. */
     review: z.object({
       state: z.enum(['완전', '완료(누락 있음)', '미완']),

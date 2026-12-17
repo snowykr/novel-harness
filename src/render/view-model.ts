@@ -7,6 +7,7 @@ import { foldSettings, readDecisions } from '../core/ledger.js';
 import { computeIndex } from '../core/index-build.js';
 import { loadQuestions } from '../core/questions-file.js';
 import { loadRegistry } from '../core/sources.js';
+import { settingCounts } from '../core/status.js';
 import {
   BundleSchema,
   CoverageCellSchema,
@@ -336,6 +337,7 @@ export function viewModelFromInputs(input: ViewModelInputs): ViewModel {
       updatedAt: input.updatedAt ?? new Date().toISOString(),
       ...(input.mode ? { mode: input.mode } : {}),
       indexHash: input.index.indexHash,
+      counts: settingCounts(input.index),
       ...(input.review ? { review: input.review } : {}),
     },
     entities,

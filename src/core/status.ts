@@ -2,7 +2,7 @@ import { describeExternalChanges, detectExternalChanges, type ExternalChange } f
 import { computeIndex, docsChangedSinceScan } from './index-build.js';
 import { loadQuestions } from './questions-file.js';
 import { loadRegistry } from './sources.js';
-import type { SourceKind, WorkspaceConfig } from './types.js';
+import type { CurrentIndex, SourceKind, WorkspaceConfig } from './types.js';
 import { readUnsaved, type UnsavedRecord, type Workspace } from './workspace.js';
 
 export interface WorkspaceStatus {
@@ -15,6 +15,8 @@ export interface WorkspaceStatus {
   /** 원고 화 번호(오름차순). */
   chapters: number[];
   observations: { candidate: number; confirmed: number; rejected: number; recheck: number; stale: number };
+  /** 상태 화면·리포트·검수판 공통 개수(settingCountsLine). */
+  settingCounts: SettingCounts;
   questions: { open: number; deferred: number };
   /** 등록 뒤 디스크에서 바뀐 문서(다시 읽기 필요). */
   changedSinceScan: string[];
@@ -51,7 +53,7 @@ export async function workspaceStatus(ws: Workspace): Promise<WorkspaceStatus> {
         (chapters.length ? `, 원고 ${chapterRange(chapters)}` : ''),
     );
   }
-  summary.push(`미확정 ${idx.counts.candidate} · 확정 ${idx.counts.confirmed}` + (idx.counts.recheck ? ` · 재확인 필요 ${idx.counts.recheck}` : ''));
+  summary.push(settingCountsLine(settingCounts(idx)));
   if (open || deferred) summary.push(`남은 질문 ${open}개` + (deferred ? `(보류 ${deferred}개)` : ''));
   if (changedSinceScan.length) summary.push(`읽은 뒤 바뀐 문서 ${changedSinceScan.length}개: 다시 읽어야 해요.`);
   const ext = describeExternalChanges(externalChanges);
@@ -68,12 +70,39 @@ export async function workspaceStatus(ws: Workspace): Promise<WorkspaceStatus> {
     docs: { total: reg.docs.length, byKind, unreadable },
     chapters,
     observations: { ...idx.counts, stale },
+    settingCounts: settingCounts(idx),
     questions: { open, deferred },
     changedSinceScan,
     externalChanges,
     unsaved,
     summary,
   };
+}
+
+/** 작가에게 보여 줄 설정 개수: 관찰(설정 항목) 상태별 수 + 등록된 대상(엔티티) 수. 상태 화면·리포트·검수판이 같은 값을 쓴다. */
+export interface SettingCounts {
+  confirmed: number;
+  candidate: number;
+  recheck: number;
+  /** 기각되지 않은 인물·장소·세력·물건·규칙 수. */
+  entities: number;
+}
+
+export function settingCounts(idx: Pick<CurrentIndex, 'counts' | 'observations'>): SettingCounts {
+  return {
+    confirmed: idx.counts.confirmed,
+    candidate: idx.counts.candidate,
+    recheck: idx.counts.recheck,
+    entities: idx.observations.filter((o) => o.axis === 'entity' && o.status !== 'rejected').length,
+  };
+}
+
+export function settingCountsLine(c: SettingCounts): string {
+  return (
+    `설정 항목 확정 ${c.confirmed} / 미확정 ${c.candidate}` +
+    (c.recheck ? ` / 재확인 필요 ${c.recheck}` : '') +
+    ` · 등록된 인물·장소·세력·물건·규칙 ${c.entities}개`
+  );
 }
 
 export function modeLabel(mode: WorkspaceConfig['mode']): string {

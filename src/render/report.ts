@@ -1,4 +1,5 @@
 /** 작가용 검수 리포트 Markdown(architecture-plan §5 형식, structure-and-review-axes §3.4). ViewModel만 읽는 순수 함수. */
+import { settingCountsLine } from '../core/status.js';
 import type { Locator, ViewModel } from '../core/types.js';
 import { reviewSummary, skippedGroups } from './derive.js';
 import { checkTitle } from './util.js';
@@ -40,6 +41,7 @@ export function renderReport(vm: ViewModel, opts: { dashboardLink?: string } = {
   const s = reviewSummary(vm);
   const out: string[] = [];
   out.push(`# ${reportTitle(vm)}`, '');
+  if (vm.project.counts) out.push(settingCountsLine(vm.project.counts), '');
   if (!s.reviewed) {
     out.push('상태: 검수 전', '', '아직 검수 결과가 없어요. "검수해 줘"라고 말하면 시작해요.');
   } else {

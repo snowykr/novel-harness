@@ -23,6 +23,8 @@ import {
   VISUALIZE_MAX_BYTES,
 } from '../src/render/index.js';
 import { mermaidText } from '../src/render/util.js';
+import { settingCountsLine, workspaceStatus } from '../src/core/status.js';
+import { computeIndex } from '../src/core/index-build.js';
 import { rmTmp } from './helpers.js';
 import { LATER_SECRETS, seedWorkspace, type Seeded } from './render-seed.js';
 
@@ -112,6 +114,23 @@ describe('뷰 모델', () => {
     expect(vm.coverage).toHaveLength(8);
     expect(vm.project.review?.state).toBe('완료(누락 있음)');
     expect(vm.questions.map((q) => q.id)).toEqual(['Q-key', 'Q-who']);
+  });
+
+  it('설정 항목 확정/미확정 수는 상태 화면·리포트·검수판이 같은 관찰 기준', async () => {
+    const st = await workspaceStatus(seeded.ws);
+    expect(vm.project.counts).toEqual(st.settingCounts);
+    const { counts } = await computeIndex(seeded.ws);
+    expect(st.settingCounts).toMatchObject({ confirmed: counts.confirmed, candidate: counts.candidate });
+    // 엔티티 수는 따로, 관찰 수와 다르다
+    expect(st.settingCounts.entities).toBe(vm.entities.length);
+    expect(st.settingCounts.entities).not.toBe(counts.confirmed + counts.candidate);
+    const line = settingCountsLine(st.settingCounts);
+    expect(st.summary).toContain(line);
+    expect(renderReport(vm)).toContain(line);
+    const html = renderDashboard(vm);
+    expect(html).toContain('설정 항목 확정 / 미확정');
+    expect(html).toContain(`${counts.confirmed} / ${counts.candidate}`);
+    expect(html).not.toContain('>확정 / 미확정<');
   });
 
   it('검수 결과가 없으면 빈 목록과 검수 전', async () => {

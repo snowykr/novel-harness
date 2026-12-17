@@ -59,8 +59,7 @@ function quote(loc: { quote: string; doc: string; paragraph?: number | undefined
 function overview(vm: ViewModel): string {
   const s = reviewSummary(vm);
   const count = (t: string) => vm.entities.filter((e) => e.type === t && e.status !== 'rejected').length;
-  const cand = [...vm.entities, ...vm.relations, ...vm.events].filter((x) => x.status === 'candidate').length;
-  const conf = [...vm.entities, ...vm.relations, ...vm.events].filter((x) => x.status === 'confirmed').length;
+  const c = vm.project.counts;
   const pr = promiseRows(vm);
   const stats: [string, string | number][] = [
     ['인물', count('character')],
@@ -70,8 +69,8 @@ function overview(vm: ViewModel): string {
     ['사건', vm.events.length],
     ['화', vm.chapters.length],
     ['회수 전 복선', pr.rows.filter((r) => r.payoff == null && r.state !== 'dropped' && r.state !== '미끼').length],
-    ['확정 / 미확정', `${conf} / ${cand}`],
   ];
+  if (c) stats.push(['설정 항목 확정 / 미확정', `${c.confirmed} / ${c.candidate}${c.recheck ? ` (재확인 ${c.recheck})` : ''}`], ['등록된 인물·장소 등', c.entities]);
   const reader = vm.project.revealedThrough;
   const banner = reader
     ? `<div class="banner reader">${esc(`${reader}화까지 공개된 내용만 담은 독자용 보기예요.`)}</div>`
