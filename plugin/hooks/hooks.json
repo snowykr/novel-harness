@@ -29,7 +29,8 @@
               "turn_id": "${turn_id}",
               "session_id": "${session_id}"
             },
-            "timeout": 10
+            "timeout": 10,
+            "statusMessage": "요청 기록 중"
           }
         ]
       }
@@ -48,7 +49,8 @@
               "tool_name": "${tool_name}",
               "tool_input": "${tool_input}"
             },
-            "timeout": 10
+            "timeout": 10,
+            "statusMessage": "원고 보호 확인 중"
           }
         ]
       }
