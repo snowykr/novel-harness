@@ -10,7 +10,7 @@ import { NhError } from '../core/errors.js';
 import { REVIEW_DIR, type Workspace } from '../core/workspace.js';
 import type { ViewModel } from '../core/types.js';
 import { renderDashboard } from './dashboard.js';
-import { reviewSummary } from './derive.js';
+import { reviewSummary, summaryCountsLine } from './derive.js';
 import { flowMermaid, graphMermaid, promiseGanttMermaid, tensionMermaid, timelineMermaid, worldMermaid, type MermaidResult } from './mermaid.js';
 import { renderReport } from './report.js';
 import { buildViewModel, cutToReveal, revealContext } from './view-model.js';
@@ -95,7 +95,7 @@ export async function renderAll(ws: Workspace): Promise<RenderAllResult> {
   const s = reviewSummary(vm);
   const counts = `인물·설정 ${vm.entities.length}개, 사건 ${vm.events.length}개, 화 ${vm.chapters.length}개, 복선 ${vm.promises.length}개`;
   const review = s.reviewed
-    ? `검수 상태 ${s.state}: 오류 ${s.counts.오류} · 주의 ${s.counts.주의} · 참고 ${s.counts.참고} · 질문 ${s.counts.질문}${s.skipped ? ` · 검사하지 않은 칸 ${s.skipped}개` : ''}`
+    ? `검수 상태 ${s.state}: ${summaryCountsLine(s)}${s.skipped ? ` · 검사하지 않은 칸 ${s.skipped}개` : ''}`
     : '아직 검수 전이에요';
   return { vm, dashboard, report, figures, link, summary: `검수판을 새로 만들었어요. ${counts}. ${review}.` };
 }

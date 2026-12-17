@@ -12,6 +12,8 @@ import {
   promiseRows,
   relativeTimeline,
   reviewSummary,
+  summaryCounts,
+  summaryCountsLine,
   settingsGraph,
   skippedGroups,
   storyFlow,
@@ -20,7 +22,7 @@ import {
   type Heatmap,
 } from './derive.js';
 import { questionKindLabel } from './report.js';
-import { svgFlow, svgGraph, svgPromises, svgTimeline, svgWorld } from './svg.js';
+import { svgFlow, svgGraph, svgPromises, svgTimeline, svgWorld, timelinePages } from './svg.js';
 import {
   AXIS_LABEL,
   EDGE_KIND_LABEL,
@@ -54,6 +56,14 @@ function chip(status: VMStatus | undefined): string {
 
 function quote(loc: { quote: string; doc: string; paragraph?: number | undefined }): string {
   return `<blockquote>${esc(loc.quote)}<cite>${esc(locatorLabel(loc))}</cite></blockquote>`;
+}
+
+/**
+ * 넓은 화면(기본 1000, 옆 패널이 있는 관계도는 880)과 좁은 화면(640)용 그림을 둘 다 넣고 CSS 너비 조건으로 하나만 보인다.
+ * 한 그림을 줄여 보이면 글자가 읽을 수 없을 만큼 작아지기 때문이다.
+ */
+function responsive(draw: (width: number) => string, wide = 1000): string {
+  return `<div class="vw-wide">${draw(wide)}</div><div class="vw-narrow">${draw(640)}</div>`;
 }
 
 function overview(vm: ViewModel): string {
@@ -94,11 +104,10 @@ ${reader ? '' : `<div class="grid two">
   <div class="card"><h2 class="sec-title">남은 질문</h2>${openQ ? `<ul class="list">${openQ}</ul>` : '<p class="hint">남은 질문이 없어요.</p>'}</div>
 </div>`}
 <h2 class="sec-title">아크</h2><div class="card">${arcs || '<p class="hint">아크가 아직 없어요.</p>'}</div>
-<h2 class="sec-title">화별 긴장도와 분량</h2><div class="card scroll">${svgFlow(storyFlow(vm).chapters, vm, { width: 1000 })}</div>`;
+<h2 class="sec-title">화별 긴장도와 분량</h2><div class="card scroll">${responsive((w) => svgFlow(storyFlow(vm).chapters, vm, { width: w }))}</div>`;
 }
 
 function graphTab(vm: ViewModel): string {
-  const g = settingsGraph(vm, { width: 1000, height: 660 });
   const maxCh = Math.max(1, ...vm.chapters.map((c) => c.no));
   const legendTypes = (['character', 'faction', 'place', 'item', 'rule'] as const).map((t) => `<span><i class="lg t-${t}"></i>${esc(ENTITY_TYPE_LABEL[t])}</span>`).join('');
   const legendKinds = Object.entries(EDGE_KIND_LABEL).map(([k, l]) => `<span><i class="ll k-${k}"></i>${esc(l)}</span>`).join('');
@@ -110,7 +119,7 @@ function graphTab(vm: ViewModel): string {
   <label class="hint"><input type="checkbox" id="show-cand" checked> 미확정 연결도 보기</label>
 </div>
 <div class="graph-wrap">
-  <div id="graph-box" class="card graph-card">${svgGraph(g, vm, maxCh)}</div>
+  <div id="graph-box" class="card graph-card">${responsive((w) => svgGraph(settingsGraph(vm, { width: w, height: w > 640 ? 620 : 560 }), vm, maxCh, `graph-${w}`), 880)}</div>
   <aside id="side" class="card side" aria-live="polite"><p class="hint">점을 누르면 자세한 내용이 나와요.</p></aside>
 </div>
 <div class="legend">${legendTypes}<span class="sep"></span>${legendKinds}<span class="sep"></span><span><i class="ll dashed"></i>미확정</span><span><i class="ll ended"></i>끝난 관계</span><span><i class="lg ring"></i>지적 있음</span></div>
@@ -123,9 +132,9 @@ function timelineTab(vm: ViewModel): string {
     const evs = vm.events.filter((e) => e.chapter === c.no);
     return `<tr><th>${c.no}화</th><td>${evs.length ? evs.map((e) => `<button class="ref" data-event="${esc(e.id)}">${e.flashback ? '회상 · ' : ''}${esc(e.title)}</button>`).join('') : '<span class="hint">—</span>'}</td><td>${c.reveals.map((r) => `<span class="chip">${esc(r)}</span>`).join(' ')}</td></tr>`;
   }).join('');
-  return `<h2 class="sec-title">작중 상대 순서 <span class="hint">날짜 없이 앞뒤 관계만으로 단계를 나눴어요. 같은 단계는 서로 순서를 모르거나 동시예요. 간격은 비례하지 않아요.</span></h2>
+  return `<h2 class="sec-title">작중 상대 순서 <span class="hint">날짜 없이 앞뒤 관계만으로 단계를 나눴어요. 같은 단계는 서로 순서를 모르거나 동시예요. 간격은 비례하지 않아요.${timelinePages(tl, 1000).length > 1 ? ` 단계가 ${tl.layers}개라 옆으로 넘기며 보세요. 인물 이름은 왼쪽에 붙어 있어요.` : ''}</span></h2>
 ${tl.hasCycle ? '<div class="banner partial">순서가 돌고 도는 곳이 있어요. 빨간 선을 확인해 주세요.</div>' : ''}
-<div class="card scroll">${svgTimeline(tl, vm, { width: 1000 })}</div>
+<div class="card tl-card">${svgTimeline(tl, vm, { width: 1000, scroll: true })}</div>
 <div class="legend"><span><i class="lg ev"></i>확정 사건</span><span><i class="lg ev dashed"></i>미확정·순서 미정</span><span><i class="ll conflict"></i>순서 충돌</span><span><i class="ll same"></i>같은 사건(여러 인물)</span>${tl.events.some((e) => e.flashback) ? '<span><i class="lg ev flashback"></i>회상(서술한 화가 아니라 작중 시점에 놓음)</span>' : ''}</div>
 <div id="tl-detail" class="card" aria-live="polite"><p class="hint">사건을 누르면 앞뒤 순서와 근거가 나와요.</p></div>
 <h2 class="sec-title">서술 순서상 공개 <span class="hint">화별로 나오는 사건과 독자에게 드러나는 것이에요.</span></h2>
@@ -152,7 +161,7 @@ ${iss.length ? `<div class="iss">${iss.map((i) => `<a class="sev ${SEV_CLASS[i.s
   }).join('');
   const rest = vm.chapters.filter((c) => !inArc.has(c.no));
   return `<h2 class="sec-title">긴장도와 분량 <span class="hint">선은 화별 긴장도(1~5), 막대는 분량이에요. ⚠는 다음 화로 넘어가는 훅이 비어 있는 화예요.</span></h2>
-<div class="card scroll">${svgFlow(flow.chapters, vm, { width: 1000 })}</div>
+<div class="card scroll">${responsive((w) => svgFlow(flow.chapters, vm, { width: w }))}</div>
 ${arcSections}${rest.length ? `<section class="arc"><div class="arc-h"><h3>아크 밖의 화</h3></div><div class="grid cards">${rest.map(card).join('')}</div></section>` : ''}
 ${vm.chapters.length ? '' : '<p class="hint">화 카드가 아직 없어요.</p>'}`;
 }
@@ -177,7 +186,7 @@ ${r.openQuestions ? `<div class="s"><a href="#report" class="qno">질문 ${r.ope
     return `<div class="col"><h3>${esc(STATE_LABEL[st] ?? st)} <span class="hint">${n}</span></h3>${cards(st) || '<p class="hint">없음</p>'}</div>`;
   }).join('');
   return `<h2 class="sec-title">복선 지도 <span class="hint">심은 화부터 회수한 화까지 막대예요. 빗금은 아직 회수 전, 옅은 칸은 작가 목표, 점선 칸은 추천 구간이에요.</span></h2>
-<div class="card scroll">${svgPromises(pr.rows, pr.lastChapter, pr.maxChapter, vm, { width: 1000 })}</div>
+<div class="card scroll">${responsive((w) => svgPromises(pr.rows, pr.lastChapter, pr.maxChapter, vm, { width: w, defsId: `promises-${w}` }))}</div>
 <h2 class="sec-title">상태별 보드</h2><div class="grid board">${board}</div>`;
 }
 
@@ -190,7 +199,7 @@ function worldTab(vm: ViewModel): string {
     return `<li><button class="rowbtn" data-id="${esc(e.id)}"><b>${esc(e.name)}</b>${e.aliases.length ? ` <span class="hint">${esc(e.aliases.join(', '))}</span>` : ''}${e.summary ? `<div class="hint">${esc(e.summary)}</div>` : ''}</button>${chip(e.status)}${n ? `<span class="sev err">지적 ${n}</span>` : ''}</li>`;
   }).join('')}</ul></section>`).join('');
   return `<h2 class="sec-title">세계 설정 분류 <span class="hint">종류별로 묶었어요. 세력 아래는 소속, 장소 아래는 그곳에 있는 것, 규칙 아래는 적용 대상이에요.</span></h2>
-<div class="card scroll">${svgWorld(tree, { width: 1000 })}</div>
+<div class="card scroll">${responsive((w) => svgWorld(tree, { width: w }))}</div>
 <div class="grid wgrid">${lists || '<p class="hint">아직 확인된 설정이 없어요.</p>'}</div>`;
 }
 
@@ -218,7 +227,7 @@ function reportTab(vm: ViewModel): string {
   const s = reviewSummary(vm);
   const head = !s.reviewed
     ? '<div class="banner pending">아직 검수 전이에요. "검수해 줘"라고 말하면 시작해요. 검수 결과가 생기면 지적·질문·검사 범위가 여기에 나와요.</div>'
-    : `<div class="banner ${s.allPass ? 'ok' : s.state === '완전' ? '' : 'partial'}">${esc(`상태: ${s.state}${s.skipped ? ` · 검사하지 않은 칸 ${s.skipped}개` : ''} · 오류 ${s.counts.오류} · 주의 ${s.counts.주의} · 참고 ${s.counts.참고}${s.counts.의심 ? ` · 의심 ${s.counts.의심}` : ''} · 질문 ${s.counts.질문}${s.allPass ? ' · 전부 통과' : ''}`)}</div>`;
+    : `<div class="banner ${s.allPass ? 'ok' : s.state === '완전' ? '' : 'partial'}">${esc(`상태: ${s.state}${s.skipped ? ` · 검사하지 않은 칸 ${s.skipped}개` : ''} · ${summaryCountsLine(s)}${s.allPass ? ' · 전부 통과' : ''}`)}</div>`;
   const sevs = ['오류', '주의', '참고', '의심'].filter((x) => vm.issues.some((i) => i.severity === x));
   const filters = vm.issues.length ? `<div class="filters" id="filters"><button class="on" data-sev="all">전체 ${vm.issues.length}</button>${sevs.map((x) => `<button data-sev="${esc(x)}">${esc(x)} ${vm.issues.filter((i) => i.severity === x).length}</button>`).join('')}</div>` : '';
   const issueCards = ['오류', '주의', '의심', '참고'].flatMap((sev) => vm.issues.filter((i) => i.severity === sev)).map((i) => {
@@ -285,7 +294,7 @@ export function renderDashboard(vm: ViewModel): string {
     ? `<span class="badge reader">${esc(`${vm.project.revealedThrough}화까지 · 독자용`)}</span>`
     : !s.reviewed
       ? '<span class="badge pending">검수 전</span>'
-      : [['오류', 'err'], ['주의', 'warn'], ['참고', 'info']].map(([k, c]) => `<a class="badge ${c}" href="#report">${k}<b>${s.counts[k as '오류']}</b></a>`).join('') + `<a class="badge q" href="#report">질문<b>${s.counts.질문}</b></a>`;
+      : summaryCounts(s).map(([k, n]) => `<a class="badge ${k === '질문' ? 'q' : SEV_CLASS[k]}" href="#report">${k}<b>${n}</b></a>`).join('');
   const fill: Record<string, string> = {
     TITLE: esc(reader ? `${vm.project.title} · ${vm.project.revealedThrough}화까지` : `${vm.project.title} · 한눈에`),
     HEADING: esc(vm.project.title),

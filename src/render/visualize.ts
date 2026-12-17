@@ -14,7 +14,7 @@ import {
   storyFlow,
   worldTree,
 } from './derive.js';
-import { svgFlow, svgGraph, svgPromises, svgTimeline, svgWorld } from './svg.js';
+import { svgFlow, svgGraph, svgPromises, svgTimeline, svgWorld, timelinePages } from './svg.js';
 import { EDGE_KIND_LABEL, ENTITY_TYPE_LABEL, STATUS_LABEL, escapeHtml as esc } from './util.js';
 
 export const VISUALIZE_VIEWS = ['graph', 'timeline', 'flow', 'promises', 'world'] as const;
@@ -56,6 +56,7 @@ ${r} .nh-lane{fill:transparent;stroke:var(--border)} ${r} .nh-lanelabel{font-wei
 ${r} .nh-same{stroke:var(--muted-foreground);stroke-dasharray:2 3}
 ${r} .nh-oedge path{fill:none;stroke:var(--muted-foreground);stroke-width:1.6} ${r} .nh-oedge.conflict path{stroke:var(--red);stroke-width:2.4}
 ${r} .nh-event rect{fill:var(--card);stroke:var(--foreground);stroke-width:1.4} ${r} .nh-event.unordered rect,${r} .nh-event.s-candidate rect{stroke-dasharray:4 3} ${r} .nh-event.cycle rect{stroke:var(--red)} ${r} .nh-event.echo rect{fill:var(--muted)} ${r} .nh-event.flashback rect{stroke-dasharray:2 2;stroke-width:2}
+${r} .nh-olabel{font-size:11px;paint-order:stroke;stroke:var(--background);stroke-width:4px}
 ${r} .nh-etitle{font-weight:600} ${r} .nh-ebadge{fill:var(--purple)!important;font-size:10.5px}
 ${r} .nh-arc rect{fill:color-mix(in srgb,var(--viz-series-2) 18%,transparent)}
 ${r} .nh-bar{fill:color-mix(in srgb,var(--viz-series-1) 35%,transparent)} ${r} .nh-tension{fill:none;stroke:var(--viz-series-1);stroke-width:2.2} ${r} .nh-tdot{fill:var(--viz-series-1)} ${r} .nh-flow-issue{fill:var(--red)}
@@ -117,8 +118,10 @@ export function renderVisualizeFragment(vm: ViewModel, view: VisualizeView, opts
     }
     case 'timeline': {
       const tl = relativeTimeline(vm);
-      svg = svgTimeline(tl, vm, { width });
-      legend = '<span>왼쪽 → 오른쪽 = 작중 순서(간격 비례 아님)</span><span>점선 상자 = 순서 미정</span><span style="color:var(--red)">빨간 선 = 순서 충돌</span>' + (tl.events.some((e) => e.flashback) ? '<span>‘회상’ = 서술한 화가 아니라 작중 시점에 놓음</span>' : '');
+      // 단계가 많으면 줄여 그리지 않고 읽을 수 있는 칸 수씩 끊어 위아래로 쌓는다.
+      const pages = timelinePages(tl, width);
+      svg = pages.map((cols) => svgTimeline(tl, vm, { width, ...(pages.length > 1 ? { cols } : {}) })).join('\n');
+      legend = (pages.length > 1 ? `<span>단계가 많아 ${pages.length}줄로 나눴어요(윗줄 끝 → 아랫줄 처음, 줄을 넘는 화살표는 표로 보기에 있어요)</span>` : '') + '<span>왼쪽 → 오른쪽 = 작중 순서(간격 비례 아님)</span><span>점선 상자 = 순서 미정</span><span style="color:var(--red)">빨간 선 = 순서 충돌</span>' + (tl.events.some((e) => e.flashback) ? '<span>‘회상’ = 서술한 화가 아니라 작중 시점에 놓음</span>' : '');
       const evName = (id: string) => {
         const ev = vm.events.find((e) => e.id === id);
         return ev ? `${ev.flashback ? '(회상) ' : ''}${ev.title}` : id;

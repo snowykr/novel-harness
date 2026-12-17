@@ -29,9 +29,9 @@ function defs(id: string): string {
 // ───────────────────────── 설정 연결 그래프 ─────────────────────────
 
 /** asOf: 이 화 시점에 끝난 관계(validTo < asOf)는 회색(ended). 대시보드는 슬라이더가 다시 정한다. */
-export function svgGraph(g: Graph, vm: ViewModel, asOf?: number): string {
+export function svgGraph(g: Graph, vm: ViewModel, asOf?: number, defsId = 'graph'): string {
   const byId = new Map(g.nodes.map((n) => [n.id, n]));
-  const parts: string[] = [svgOpen(g.width, g.height, `${vm.project.title} 설정 연결 그래프`, 'nh-graph'), defs('graph')];
+  const parts: string[] = [svgOpen(g.width, g.height, `${vm.project.title} 설정 연결 그래프`, 'nh-graph'), defs(defsId)];
   if (!g.nodes.length) {
     parts.push(`<text x="${g.width / 2}" y="${g.height / 2}" class="nh-empty" text-anchor="middle">아직 확인된 인물·설정이 없어요</text></svg>`);
     return parts.join('');
@@ -59,7 +59,7 @@ export function svgGraph(g: Graph, vm: ViewModel, asOf?: number): string {
     parts.push(
       `<g class="${cls}" data-edge="${esc(e.id)}" data-from="${esc(e.from)}" data-to="${esc(e.to)}"${vf}${vt}>` +
         `<title>${esc(`${a.name} → ${b.name}: ${e.label} (${EDGE_KIND_LABEL[e.kind] ?? e.kind}, ${STATUS_LABEL[e.status]})`)}</title>` +
-        `<line x1="${r1(ax)}" y1="${r1(ay)}" x2="${r1(bx)}" y2="${r1(by)}"${e.directed ? ' marker-end="url(#nh-arrow-graph)"' : ''}/>` +
+        `<line x1="${r1(ax)}" y1="${r1(ay)}" x2="${r1(bx)}" y2="${r1(by)}"${e.directed ? ` marker-end="url(#nh-arrow-${defsId})"` : ''}/>` +
         `<rect class="nh-elabel-bg" x="${r1(mx - lw / 2)}" y="${r1(my - 9)}" width="${lw}" height="18" rx="4"/>` +
         `<text class="nh-elabel" x="${r1(mx)}" y="${r1(my + 4)}" text-anchor="middle">${esc(label)}</text></g>`,
     );
@@ -101,29 +101,52 @@ function hexPoints(x: number, y: number, r: number): string {
 
 // ───────────────────────── 작중 상대 순서 ─────────────────────────
 
-export function svgTimeline(tl: RelativeTimeline, vm: ViewModel, opts: { width?: number } = {}): string {
+/** 사건 칸 하나의 최소 너비. 이보다 좁히면 사건 이름을 읽을 수 없어 가로 스크롤이나 쪽 나눔으로 넘긴다. */
+export const TIMELINE_MIN_COL_W = 176;
+const TL_LANE_W = 74;
+const TL_PAD_R = 20;
+
+export interface TimelineSvgOptions {
+  /** 칸 너비를 정할 기준 너비. 칸이 많으면 이보다 넓어진다. */
+  width?: number;
+  /** 이 단계 범위만 그린다(쪽 나눔). [from, to) — 0부터, '순서 미정' 칸은 layers. */
+  cols?: [number, number];
+  /**
+   * 가로 스크롤(대시보드): 축소하지 않고 실제 픽셀 크기로 그려 가로 스크롤 상자에 넣고,
+   * 인물 이름 칸은 HTML로 왼쪽에 붙여 둔다(스크롤해도 보임). 반환값이 SVG가 아니라 감싼 HTML이 된다.
+   */
+  scroll?: boolean;
+}
+
+export function svgTimeline(tl: RelativeTimeline, vm: ViewModel, opts: TimelineSvgOptions = {}): string {
   const hasIsolated = tl.events.some((e) => e.isolated);
-  const cols = tl.layers + (hasIsolated ? 1 : 0);
-  const laneW = 74;
-  const minColW = 150;
-  const width = Math.max(opts.width ?? 960, laneW + Math.max(1, cols) * minColW + 20);
-  const colW = cols ? (width - laneW - 20) / cols : width - laneW - 20;
-  const boxW = Math.min(140, colW - 16);
-  const boxH = 40;
+  const allCols = tl.layers + (hasIsolated ? 1 : 0);
+  const [c0, c1] = opts.cols ?? [0, allCols];
   const colOf = (e: { isolated: boolean; layer: number }) => (e.isolated ? tl.layers : e.layer);
+  const events = tl.events.filter((e) => colOf(e) >= c0 && colOf(e) < c1);
+  const cols = Math.max(0, Math.min(c1, allCols) - c0);
+  const laneW = TL_LANE_W;
+  const width = Math.max(opts.width ?? 960, laneW + Math.max(1, cols) * TIMELINE_MIN_COL_W + TL_PAD_R);
+  const colW = cols ? (width - laneW - TL_PAD_R) / cols : width - laneW - TL_PAD_R;
+  const boxW = Math.min(160, colW - 16);
+  const boxH = 40;
+  const local = (e: { isolated: boolean; layer: number }) => colOf(e) - c0;
+  // 쪽 나눔이면 이 쪽에 사건이 있는 레인만 그린다.
+  const used = new Set(events.flatMap((ev) => lanesOfEvent(ev, tl.lanes)));
+  const lanes = opts.cols ? tl.lanes.filter((l) => used.has(l.id)) : tl.lanes;
   // 레인 × 칸별 쌓기
   const stack = new Map<string, string[]>();
   const primaryLane = new Map<string, string>();
-  for (const ev of tl.events) {
-    const lanes = lanesOfEvent(ev, tl.lanes);
-    primaryLane.set(ev.id, lanes[0]!);
-    for (const l of lanes) {
-      const key = `${l}|${colOf(ev)}`;
+  for (const ev of events) {
+    const ls = lanesOfEvent(ev, tl.lanes);
+    primaryLane.set(ev.id, ls[0]!);
+    for (const l of ls) {
+      const key = `${l}|${local(ev)}`;
       stack.set(key, [...(stack.get(key) ?? []), ev.id]);
     }
   }
   const laneHeight = new Map<string, number>();
-  for (const lane of tl.lanes) {
+  for (const lane of lanes) {
     let maxStack = 1;
     for (let c = 0; c < cols; c++) maxStack = Math.max(maxStack, stack.get(`${lane.id}|${c}`)?.length ?? 0);
     laneHeight.set(lane.id, maxStack * (boxH + 10) + 18);
@@ -131,49 +154,59 @@ export function svgTimeline(tl: RelativeTimeline, vm: ViewModel, opts: { width?:
   const headH = 30;
   const laneY = new Map<string, number>();
   let y = headH;
-  for (const lane of tl.lanes) {
+  for (const lane of lanes) {
     laneY.set(lane.id, y);
     y += laneHeight.get(lane.id)!;
   }
   const height = Math.max(y + 10, 120);
+  const byId = new Map(events.map((e) => [e.id, e]));
   const pos = (evId: string, lane: string) => {
-    const ev = tl.events.find((e) => e.id === evId)!;
-    const c = colOf(ev);
+    const ev = byId.get(evId)!;
+    const c = local(ev);
     const list = stack.get(`${lane}|${c}`) ?? [evId];
     const i = Math.max(0, list.indexOf(evId));
     return { x: laneW + c * colW + (colW - boxW) / 2, y: laneY.get(lane)! + 9 + i * (boxH + 10) };
   };
-  const parts: string[] = [svgOpen(width, height, `${vm.project.title} 작중 상대 순서`, 'nh-timeline'), defs('timeline')];
-  if (!tl.events.length) {
+  const label = `${vm.project.title} 작중 상대 순서`;
+  const parts: string[] = [
+    opts.scroll
+      ? `<svg class="nh-svg nh-timeline nh-fixed" viewBox="0 0 ${r1(width)} ${r1(height)}" width="${Math.ceil(width)}" height="${Math.ceil(height)}" role="img" aria-label="${esc(label)}" xmlns="http://www.w3.org/2000/svg">`
+      : svgOpen(width, height, label, 'nh-timeline'),
+    defs(opts.cols ? `timeline-${c0}` : 'timeline'),
+  ];
+  if (!events.length) {
     parts.push(`<text x="${width / 2}" y="60" class="nh-empty" text-anchor="middle">아직 확인된 사건이 없어요</text></svg>`);
     return parts.join('');
   }
   // 칸 머리글
   for (let c = 0; c < cols; c++) {
-    const iso = hasIsolated && c === tl.layers;
-    const cyc = tl.hasCycle && c === tl.layers - 1;
-    const label = iso ? '순서 미정' : cyc ? '순환(순서 충돌)' : `${c + 1}단계`;
-    parts.push(`<text class="nh-colhead${iso ? ' iso' : ''}${cyc ? ' cyc' : ''}" x="${r1(laneW + c * colW + colW / 2)}" y="18" text-anchor="middle">${esc(label)}</text>`);
+    const abs = c + c0;
+    const iso = hasIsolated && abs === tl.layers;
+    const cyc = tl.hasCycle && abs === tl.layers - 1;
+    const head = iso ? '순서 미정' : cyc ? '순환(순서 충돌)' : `${abs + 1}단계`;
+    parts.push(`<text class="nh-colhead${iso ? ' iso' : ''}${cyc ? ' cyc' : ''}" x="${r1(laneW + c * colW + colW / 2)}" y="18" text-anchor="middle">${esc(head)}</text>`);
     if (c > 0) parts.push(`<line class="nh-colsep" x1="${r1(laneW + c * colW)}" y1="24" x2="${r1(laneW + c * colW)}" y2="${height - 6}"/>`);
   }
   // 레인
-  for (const lane of tl.lanes) {
+  for (const lane of lanes) {
     const ly = laneY.get(lane.id)!;
     const lh = laneHeight.get(lane.id)!;
-    parts.push(`<rect class="nh-lane" x="0" y="${ly}" width="${width}" height="${lh}"/>`);
+    parts.push(`<rect class="nh-lane" x="0" y="${ly}" width="${r1(width)}" height="${lh}"/>`);
     parts.push(`<text class="nh-lanelabel" x="8" y="${r1(ly + lh / 2 + 4)}">${esc(clip(lane.name, 5))}</text>`);
   }
   // 같은 사건의 다른 레인 연결선
-  for (const ev of tl.events) {
-    const lanes = lanesOfEvent(ev, tl.lanes);
-    if (lanes.length < 2) continue;
-    const ps = lanes.map((l) => pos(ev.id, l));
+  for (const ev of events) {
+    const ls = lanesOfEvent(ev, tl.lanes);
+    if (ls.length < 2) continue;
+    const ps = ls.map((l) => pos(ev.id, l));
     const x = ps[0]!.x + boxW / 2;
     parts.push(`<line class="nh-same" x1="${r1(x)}" y1="${r1(Math.min(...ps.map((p) => p.y)) + boxH / 2)}" x2="${r1(x)}" y2="${r1(Math.max(...ps.map((p) => p.y)) + boxH / 2)}"/>`);
   }
-  // 순서 간선(대표 레인끼리)
+  // 순서 간선(대표 레인끼리). 쪽 나눔이면 이 쪽 안의 간선만. 간격 글자는 사건 상자 위에 나중에 그린다.
+  const edgeLabels: string[] = [];
   for (const e of tl.edges) {
     if (e.relation === 'same-time' || e.relation === 'overlaps' || e.relation === 'during') continue;
+    if (!byId.has(e.from) || !byId.has(e.to)) continue;
     const a = pos(e.from, primaryLane.get(e.from)!);
     const b = pos(e.to, primaryLane.get(e.to)!);
     const x1 = a.x + boxW;
@@ -185,19 +218,19 @@ export function svgTimeline(tl: RelativeTimeline, vm: ViewModel, opts: { width?:
       ? `M${r1(x1)},${r1(y1)} C${r1(x1 + 40)},${r1(y1 - 60)} ${r1(x2 - 40)},${r1(y2 - 60)} ${r1(x2)},${r1(y2)}`
       : `M${r1(x1)},${r1(y1)} C${r1((x1 + x2) / 2)},${r1(y1)} ${r1((x1 + x2) / 2)},${r1(y2)} ${r1(x2)},${r1(y2)}`;
     const cls = `nh-oedge s-${e.status}${e.conflict ? ' conflict' : ''}`;
-    parts.push(`<g class="${cls}" data-order="${esc(e.id)}"><path d="${path}" marker-end="url(#nh-arrow-timeline)"/>`);
+    parts.push(`<g class="${cls}" data-order="${esc(e.id)}"><path d="${path}" marker-end="url(#nh-arrow-${opts.cols ? `timeline-${c0}` : 'timeline'})"/>`);
     if (e.label) {
       const mx = (x1 + x2) / 2;
-      const my = backwards ? Math.min(y1, y2) - 46 : (y1 + y2) / 2 - 6;
-      parts.push(`<text class="nh-olabel" x="${r1(mx)}" y="${r1(my)}" text-anchor="middle">${esc(clip(e.label, 12))}</text>`);
+      // 앞으로 가는 간선의 간격 글자는 사건 상자 글자를 가리지 않게 위쪽 상자 윗변 바로 위에 둔다.
+      const my = backwards ? Math.min(y1, y2) - 46 : Math.min(y1, y2) - boxH / 2 - 3;
+      edgeLabels.push(`<text class="nh-olabel${e.conflict ? ' conflict' : ''}" x="${r1(mx)}" y="${r1(my)}" text-anchor="middle">${esc(clip(e.label, 12))}</text>`);
     }
     parts.push('</g>');
   }
   // 사건 상자
   const nameOf = (id: string) => vm.entities.find((x) => x.id === id)?.name ?? id;
-  for (const ev of tl.events) {
-    const lanes = lanesOfEvent(ev, tl.lanes);
-    lanes.forEach((lane, i) => {
+  for (const ev of events) {
+    lanesOfEvent(ev, tl.lanes).forEach((lane, i) => {
       const p = pos(ev.id, lane);
       const cls = `nh-event s-${ev.status ?? 'candidate'}${ev.unordered ? ' unordered' : ''}${ev.cycle ? ' cycle' : ''}${ev.flashback ? ' flashback' : ''}${i > 0 ? ' echo' : ''}`;
       const sub = [ev.chapter ? `${ev.chapter}화${ev.flashback ? ' 회상' : ''}` : ev.flashback ? '회상' : '', ev.location ? nameOf(ev.location) : ''].filter(Boolean).join(' · ');
@@ -212,8 +245,24 @@ export function svgTimeline(tl: RelativeTimeline, vm: ViewModel, opts: { width?:
       );
     });
   }
+  if (edgeLabels.length) parts.push(`<g class="nh-olabels">${edgeLabels.join('')}</g>`);
   parts.push('</svg>');
-  return parts.join('');
+  if (!opts.scroll) return parts.join('');
+  // 왼쪽에 붙는 인물 이름 칸(스크롤해도 보임). SVG와 같은 픽셀 좌표를 쓴다.
+  const laneCells = lanes.map((lane) => `<div class="nh-tl-lane" style="top:${laneY.get(lane.id)}px;height:${laneHeight.get(lane.id)}px" title="${esc(lane.name)}">${esc(lane.name)}</div>`).join('');
+  return `<div class="nh-tl-scroll" tabindex="0" aria-label="${esc(`${label} (가로로 스크롤)`)}"><div class="nh-tl-lanes" style="width:${laneW}px;height:${Math.ceil(height)}px" aria-hidden="true">${laneCells}</div>${parts.join('')}</div>`;
+}
+
+/**
+ * 좁은 화면(visualize 736/1024)용 쪽 나눔: 한 줄에 읽을 수 있는 칸 수만큼 단계를 끊어 위아래로 쌓는다.
+ * 쪽을 넘는 순서 간선은 그리지 않는다(칸 번호가 이어지고, 표로 보기에 전부 있다).
+ */
+export function timelinePages(tl: RelativeTimeline, width: number): [number, number][] {
+  const allCols = tl.layers + (tl.events.some((e) => e.isolated) ? 1 : 0);
+  const per = Math.max(1, Math.floor((width - TL_LANE_W - TL_PAD_R) / TIMELINE_MIN_COL_W));
+  const pages: [number, number][] = [];
+  for (let c = 0; c < Math.max(1, allCols); c += per) pages.push([c, Math.min(allCols, c + per)]);
+  return pages;
 }
 
 // ───────────────────────── 스토리 흐름 ─────────────────────────
@@ -282,7 +331,8 @@ export function svgFlow(chapters: FlowChapter[], vm: ViewModel, opts: { width?: 
 
 // ───────────────────────── 복선 ─────────────────────────
 
-export function svgPromises(rows: PromiseRow[], lastChapter: number, maxChapter: number, vm: ViewModel, opts: { width?: number } = {}): string {
+export function svgPromises(rows: PromiseRow[], lastChapter: number, maxChapter: number, vm: ViewModel, opts: { width?: number; defsId?: string } = {}): string {
+  const did = opts.defsId ?? 'promises';
   const width = opts.width ?? 960;
   const L = Math.min(200, width * 0.26);
   const R = 16;
@@ -293,7 +343,7 @@ export function svgPromises(rows: PromiseRow[], lastChapter: number, maxChapter:
   const cols = Math.max(1, maxChapter, lastChapter + 1);
   const cw = (width - L - R) / cols;
   const cx = (ch: number) => L + cw * (ch - 0.5);
-  const parts: string[] = [svgOpen(width, height, `${vm.project.title} 복선 지도`, 'nh-promises'), defs('promises')];
+  const parts: string[] = [svgOpen(width, height, `${vm.project.title} 복선 지도`, 'nh-promises'), defs(did)];
   if (!rows.length) {
     parts.push(`<text x="${width / 2}" y="50" class="nh-empty" text-anchor="middle">아직 확인된 복선이 없어요</text></svg>`);
     return parts.join('');
@@ -321,7 +371,7 @@ export function svgPromises(rows: PromiseRow[], lastChapter: number, maxChapter:
     if (p.planted) {
       const end = typeof p.payoff === 'number' ? p.payoff : Math.max(p.planted, lastChapter);
       const open = typeof p.payoff !== 'number';
-      parts.push(`<rect class="nh-pbar${open ? ' open' : ''}"${open ? ' fill="url(#nh-stripe-promises)"' : ''} x="${r1(cx(p.planted))}" y="${r1(mid - 5)}" width="${r1(Math.max(4, cx(end) - cx(p.planted)))}" height="10" rx="5"/>`);
+      parts.push(`<rect class="nh-pbar${open ? ' open' : ''}"${open ? ` fill="url(#nh-stripe-${did})"` : ''} x="${r1(cx(p.planted))}" y="${r1(mid - 5)}" width="${r1(Math.max(4, cx(end) - cx(p.planted)))}" height="10" rx="5"/>`);
       parts.push(`<circle class="nh-pplant" cx="${r1(cx(p.planted))}" cy="${r1(mid)}" r="6"><title>${esc(`${p.planted}화 심음`)}</title></circle>`);
       if (!open) parts.push(`<circle class="nh-ppay" cx="${r1(cx(end))}" cy="${r1(mid)}" r="6"><title>${esc(`${end}화 회수`)}</title></circle>`);
     }

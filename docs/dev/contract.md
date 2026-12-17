@@ -112,6 +112,9 @@ export function register(server: McpServer, ctx: ToolContext): void {
 - 뷰 모델 생성기는 `CurrentIndex` + 영수증 + 질문함에서 `ViewModel`을 만들고 `ViewModelSchema.parse`로 검증한다. 독자용 내보내기는 직렬화 전에 `revealedThrough`까지 자른다.
 - 생성물은 `검수/` 아래(`REVIEW_DIR`)에 `atomicWrite`로 쓴다. 파일명은 W-05 규칙으로 만든다.
 - `src/render/` 구성: `view-model.ts`(생성기 `buildViewModel`·순수 `viewModelFromInputs`·독자용 `cutToReveal`), `derive.ts`(그래프 배치·상대 순서 Kahn 층·히트맵·검사하지 않음 묶음), `svg.ts`(인라인 SVG), `mermaid.ts`, `report.ts`, `dashboard.ts` + `dashboard.template.html`(esbuild `loader: {'.html': 'text'}`, vitest는 같은 변환 플러그인), `visualize.ts`(Codex `$visualize` 조각), `index.ts`(파일 쓰기). 도구는 `src/mcp/tools/render.ts`(`nh_render`·`nh_view`·`nh_export_reader`·`nh_visualize`, 모두 `검수/`에만 쓰므로 자동 승인).
+- 그림은 줄여서 맞추지 않는다(실제 화면에서 글자 10px 이상). 대시보드는 넓은 화면(1000, 관계도 880)·좁은 화면(640)용 SVG를 둘 다 넣고 CSS 너비 조건으로 하나만 보이며(`responsive`), 작중 상대 순서는 칸 최소 너비(`TIMELINE_MIN_COL_W`)로 실제 크기 SVG + 가로 스크롤 + 왼쪽에 붙는 인물 이름 칸으로 그린다. visualize(736/1024)는 같은 타임라인을 `timelinePages`로 쪽을 나눠 쌓고, 채팅 Mermaid는 사건이 12개를 넘으면 이어진 단계를 묶음 노드로 요약한다(노드 ≤12·간선 ≤15).
+- 등급 개수는 `summaryCounts`/`summaryCountsLine` 하나로 대시보드 칩·리포트 머리줄·대화 요약에 똑같이 쓴다(의심은 있을 때만).
+- 조사가 앞 낱말에 따라 바뀌는 문구(이/가·은/는·을/를·과/와·으로/로)는 `src/core/josa.ts`의 `josa`/`withJosa`로 만든다. '이(가)' 같은 짝 표기는 한글로 끝나지 않을 때만 나온다.
 - 검수 결과 입력은 `.nh/index/findings.json`·`coverage.json`(checks 레인 형식, 감싼 객체나 배열). 없으면 빈 목록이고 `ViewModel.project.review`가 없어 화면에 '검수 전'으로 나온다. ‘전부 통과’는 `review.state === '완전'`이고 지적·질문이 0일 때만.
 
 ## 6. 훅 추가하기

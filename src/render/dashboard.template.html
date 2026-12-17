@@ -25,7 +25,7 @@ h1,h2,h3,h4{margin:0;line-height:1.35}
 .sub{font-size:13px;color:var(--ink2)}
 .badges{display:flex;gap:8px;flex-wrap:wrap}
 .badge{border:0;border-radius:999px;padding:6px 14px;font-weight:600;font-size:14px;text-decoration:none}
-.badge.err{background:var(--err-bg);color:var(--err)} .badge.warn{background:var(--warn-bg);color:var(--warn)} .badge.info{background:var(--info-bg);color:var(--info)} .badge.q{background:var(--q-bg);color:var(--q)}
+.badge.err{background:var(--err-bg);color:var(--err)} .badge.warn{background:var(--warn-bg);color:var(--warn)} .badge.info{background:var(--info-bg);color:var(--info)} .badge.q{background:var(--q-bg);color:var(--q)} .badge.sus{background:var(--sus-bg);color:var(--sus)}
 .badge.pending,.badge.reader{background:var(--soft);color:var(--ink2)}
 .badge b{font-size:16px;margin-left:4px}
 .tabs{display:flex;gap:2px;padding:0 20px;background:var(--card);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5;overflow-x:auto}
@@ -133,6 +133,15 @@ main{max-width:1320px;margin:0 auto;padding:22px 24px 60px}
 .tbl th,.tbl td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--soft);vertical-align:top}
 .tbl th{white-space:nowrap;color:var(--ink2)}
 #tl-detail,#hm-detail{margin-top:12px}
+.tl-card{padding:10px 0}
+.nh-tl-scroll{display:flex;align-items:flex-start;overflow-x:auto;overscroll-behavior-x:contain}
+.nh-tl-scroll:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.nh-tl-lanes{position:sticky;left:0;z-index:2;flex:none;margin-right:-74px;pointer-events:none}
+.nh-tl-lane{position:absolute;left:0;right:0;display:flex;align-items:center;padding:0 6px 0 10px;font-size:13px;font-weight:700;color:var(--ink2);background:#fff;border-right:1px solid var(--line);box-shadow:4px 0 6px -4px rgba(0,0,0,.12);overflow:hidden;word-break:break-all;line-height:1.25}
+.nh-tl-lane:nth-child(odd){background:#faf9f6}
+.nh-svg.nh-fixed{max-width:none;flex:none}
+.vw-narrow{display:none}
+@media (max-width:900px){.vw-wide{display:none}.vw-narrow{display:block}}
 /* flow */
 .nh-arc rect{fill:var(--soft)} .nh-arc text{font-size:12px;font-weight:700;fill:var(--ink2)}
 .nh-arc.a0 rect{fill:#e8edff} .nh-arc.a1 rect{fill:#fff0d9} .nh-arc.a2 rect{fill:#e3f4e9} .nh-arc.a3 rect{fill:#efe9fb} .nh-arc.a4 rect{fill:#fbe7e7} .nh-arc.a5 rect{fill:#e6f1f8}

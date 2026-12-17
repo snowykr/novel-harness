@@ -91,13 +91,18 @@ export function graphMermaid(vm: ViewModel, opts: { focus?: string; upto?: numbe
   };
 }
 
-/** 작중 상대 순서: flowchart LR. 순서 미정 사건은 점선 테두리, 충돌 간선은 빨강. */
-export function timelineMermaid(vm: ViewModel, opts: { maxNodes?: number; tl?: RelativeTimeline; dashboardLink?: string } = {}): MermaidResult {
+/**
+ * 작중 상대 순서: flowchart LR. 순서 미정 사건은 점선 테두리, 충돌 간선은 빨강.
+ * maxNodes를 넘으면 앞쪽만 자르지 않고 이어진 단계를 묶음 노드로 요약한다(노드 ≤ maxNodes, 간선 ≤ maxEdges).
+ */
+export function timelineMermaid(vm: ViewModel, opts: { maxNodes?: number; maxEdges?: number; tl?: RelativeTimeline; dashboardLink?: string } = {}): MermaidResult {
   const tl = opts.tl ?? relativeTimeline(vm);
   const id = makeIdMaker('E');
   const max = opts.maxNodes ?? Infinity;
+  const maxEdges = opts.maxEdges ?? (Number.isFinite(max) ? 15 : Infinity);
   const ordered = [...tl.events].sort((a, b) => (a.isolated ? 1e6 : a.layer) - (b.isolated ? 1e6 : b.layer) || (a.chapter ?? 1e6) - (b.chapter ?? 1e6) || a.id.localeCompare(b.id));
-  const shown = ordered.slice(0, max);
+  if (ordered.length > max) return timelineMermaidSummary(vm, tl, ordered, max, opts.dashboardLink);
+  const shown = ordered;
   const keep = new Set(shown.map((e) => e.id));
   const nameOf = (x: string) => vm.entities.find((e) => e.id === x)?.name ?? x;
   const lines = ['flowchart LR'];
@@ -115,6 +120,13 @@ export function timelineMermaid(vm: ViewModel, opts: { maxNodes?: number; tl?: R
     const arrow = same ? (e.status === 'confirmed' ? '===' : '-.-') : e.status === 'confirmed' ? '-->' : '-.->';
     edgeLines.push({ line: `  ${id(e.from)} ${arrow}${label ? `|"${mt(label, 20)}"|` : ''} ${id(e.to)}`, conflict: e.conflict });
   }
+  // 간선 한도: 충돌 간선을 먼저 남긴다.
+  const edgeTotal = edgeLines.length;
+  if (edgeLines.length > maxEdges) {
+    const kept = [...edgeLines.filter((x) => x.conflict), ...edgeLines.filter((x) => !x.conflict)].slice(0, maxEdges);
+    edgeLines.splice(0, edgeLines.length, ...edgeLines.filter((x) => kept.includes(x)));
+  }
+  const omittedE = edgeTotal - edgeLines.length;
   lines.push(...edgeLines.map((x) => x.line));
   lines.push('  classDef unknown stroke-dasharray:4 3');
   lines.push('  classDef cycle stroke:#c0392b,stroke-width:3px');
@@ -126,20 +138,62 @@ export function timelineMermaid(vm: ViewModel, opts: { maxNodes?: number; tl?: R
   if (fb.length) lines.push('  classDef flashback fill:#f3eefb,stroke:#7d5ba6', `  class ${fb.join(',')} flashback`);
   const conflictIdx = edgeLines.map((x, i) => (x.conflict ? i : -1)).filter((i) => i >= 0);
   if (conflictIdx.length) lines.push(`  linkStyle ${conflictIdx.join(',')} stroke:#c0392b,stroke-width:2px`);
-  const omittedN = ordered.length - shown.length;
   const caption = [
     '왼쪽에서 오른쪽으로 작중 순서예요. 간격은 비례하지 않아요.',
     unk.length ? '점선 테두리는 서로 순서를 모르는 사건이에요.' : '',
     fb.length ? '‘회상’ 사건은 서술한 화가 아니라 작중 시점에 놓았어요.' : '',
     conflictIdx.length ? '빨간 선은 순서가 서로 맞지 않는 곳이에요.' : '',
-    omittedN ? `사건 ${omittedN}개는 생략했어요.${opts.dashboardLink ? ` 전체판: ${opts.dashboardLink}` : ''}` : '',
+    omittedE ? `순서 연결 ${omittedE}개는 생략했어요.${opts.dashboardLink ? ` 전체판: ${opts.dashboardLink}` : ''}` : '',
   ].filter(Boolean).join(' ');
-  const evName = (x: string) => vm.events.find((e) => e.id === x)?.title ?? x;
   return {
     code: lines.join('\n'),
     caption,
-    table: mdTable(['앞', '관계', '뒤', '간격', '상태'], tl.edges.map((e) => [evName(e.from), { before: '먼저', after: '먼저', 'same-time': '동시', overlaps: '겹침', during: '도중' }[e.relation], evName(e.to), e.label, STATUS_LABEL[e.status]])),
-    ...(omittedN ? { omitted: { nodes: omittedN, edges: 0 } } : {}),
+    table: timelineEdgeTable(vm, tl),
+    ...(omittedE ? { omitted: { nodes: 0, edges: omittedE } } : {}),
+  };
+}
+
+function timelineEdgeTable(vm: ViewModel, tl: RelativeTimeline): string {
+  const evName = (x: string) => vm.events.find((e) => e.id === x)?.title ?? x;
+  return mdTable(['앞', '관계', '뒤', '간격', '상태'], tl.edges.map((e) => [evName(e.from), { before: '먼저', after: '먼저', 'same-time': '동시', overlaps: '겹침', during: '도중' }[e.relation], evName(e.to), e.label, STATUS_LABEL[e.status]]));
+}
+
+/** 사건이 한도보다 많을 때: 이어진 단계를 묶어 노드 ≤ max개로 줄이고, 묶음끼리 순서대로 잇는다. */
+function timelineMermaidSummary(vm: ViewModel, tl: RelativeTimeline, ordered: RelativeTimeline['events'], max: number, dashboardLink?: string): MermaidResult {
+  const id = makeIdMaker('S');
+  const isolated = ordered.filter((e) => e.isolated);
+  const slots = Math.max(1, max - (isolated.length ? 1 : 0));
+  const per = Math.max(1, Math.ceil(tl.layers / slots));
+  const groups: { label: string; events: typeof ordered }[] = [];
+  for (let c = 0; c < tl.layers; c += per) {
+    const to = Math.min(tl.layers, c + per);
+    const evs = ordered.filter((e) => !e.isolated && e.layer >= c && e.layer < to);
+    if (evs.length) groups.push({ label: to - c > 1 ? `${c + 1}~${to}단계` : `${c + 1}단계`, events: evs });
+  }
+  if (isolated.length) groups.push({ label: '순서 미정', events: isolated });
+  const lines = ['flowchart LR'];
+  groups.forEach((g, i) => {
+    const names = g.events.slice(0, 2).map((e) => `${e.flashback ? '회상 · ' : ''}${e.title}`);
+    const more = g.events.length - names.length;
+    lines.push(`  ${id(String(i))}["${mt(`${g.label} · 사건 ${g.events.length}개`, 30)}<br/>${mt(names.join(', '), 40)}${more ? `<br/>${mt(`외 ${more}개`)}` : ''}"]`);
+  });
+  const chain = groups.filter((g) => g.label !== '순서 미정');
+  for (let i = 1; i < chain.length; i++) lines.push(`  ${id(String(i - 1))} --> ${id(String(i))}`);
+  lines.push('  classDef unknown stroke-dasharray:4 3', '  classDef cycle stroke:#c0392b,stroke-width:3px');
+  const unk = groups.map((g, i) => (g.label === '순서 미정' || g.events.some((e) => e.unordered) ? id(String(i)) : '')).filter(Boolean);
+  if (unk.length) lines.push(`  class ${unk.join(',')} unknown`);
+  const cyc = groups.map((g, i) => (g.events.some((e) => e.cycle) ? id(String(i)) : '')).filter(Boolean);
+  if (cyc.length) lines.push(`  class ${cyc.join(',')} cycle`);
+  const caption = [
+    `사건 ${ordered.length}개를 작중 순서 단계별 ${groups.length}묶음으로 줄였어요. 왼쪽에서 오른쪽으로 작중 순서예요.`,
+    cyc.length ? '빨간 테두리 묶음에 순서가 서로 맞지 않는 곳이 있어요.' : '',
+    `사건 하나하나는 전체판에서 볼 수 있어요.${dashboardLink ? ` 전체판: ${dashboardLink}` : ''}`,
+  ].filter(Boolean).join(' ');
+  return {
+    code: lines.join('\n'),
+    caption,
+    table: timelineEdgeTable(vm, tl),
+    omitted: { nodes: ordered.length - groups.length, edges: tl.edges.length - Math.max(0, chain.length - 1) },
   };
 }
 

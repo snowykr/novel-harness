@@ -623,6 +623,15 @@ export interface ReviewSummary {
   allPass: boolean;
 }
 
+/** 등급별 개수(대시보드 칩·리포트 머리줄·대화 요약 공통). 의심은 있을 때만 넣는다. */
+export const SUMMARY_SEVERITIES = ['오류', '주의', '참고', '의심', '질문'] as const;
+export function summaryCounts(s: ReviewSummary): [label: (typeof SUMMARY_SEVERITIES)[number], count: number][] {
+  return SUMMARY_SEVERITIES.filter((k) => k !== '의심' || s.counts.의심 > 0).map((k) => [k, s.counts[k]]);
+}
+export function summaryCountsLine(s: ReviewSummary): string {
+  return summaryCounts(s).map(([k, n]) => `${k} ${n}`).join(' · ');
+}
+
 export function reviewSummary(vm: VM): ReviewSummary {
   const sev = (s: string) => vm.issues.filter((i) => i.severity === s).length;
   const counts = { 오류: sev('오류'), 주의: sev('주의'), 참고: sev('참고'), 의심: sev('의심'), 질문: vm.questions.filter((q) => q.status === 'open').length };

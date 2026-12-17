@@ -2,7 +2,7 @@
 import { settingCountsLine } from '../core/status.js';
 import { timingTableLines } from '../questions/timing.js';
 import type { Locator, ViewModel } from '../core/types.js';
-import { reviewSummary, skippedGroups } from './derive.js';
+import { reviewSummary, skippedGroups, summaryCountsLine } from './derive.js';
 import { checkTitle } from './util.js';
 
 const CIRCLED = ['①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧', '⑨', '⑩'];
@@ -34,7 +34,7 @@ function where(loc: Locator): string {
 
 export function reportTitle(vm: ViewModel): string {
   const s = reviewSummary(vm);
-  const counts = `오류 ${s.counts.오류} · 주의 ${s.counts.주의} · 참고 ${s.counts.참고}${s.counts.의심 ? ` · 의심 ${s.counts.의심}` : ''} · 질문 ${s.counts.질문}`;
+  const counts = summaryCountsLine(s);
   return `《${vm.project.title}》 전체 검수 — ${counts}`;
 }
 
