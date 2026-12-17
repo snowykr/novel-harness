@@ -15,13 +15,19 @@ export function docIdFromRel(rel: string): string {
   return rel.normalize('NFC');
 }
 
-/** '/' 구분 상대경로를 이 OS의 절대경로로 바꾼다. '..'·절대경로는 거부한다. */
+/**
+ * '/' 구분 상대경로를 이 OS의 절대경로로 바꾼다. '..'·'.'·빈 조각·절대경로·드라이브 경로는 거부한다.
+ * 윈도우는 '\\'도 구분자로 읽으므로 두 구분자 모두로 조각을 검사하고, 결과가 작업 폴더 안인지 다시 확인한다.
+ */
 export function fromPosixRel(root: string, rel: string): string {
-  const parts = rel.split('/');
-  if (parts.some((p) => p === '..' || p === '' || p === '.') || path.isAbsolute(rel) || /^[A-Za-z]:/.test(rel)) {
+  const parts = rel.split(/[\\/]/);
+  if (parts.some((p) => p === '..' || p === '' || p === '.') || path.isAbsolute(rel) || path.win32.isAbsolute(rel) || /^[A-Za-z]:/.test(rel)) {
     throw new Error(`잘못된 상대경로예요: ${rel}`);
   }
-  return path.join(root, ...parts);
+  const abs = path.join(root, ...rel.split('/'));
+  const back = path.relative(root, abs);
+  if (back === '' || back === '..' || back.startsWith(`..${path.sep}`) || path.isAbsolute(back)) throw new Error(`잘못된 상대경로예요: ${rel}`);
+  return abs;
 }
 
 /** NFC + 소문자 키(W-09). 이름 충돌 검사용. */

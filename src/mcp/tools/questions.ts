@@ -46,6 +46,16 @@ function listRow(q: Question) {
   };
 }
 
+/** 작가에게 보일 문서 이름(경로 대신 이름만). */
+function docName(doc: string, title?: string): string {
+  return title ?? doc.split('/').at(-1)!.replace(/\.(md|markdown|txt)$/i, '');
+}
+
+/** 미리보기 줄에서 숨은 위치 표시를 뺀다. */
+function stripMarker(line: string): string {
+  return line.replace(/\s*<!--\s*nh:[0-9a-z]+\s*-->\s*$/, '');
+}
+
 function clientOf(server: McpServer) {
   const c = server.server.getClientVersion();
   return c ? { name: c.name, version: c.version } : null;
@@ -76,7 +86,7 @@ export function register(server: McpServer, ctx: ToolContext): void {
       const pendingDocs = file.questions.filter((q) => q.reflection === 'Docs에 반영 대기').length;
       const recheck = file.questions.filter((q) => q.reflection === '재확인 필요').length;
       const parts = [`열린 질문 ${counts.open}개, 보류 ${counts.deferred}개, 답함 ${counts.answered}개`];
-      if (pendingDocs > 0) parts.push(`Docs에 반영 대기 ${pendingDocs}건`);
+      if (pendingDocs > 0) parts.push(`Docs에 반영 대기 ${pendingDocs}건(반영 미리보기에서 저장된 편집 계획을 다시 볼 수 있어요)`);
       if (recheck > 0) parts.push(`재확인 필요 ${recheck}건`);
       if (exp.expired.length > 0) parts.push(`근거가 사라져 닫은 질문 ${exp.expired.length}개`);
       return okResult(`${parts.join(', ')}이에요.`, { counts, questions: rows, expired: exp.expired.map((q) => q.id), resurfaced: exp.resurfaced.map((q) => q.id) });
@@ -133,8 +143,8 @@ export function register(server: McpServer, ctx: ToolContext): void {
         '작가 답을 확정 기록(decisions.jsonl)한다. 반드시 먼저 "이렇게 기록할게요: … 맞나요?"로 해석을 되읽어 주고 작가가 맞다고 한 뒤에만 부른다. ' +
         'userQuote는 작가 답 메시지 원문 그대로(질문 창 답이면 고른 선택지·직접 쓴 답 글자 그대로), confirmText는 보여 준 확인 문장. "1번 예, 2번은 9화에 회수, 3번 나중에" 같은 답은 entries 여러 개로 넣는다. ' +
         '\'진행 기준\' 표 질문은 항목 하나로: "추천대로 좋아"는 useRecommendation=true, "방치 알림만 8화로, 나머지 추천대로"는 settings=[{key:"staleGap",value:8}] + useRecommendation=true, 바꿀 줄만 말하면 settings만(나머지는 표에 남음). 기준값마다 setting 결정 1건. ' +
-        '선택지와 안 맞는 항목은 기록하지 않고 되물을 문장을 돌려준다. 작가 증거는 userQuote·confirmQuote를 작가 입력 턴 기록과 대조한 결과(hook-turn)다. 승인 창(approval_mode=prompt)은 요청만 할 뿐 떴는지 알 수 없다. 문서 반영은 nh_reflect_preview → nh_reflect. ' +
-        '/ Record confirmed author answers (one decision each). Call only after reading the interpretation back and getting a yes. Requires host approval prompt.',
+        '선택지와 안 맞는 항목은 기록하지 않고 되물을 문장을 돌려준다. 질문을 보여 준 뒤 근거 문서가 바뀌었거나 사라졌으면 status=stale로 기록하지 않는다(질문을 다시 보여 준다). interpretation.action은 늘 명시한다(answer|defer|dismiss). 같은 질문을 nh_question_defer·nh_question_dismiss로 따로 또 부르지 않는다. 작가 증거는 userQuote·confirmQuote를 작가 입력 턴 기록과 대조한 결과(hook-turn)다. 승인 창(approval_mode=prompt)은 요청만 할 뿐 떴는지 알 수 없다. 문서 반영은 nh_reflect_preview → nh_reflect. ' +
+        '/ Record confirmed author answers (one decision each). Call only after reading the interpretation back and getting a yes.',
       inputSchema: {
         workspace: workspaceArg,
         userQuote: z.string().min(1).describe('작가 답 메시지 원문 그대로(질문 창 답이면 그 답 글자 그대로) / Verbatim author message or question-window answer'),
@@ -161,6 +171,8 @@ export function register(server: McpServer, ctx: ToolContext): void {
       const clarify = outcomes.filter((o) => o.status === 'clarify');
       const parts = [`${recorded}건 기록했어요.`];
       if (clarify.length > 0) parts.push(`${clarify.length}건은 다시 여쭤봐야 해요.`);
+      const stale = outcomes.filter((o) => o.status === 'stale');
+      if (stale.length > 0) parts.push(`${stale.length}건은 질문을 보여 드린 뒤 근거 문서가 바뀌어 기록하지 않았어요. 바뀐 내용으로 다시 여쭤볼게요.`);
       if (recorded > 0) parts.push('문서에 적으려면 반영 미리보기를 보여 드릴게요. 원고는 바꾸지 않아요.');
       const hooksOff = await hooksOffNotice(ws);
       if (hooksOff) parts.push(hooksOff);
@@ -195,18 +207,19 @@ export function register(server: McpServer, ctx: ToolContext): void {
       title: '질문 닫기 / Dismiss a question',
       description:
         '작가가 "그거 묻지 마"라고 한 질문을 닫는다. 근거가 새로 생기지 않으면 다시 묻지 않는다. undo=true면 작가가 닫은 질문을 다시 연다("질문 7번 다시 물어봐"). ' +
-        '호스트 승인 창(approval_mode=prompt)에서 작가가 승인해야 한다. / Dismiss (or undo) a question; requires host approval prompt.',
+        'userQuote(작가 말 원문 그대로)를 작가 입력 턴 기록과 대조해 nh_answer와 같은 방식으로 원장에 승인 증거를 남긴다. 승인 창(approval_mode=prompt)은 요청일 뿐 떴는지 알 수 없다. ' +
+        '/ Dismiss (or undo) a question; records the verbatim author quote as approval evidence.',
       inputSchema: {
         workspace: workspaceArg,
         questionId: questionRef,
-        userQuote: z.string().optional().describe('작가 말 원문 / Verbatim author message'),
+        userQuote: z.string().min(1).describe('작가가 "묻지 마"·"다시 물어봐"라고 한 말 원문 그대로(질문 창이면 그 답 글자 그대로) / Verbatim author message'),
         undo: z.boolean().optional().describe('다시 열기 / Reopen'),
       },
       annotations: { destructiveHint: false, idempotentHint: false },
     },
-    guarded(async ({ workspace, questionId, undo }) => {
+    guarded(async ({ workspace, questionId, userQuote, undo }) => {
       const ws = await ctx.resolveWorkspace(workspace);
-      const res = await dismissQuestion(ws, { questionId, ...(undo ? { undo } : {}) });
+      const res = await dismissQuestion(ws, { questionId, userQuote, client: clientOf(server), tool: 'nh_question_dismiss', ...(undo ? { undo } : {}) });
       return okResult(res.message, { question: listRow(res.question) });
     }),
   );
@@ -294,7 +307,19 @@ export function register(server: McpServer, ctx: ToolContext): void {
     guarded(async ({ workspace, questionIds, edits }) => {
       const ws = await ctx.resolveWorkspace(workspace);
       const plans = await previewReflections(ws, { ...(questionIds ? { questionIds } : {}), ...(edits ? { edits } : {}) });
-      const lines = plans.map((p) => (p.line && p.doc ? `[미리보기] ${p.doc}  + ${p.line}` : `- ${p.message}`));
+      const lines: string[] = [];
+      const batched = new Set<string>();
+      for (const p of plans) {
+        if (p.batch && p.doc) {
+          if (batched.has(p.doc)) continue;
+          batched.add(p.doc);
+          lines.push(`[미리보기] ${docName(p.doc, p.gdocs?.title)} 문서에 한 번에 적어요`, ...p.batch.added.map((l) => `  + ${stripMarker(l)}`));
+        } else if (p.line && p.doc && (p.state === 'insert' || p.state === 'replace' || p.state === 'create-doc' || p.state === 'gdocs-plan')) {
+          lines.push(`[미리보기] ${docName(p.doc, p.gdocs?.title)}  + ${p.line}`);
+        } else {
+          lines.push(`- ${p.message}`);
+        }
+      }
       const summary = plans.length === 0 ? '반영할 답이 없어요.' : `${lines.join('\n')}\n원고는 바꾸지 않아요.`;
       return okResult(summary, { plans });
     }),
@@ -308,7 +333,9 @@ export function register(server: McpServer, ctx: ToolContext): void {
         '미리보기에서 작가가 승인한 답을 작가 문서에 적는다(반영 / 고쳐서 반영(line) / 기록만(recordOnly)). previewHash가 지금 계산과 다르면 그 항목은 쓰지 않는다. ' +
         '원래 BOM·줄바꿈을 지키고 줄 끝에 숨은 위치 표시 <!-- nh:… -->를 단다. 원고는 절대 고치지 않는다. ' +
         'gdocs 모드는 core가 쓰지 않고 편집 계획(문서, 앵커 문장, 넣을 문장, requiredRevisionId)을 돌려주며 "Docs에 반영 대기"로 둔다 → google-drive로 적용 후 nh_reflect_ack. ' +
-        '작가가 반영을 승인한 메시지 원문을 userQuote로 넘기면 턴 기록과 대조해 승인 증거로 남긴다(승인 창은 요청만 함). / Write approved previews into author docs; gdocs returns an edit plan. Requires approval prompt.',
+        '이미 대기 중인 답은 저장된 계획을 다시 돌려주고(문서 판본이 계획과 같을 때), 판본이 바뀌었으면 미리보기부터 다시 한다. ' +
+        '같은 문서에 여러 답을 적으면 미리보기의 묶음(batch) 그대로 한 번에 적는다. 답한 뒤 근거 문서가 바뀌었으면 status=stale로 쓰지 않는다(질문을 다시 보여 준다). ' +
+        '작가가 반영을 승인한 메시지 원문을 userQuote로 넘기면 턴 기록과 대조해 승인 증거로 남긴다(승인 창은 요청일 뿐 떴는지 알 수 없다). / Write approved previews into author docs; gdocs returns an edit plan.',
       inputSchema: {
         workspace: workspaceArg,
         items: z
@@ -350,9 +377,10 @@ export function register(server: McpServer, ctx: ToolContext): void {
     {
       title: 'Docs 반영 완료 알림 / Acknowledge Docs reflection',
       description:
-        'gdocs 모드에서 nh_reflect의 편집 계획을 google-drive로 적용한 뒤 새 revisionId를 알려 "Docs에 반영 대기"를 "반영됨"으로 바꾼다. ' +
-        '쓰기가 거절됐으면 failed=true(대기 유지). 호스트 승인 창(approval_mode=prompt) 필요. ' +
-        '/ Mark a pending Google Docs reflection as applied (or failed). Requires approval prompt.',
+        'gdocs 모드에서 nh_reflect의 편집 계획을 google-drive로 적용하고 고친 문서를 nh_source_put으로 넘긴 뒤 새 revisionId를 알린다. ' +
+        '새 승인 증거가 아니라 nh_reflect 때 받은 승인의 마무리 확인이다(작가 말을 따로 받지 않는다). ' +
+        '그 판본 본문이 등록돼 있고 반영 문장이 들어 있을 때만 "반영됨"(result=verified)으로 바꾸고, 본문이 아직 없으면 cache-unavailable, 문장이 없으면 not-found로 대기를 유지한다. ' +
+        '쓰기가 거절됐으면 failed=true(대기 유지). / Verify a pending Google Docs reflection against the registered revision (no new approval evidence).',
       inputSchema: {
         workspace: workspaceArg,
         questionId: z.string().min(1),
@@ -364,7 +392,7 @@ export function register(server: McpServer, ctx: ToolContext): void {
     guarded(async ({ workspace, questionId, revisionId, failed }) => {
       const ws = await ctx.resolveWorkspace(workspace);
       const res = await ackReflection(ws, { questionId, revisionId, ...(failed ? { failed } : {}) });
-      return okResult(res.message, { question: listRow(res.question), verified: res.verified });
+      return okResult(res.message, { question: listRow(res.question), verified: res.verified, result: res.result });
     }),
   );
 }

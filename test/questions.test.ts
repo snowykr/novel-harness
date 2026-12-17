@@ -145,7 +145,7 @@ describe('질문 수명(raise·dedup·재질문·만료)', () => {
       evidence: [await loc(ws, '원고/3화.md', '단장이 고개를 끄덕이자 사내들이 흩어졌다.'), ...extra],
     });
     const [q] = (await raiseQuestions(ws, [await identity()])).raised;
-    await dismissQuestion(ws, { questionId: q!.id });
+    await dismissQuestion(ws, { questionId: q!.id, userQuote: '그거 묻지 마' });
     for (let i = 0; i < 5; i++) {
       const r = await raiseQuestions(ws, [await identity()]);
       expect(r.raised).toHaveLength(0);
@@ -158,7 +158,7 @@ describe('질문 수명(raise·dedup·재질문·만료)', () => {
     // undo
     const again = await raiseQuestions(ws, [await identity([await loc(ws, '원고/5화.md', '단장은 편지를 읽고 나서 한동안 말이 없었다.')])]);
     expect(again.raised).toHaveLength(0);
-    const u = await dismissQuestion(ws, { questionId: q!.id, undo: true });
+    const u = await dismissQuestion(ws, { questionId: q!.id, undo: true, userQuote: '질문 1번 다시 물어봐' });
     expect(u.question.status).toBe('open');
   });
 

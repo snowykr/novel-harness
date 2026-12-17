@@ -2,8 +2,11 @@
  * 질문 레인 공통 도우미(question-loop.md §2). 질문함 읽기·쓰기는 core `loadQuestions`/`saveQuestions`를
  * 작품 락 안에서 쓴다.
  */
+import { promises as fs } from 'node:fs';
 import path from 'node:path';
+import { NhError } from '../core/errors.js';
 import { withLock } from '../core/fsx.js';
+import { fromPosixRel } from '../core/paths.js';
 import { loadQuestions, saveQuestions } from '../core/questions-file.js';
 import { loadRegistry } from '../core/sources.js';
 import type { Locator, Question, QuestionsFile, SourceRegistry } from '../core/types.js';
@@ -133,7 +136,62 @@ export const STATUS_KO: Record<Question['status'], string> = {
   dismissed: '닫힘',
 };
 
-/** 작가 문서 중 질문 답을 적어도 되는 곳(원고/는 절대 아님). */
+/** 질문 답을 적어도 되는 최상위 폴더(원고/는 절대 아님). */
+export const REFLECTABLE_DIRS = ['설정집', '줄거리'] as const;
+
+/** 문서 경로를 '/' 구분 + NFC로 맞춘다(윈도우 '\\' 포함). */
+export function normalizeDocRel(doc: string): string {
+  return doc.normalize('NFC').replace(/\\/g, '/');
+}
+
+/** 작가 문서 중 질문 답을 적어도 되는 곳(표시 경로만 본다. 쓰기 전에는 assertReflectablePath로 실제 경로를 확인한다). */
 export function isReflectableDoc(doc: string): boolean {
-  return doc.startsWith('설정집/') || doc.startsWith('줄거리/');
+  const parts = normalizeDocRel(doc).split('/');
+  if (parts.length < 2 || parts.some((p) => p === '' || p === '.' || p === '..')) return false;
+  return (REFLECTABLE_DIRS as readonly string[]).includes(parts[0]!);
+}
+
+function notReflectable(doc: string, why: string): NhError {
+  return new NhError('doc-not-reflectable', `'${path.posix.basename(normalizeDocRel(doc))}' 문서에는 적지 않아요(${why}). 설정집이나 줄거리 문서를 골라 주세요.`);
+}
+
+/**
+ * 로컬 쓰기 전 대상 경로를 확인하고 절대경로를 돌려준다. 미리보기와 쓰기 직전에 모두 부른다.
+ * - 구분자를 '/'로 맞추고 첫 조각이 설정집·줄거리여야 한다.
+ * - 작업 폴더 아래 조각을 하나씩 lstat해 링크(심볼릭 링크·윈도우 정션)가 하나라도 있으면 거부한다.
+ * - 있는 가장 깊은 조각의 실제 경로가 허용 폴더의 실제 경로 안에 있어야 한다.
+ */
+export async function assertReflectablePath(root: string, doc: string): Promise<string> {
+  const rel = normalizeDocRel(doc);
+  if (!isReflectableDoc(rel)) throw notReflectable(doc, '원고나 작가 문서 밖이에요');
+  const parts = rel.split('/');
+  let abs: string;
+  try {
+    abs = fromPosixRel(root, rel);
+  } catch {
+    throw notReflectable(doc, '잘못된 경로예요');
+  }
+  let deepest = root;
+  for (let i = 1; i <= parts.length; i++) {
+    const p = path.join(root, ...parts.slice(0, i));
+    let st;
+    try {
+      st = await fs.lstat(p);
+    } catch (err) {
+      if ((err as { code?: string }).code === 'ENOENT') break;
+      throw err;
+    }
+    if (st.isSymbolicLink()) throw notReflectable(doc, '다른 곳으로 이어진 폴더나 파일이에요');
+    if (i < parts.length && !st.isDirectory()) throw notReflectable(doc, '잘못된 경로예요');
+    if (i === parts.length && !st.isFile()) throw notReflectable(doc, '문서 파일이 아니에요');
+    deepest = p;
+  }
+  if (deepest !== root) {
+    const realRoot = (await fs.realpath(root)).normalize('NFC');
+    const allowed = path.join(realRoot, parts[0]!).normalize('NFC');
+    const real = (await fs.realpath(deepest)).normalize('NFC');
+    const back = path.relative(allowed, real);
+    if (back === '..' || back.startsWith(`..${path.sep}`) || path.isAbsolute(back)) throw notReflectable(doc, '허용된 폴더 밖이에요');
+  }
+  return abs;
 }

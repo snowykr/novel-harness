@@ -10,7 +10,7 @@ import { NhError } from '../core/errors.js';
 import { exists, readAuthorFile, withLock, writeAuthorFile, type TextFormat } from '../core/fsx.js';
 import { normalizeText, sha256, stableHash } from '../core/hash.js';
 import { computeIndex } from '../core/index-build.js';
-import { appendReflectDecisionUnlocked, readDecisions, toolApproval } from '../core/ledger.js';
+import { appendReflectDecisionUnlocked, harnessVersionChain, readDecisions, toolApproval } from '../core/ledger.js';
 import { turnEvidence } from '../hooks/turns.js';
 import { fromPosixRel } from '../core/paths.js';
 import { loadQuestions, saveQuestions } from '../core/questions-file.js';
@@ -25,11 +25,20 @@ import {
 } from '../core/types.js';
 import { applyWithHistory, NH_PATHS, type Workspace } from '../core/workspace.js';
 import { InterpretationSchema, type Interpretation } from './answer.js';
-import { chapterOfQuestion, isReflectableDoc, monthDay, mutateQuestions, primaryLocator, shortText } from './common.js';
+import {
+  assertReflectablePath,
+  chapterOfQuestion,
+  isReflectableDoc,
+  monthDay,
+  mutateQuestions,
+  normalizeDocRel,
+  primaryLocator,
+  shortText,
+} from './common.js';
 import { formatSettingValue, SETTING_NAMES } from './settings.js';
 
 export type ReflectState =
-  | 'insert' | 'replace' | 'create-doc' | 'already' | 'lost' | 'needs-target' | 'not-answered' | 'gdocs-plan' | 'pending' | 'record-only';
+  | 'insert' | 'replace' | 'create-doc' | 'already' | 'lost' | 'needs-target' | 'not-answered' | 'gdocs-plan' | 'pending' | 'record-only' | 'stale';
 
 export interface LineEdit {
   /** 정규화(LF) 줄 배열의 위치(0부터). */
@@ -71,7 +80,12 @@ export interface ReflectPlan {
   previewHash?: string;
   edit?: LineEdit;
   gdocs?: GdocsEditPlan;
+  /** 같은 문서에 한 번에 적는 답들(둘 이상일 때). previewHash는 묶음 전체의 해시이고, added는 문서에 실제로 들어갈 줄(문서 순서). */
+  batch?: { questionIds: string[]; added: string[] };
 }
+
+/** 질문 답을 적어도 되는 문서 종류(원고·아이디어는 아님). */
+const REFLECTABLE_KINDS = new Set<SourceDocMeta['kind']>(['설정집', '줄거리']);
 
 // ───────────────────────── 문서 목록 ─────────────────────────
 
@@ -109,6 +123,8 @@ interface Ctx {
   catalog: CatalogDoc[];
   obs: Map<string, Observation>;
   decisions: Map<string, Decision>;
+  /** nh 반영으로만 이어진 판본 이동을 따라간다. */
+  chain: (doc: string, version: string) => string;
 }
 
 async function makeCtx(ws: Workspace): Promise<Ctx> {
@@ -121,6 +137,7 @@ async function makeCtx(ws: Workspace): Promise<Ctx> {
     catalog: catalogOf(reg, gdocs),
     obs: new Map(index.observations.map((o) => [o.id, o])),
     decisions: new Map(decisions.map((d) => [d.id, d])),
+    chain: harnessVersionChain(decisions),
   };
 }
 
@@ -221,9 +238,11 @@ type Target =
   | { doc: string; exists: boolean; mode: 'end' }
   | { doc: string; exists: boolean; mode: 'before'; quote: string };
 
+/** 이름(확장자 뺼 파일 이름·gdocs 제목)이 같은 문서. 둘 이상이면 고르지 않는다(추측해서 엉뚱한 문서에 쓰지 않게). */
 function findByBase(ctx: Ctx, base: string, kind?: SourceDocMeta['kind']): CatalogDoc | undefined {
   const b = base.normalize('NFC');
-  return ctx.catalog.find((d) => d.base === b && (!kind || d.kind === kind));
+  const found = ctx.catalog.filter((d) => d.base === b && (!kind || d.kind === kind));
+  return found.length === 1 ? found[0] : undefined;
 }
 
 /** 기본 경로 문서(예: 줄거리/복선.md). 로컬은 디스크에 있으면 있는 것(아직 등록 전이어도), gdocs는 같은 제목의 문서. */
@@ -237,12 +256,23 @@ async function defaultDoc(ctx: Ctx, rel: string): Promise<{ doc: string; exists:
 
 async function resolveTarget(ctx: Ctx, q: Question, it: Interpretation): Promise<Target | { needs: string }> {
   if (it.reflect) {
-    const doc = it.reflect.doc.normalize('NFC');
-    const cat = ctx.catalog.find((d) => d.id === doc) ?? (ctx.gdocs ? findByBase(ctx, baseName(doc)) : undefined);
-    const id = cat?.id ?? doc;
-    if (!ctx.gdocs && !isReflectableDoc(id)) return { needs: `원고나 작가 문서 밖(${doc})에는 적지 않아요. 설정집/이나 줄거리/ 문서를 골라 주세요.` };
-    if (ctx.gdocs && !cat) return { needs: `Google 문서에서 '${baseName(doc)}' 문서를 찾지 못했어요. 어느 문서에 적을지 알려 주세요.` };
-    const ex = ctx.gdocs ? true : await exists(fromPosixRel(ctx.ws.root, id));
+    const doc = normalizeDocRel(it.reflect.doc);
+    let id: string;
+    let ex: boolean;
+    if (ctx.gdocs) {
+      // Google 문서: id 또는 제목이 딱 하나로 가리키는 설정집·줄거리 문서여야 한다(원고 문서는 절대 아님).
+      const byId = ctx.catalog.filter((d) => d.id === doc);
+      const matches = byId.length > 0 ? byId : ctx.catalog.filter((d) => d.base === baseName(doc));
+      if (matches.length === 0) return { needs: `Google 문서에서 '${baseName(doc)}' 문서를 찾지 못했어요. 어느 문서에 적을지 알려 주세요.` };
+      if (matches.length > 1) return { needs: `'${baseName(doc)}' 이름의 Google 문서가 여러 개예요. 어느 문서에 적을지 더 자세히 알려 주세요.` };
+      if (!REFLECTABLE_KINDS.has(matches[0]!.kind)) return { needs: `'${baseName(doc)}'은(는) 설정집이나 줄거리 문서가 아니라 적지 않아요. 설정집이나 줄거리 문서를 골라 주세요.` };
+      id = matches[0]!.id;
+      ex = true;
+    } else {
+      id = ctx.catalog.find((d) => d.id === doc)?.id ?? doc;
+      if (!isReflectableDoc(id)) return { needs: `'${baseName(doc)}'은(는) 원고나 작가 문서 밖이라 적지 않아요. 설정집이나 줄거리 문서를 골라 주세요.` };
+      ex = await exists(fromPosixRel(ctx.ws.root, id));
+    }
     return it.reflect.section ? { doc: id, exists: ex, mode: 'section', section: it.reflect.section } : { doc: id, exists: ex, mode: 'end' };
   }
   const entityId = 'entity' in q.target ? q.target.entity : undefined;
@@ -298,7 +328,8 @@ async function resolveTarget(ctx: Ctx, q: Question, it: Interpretation): Promise
     case 'classify': {
       if (!('locator' in q.target)) return { needs: '분류할 단락을 찾지 못했어요.' };
       const doc = q.target.locator.doc;
-      if (!ctx.gdocs && !isReflectableDoc(doc)) return { needs: '원고에는 적지 않아요. 문서 이동은 따로 제안할게요.' };
+      const reflectable = ctx.gdocs ? REFLECTABLE_KINDS.has(ctx.catalog.find((d) => d.id === doc)?.kind ?? '원고') : isReflectableDoc(doc);
+      if (!reflectable) return { needs: '원고에는 적지 않아요. 문서 이동은 따로 제안할게요.' };
       return { doc, exists: true, mode: 'before', quote: q.target.locator.quote };
     }
   }
@@ -469,8 +500,28 @@ async function planFor(ctx: Ctx, q: Question, lineOverride?: string): Promise<Re
   if (!line) return { ...head, state: 'needs-target', message: '반영 문장이 비어 있어요.' };
   const prev = q.reflectedTo[0];
 
+  let drifted = false;
   if (q.reflection === 'Docs에 반영 대기' && q.reflectionPending) {
-    return { ...head, state: 'pending', message: 'Docs에 반영 대기 중이에요. 편집 후 nh_reflect_ack로 알려 주세요.', doc: q.reflectionPending.doc, line };
+    const p = q.reflectionPending;
+    const quote = prev?.quote ?? line;
+    const saved = savedGdocsPlan(ctx, p);
+    if (saved) {
+      return {
+        ...head,
+        state: 'pending',
+        doc: p.doc,
+        line: quote,
+        anchor: saved.namedRange,
+        gdocs: saved,
+        message: `Docs에 반영 대기 중이에요. Google 문서 '${saved.title ?? baseName(p.doc)}'에 저장된 계획대로 넣은 뒤 알려 주세요.`,
+      };
+    }
+    // 계획을 만든 뒤 문서 판본이 바뀜: 이미 들어갔으면 완료 확인만, 아니면 지금 문서로 계획을 다시 만든다.
+    const lines = ctx.catalog.some((d) => d.id === p.doc) ? await docLines(ctx, p.doc) : null;
+    if (lines && lines.some((l) => stripAnchor(l) === quote)) {
+      return { ...head, state: 'pending', doc: p.doc, line: quote, message: '문장이 이미 Google 문서에 들어간 것 같아요. 반영을 마친 새 판본으로 완료를 알려 주세요.' };
+    }
+    drifted = true;
   }
   if ((q.reflection === '반영됨' || q.reflection === '재확인 필요') && prev && (prev.anchor === anchor || prev.anchor === `nh-${anchor.slice(3)}`)) {
     const loc = await locateReflection(ctx, prev);
@@ -495,12 +546,25 @@ async function planFor(ctx: Ctx, q: Question, lineOverride?: string): Promise<Re
     };
   }
 
+  const drift = await basisDrift(ctx, q);
+  if (drift.length > 0) {
+    return {
+      ...head,
+      state: 'stale',
+      line,
+      message: `답한 뒤 근거 문서(${drift.map((d) => `'${baseName(d)}'`).join(', ')})가 바뀌었어요. 바뀐 내용으로 질문을 다시 보여 드릴게요.`,
+    };
+  }
+
   const target = await resolveTarget(ctx, q, it);
   if ('needs' in target) return { ...head, state: 'needs-target', message: target.needs, line };
   const section = target.mode === 'promise' ? target.label : target.mode === 'section' ? target.section : undefined;
 
   if (ctx.gdocs) {
-    const cat = ctx.catalog.find((d) => d.id === target.doc)!;
+    const cat = ctx.catalog.find((d) => d.id === target.doc);
+    if (!cat || !cat.meta.gdocs || !REFLECTABLE_KINDS.has(cat.kind)) {
+      return { ...head, state: 'needs-target', message: '설정집이나 줄거리 Google 문서에만 적어요. 원고에는 적지 않아요. 어느 문서에 적을지 알려 주세요.', line };
+    }
     const lines = (await docLines(ctx, target.doc)) ?? [];
     const named = `nh-${anchor.slice(3)}`;
     const edit = computeEdit(lines, target, line);
@@ -525,7 +589,7 @@ async function planFor(ctx: Ctx, q: Question, lineOverride?: string): Promise<Re
       anchor: named,
       base: cat.meta.gdocs!.revisionId,
       gdocs: gd,
-      message: `Google 문서 '${cat.meta.title ?? cat.id}'에 넣을 문장이에요. 승인하면 편집 계획을 드릴게요.`,
+      message: `${drifted ? '전에 만든 편집 계획 뒤로 문서가 바뀌어 계획을 다시 만들었어요. ' : ''}Google 문서 '${cat.meta.title ?? baseName(cat.id)}'에 넣을 문장이에요. 승인하면 편집 계획을 드릴게요.`,
       ...(section ? { section } : {}),
     };
     plan.previewHash = stableHash({ q: q.id, d: decision.id, gd, line });
@@ -533,7 +597,13 @@ async function planFor(ctx: Ctx, q: Question, lineOverride?: string): Promise<Re
   }
 
   const fullLine = `${line} <!-- ${anchor} -->`;
-  const abs = fromPosixRel(ctx.ws.root, target.doc);
+  let abs: string;
+  try {
+    abs = await assertReflectablePath(ctx.ws.root, target.doc);
+  } catch (err) {
+    if (err instanceof NhError) return { ...head, state: 'needs-target', message: err.message, line };
+    throw err;
+  }
   let bytes: Buffer | null = null;
   let lines: string[];
   if (target.exists) {
@@ -580,7 +650,43 @@ async function planFor(ctx: Ctx, q: Question, lineOverride?: string): Promise<Re
     ...(section ? { section } : {}),
   };
   plan.previewHash = stableHash({ q: q.id, d: decision.id, doc: target.doc, base, edit, state });
+  TARGETS.set(plan, target);
   return plan;
+}
+
+/** 로컬 계획의 대상 위치(같은 문서에 여러 답을 한 번에 적을 때 다시 계산하려고 둔다). */
+const TARGETS = new WeakMap<ReflectPlan, Target>();
+
+/** 저장된 gdocs 편집 계획. 등록된 문서 판본이 계획의 requiredRevisionId와 같을 때만 돌려준다. */
+function savedGdocsPlan(ctx: Ctx, p: NonNullable<Question['reflectionPending']>): GdocsEditPlan | null {
+  const cat = ctx.catalog.find((d) => d.id === p.doc);
+  const g = cat?.meta.gdocs;
+  if (!cat || !g || !REFLECTABLE_KINDS.has(cat.kind) || !p.requiredRevisionId || g.revisionId !== p.requiredRevisionId || !p.namedRange) return null;
+  return {
+    docId: cat.id,
+    fileId: g.fileId,
+    ...(g.tabId ? { tabId: g.tabId } : {}),
+    ...(cat.meta.title ? { title: cat.meta.title } : {}),
+    ...(p.anchorText !== undefined ? { anchorText: p.anchorText } : {}),
+    insertText: p.insertText,
+    requiredRevisionId: p.requiredRevisionId,
+    namedRange: p.namedRange,
+  };
+}
+
+/** 답 결정의 근거 문서 중 그 뒤로 바뀐 것(nh 반영으로만 바뀐 건 제외). 진행 기준 표는 줄마다의 결정을 본다. */
+async function basisDrift(ctx: Ctx, q: Question): Promise<string[]> {
+  const ids = q.kind === 'timing' && q.settingRows?.length ? q.settingRows.map((r) => r.decided?.decisionId) : [q.decisionId];
+  const out = new Set<string>();
+  for (const id of ids) {
+    const d = id ? ctx.decisions.get(id) : undefined;
+    if (!d) continue;
+    for (const [doc, v] of Object.entries(d.basis.docVersions)) {
+      const cur = await currentVersion(ctx.ws, doc, ctx.reg);
+      if (cur === null || (cur !== v && cur !== ctx.chain(doc, v))) out.add(doc);
+    }
+  }
+  return [...out].sort();
 }
 
 export interface PreviewInput {
@@ -597,16 +703,96 @@ function pickQuestions(file: { questions: Question[] }, ids?: string[]): Questio
       return q;
     });
   }
-  return file.questions.filter((q) => q.status === 'answered' && (q.reflection === '미반영' || q.reflection === undefined || q.reflection === '재확인 필요'));
+  return file.questions.filter(
+    (q) => q.status === 'answered' && (q.reflection === '미반영' || q.reflection === undefined || q.reflection === '재확인 필요' || q.reflection === 'Docs에 반영 대기'),
+  );
 }
 
-/** 반영 미리보기(읽기 전용). 반영 대상이 없으면 빈 목록. */
+/** 로컬 문서에 쓰는 계획(같은 문서에 여러 답이면 한 번에 적는다). */
+function isLocalWrite(plan: ReflectPlan): boolean {
+  return (plan.state === 'insert' || plan.state === 'replace' || plan.state === 'create-doc') && !!plan.doc && TARGETS.has(plan);
+}
+
+/** 같은 문서 계획들을 질문 id 순으로 하나씩 적용한 결과(제목을 보고 넣으므로 같은 복선 제목은 한 번만 생긴다). */
+function composeDoc(base: string[], members: ReflectPlan[]): { lines: string[]; added: string[] } | { needs: string } {
+  const exists = members.every((m) => m.state !== 'create-doc');
+  let lines = exists ? [...base] : [];
+  let created = exists;
+  const removed = new Set<number>();
+  for (const m of members) {
+    const target = TARGETS.get(m)!;
+    const full = m.fullLine!;
+    if (!created) {
+      lines = newDocLines(target, full);
+      created = true;
+      continue;
+    }
+    if (m.state === 'replace') {
+      const old = base[m.edit!.at]!;
+      const i = lines.indexOf(old);
+      if (i === -1) return { needs: '바꿀 이전 답 문장을 찾지 못했어요. 미리보기를 다시 보여 드릴게요.' };
+      lines.splice(i, 1, full);
+      removed.add(m.edit!.at);
+      continue;
+    }
+    const e = computeEdit(lines, target, full);
+    if ('needs' in e) return e;
+    lines.splice(e.at, e.deleteCount, ...e.insert);
+  }
+  // 원래 문서에 없던 줄(문서 순서). 바꾼 줄의 옛 문장은 건너뛴다.
+  const added: string[] = [];
+  const kept = exists ? base.filter((_, i) => !removed.has(i)) : [];
+  let j = 0;
+  for (const l of lines) {
+    if (j < kept.length && l === kept[j]) j++;
+    else added.push(l);
+  }
+  return { lines, added };
+}
+
+function batchHash(doc: string, members: ReflectPlan[], lines: string[]): string {
+  return stableHash({ doc, members: members.map((m) => m.previewHash), lines });
+}
+
+async function readBaseLines(abs: string, exists: boolean): Promise<string[]> {
+  if (!exists) return [];
+  const f = await readAuthorFile(abs);
+  return normalizeText(f.decoded).split('\n');
+}
+
+function byQuestionId<T extends { questionId: string }>(a: T, b: T): number {
+  return a.questionId < b.questionId ? -1 : a.questionId > b.questionId ? 1 : 0;
+}
+
+/** 반영 미리보기(읽기 전용). 반영 대상이 없으면 빈 목록. 같은 문서에 둘 이상 적으면 한 번에 적을 결과를 batch로 보여 준다. */
 export async function previewReflections(ws: Workspace, input: PreviewInput = {}): Promise<ReflectPlan[]> {
   const [ctx, file] = await Promise.all([makeCtx(ws), loadQuestions(ws)]);
   const edits = new Map((input.edits ?? []).map((e) => [e.questionId, e.line]));
   const out: ReflectPlan[] = [];
   for (const q of pickQuestions(file, input.questionIds)) {
     out.push(await planFor(ctx, q, edits.get(q.id) ?? (q.displayNo !== undefined ? edits.get(String(q.displayNo)) : undefined)));
+  }
+  const groups = new Map<string, ReflectPlan[]>();
+  for (const p of out.filter(isLocalWrite)) {
+    if (!groups.has(p.doc!)) groups.set(p.doc!, []);
+    groups.get(p.doc!)!.push(p);
+  }
+  for (const [doc, members] of groups) {
+    if (members.length < 2) continue;
+    members.sort(byQuestionId);
+    const base = await readBaseLines(fromPosixRel(ws.root, doc), members.every((m) => m.state !== 'create-doc'));
+    const res = composeDoc(base, members);
+    const hash = 'needs' in res ? undefined : batchHash(doc, members, res.lines);
+    for (const m of members) {
+      if ('needs' in res) {
+        Object.assign(m, { state: 'needs-target', message: res.needs });
+        delete m.previewHash;
+        continue;
+      }
+      m.previewHash = hash!;
+      m.batch = { questionIds: members.map((x) => x.questionId), added: res.added };
+      m.message = `${baseName(doc)} 문서에 답 ${members.length}건을 한 번에 적을게요.`;
+    }
   }
   return out;
 }
@@ -622,7 +808,7 @@ export interface ReflectItem {
 
 export interface ReflectOutcome {
   questionId: string;
-  status: 'reflected' | 'record-only' | 'already' | 'pending' | 'recheck' | 'error';
+  status: 'reflected' | 'record-only' | 'already' | 'pending' | 'recheck' | 'stale' | 'error';
   message: string;
   doc?: string;
   line?: string;
@@ -637,6 +823,7 @@ export interface ReflectResult {
 
 /**
  * 승인된 미리보기를 반영한다. 작품 락 안에서 미리보기를 다시 계산해 previewHash가 다르면 그 항목은 쓰지 않는다.
+ * 같은 문서에 여러 답을 적으면 미리보기와 같은 방식으로 한 번에 계산하고, 그 묶음 해시가 맞을 때만 그 결과를 그대로 쓴다.
  * 로컬: 대상 문서 + 질문함을 한 기록으로 남긴다. gdocs: 편집 계획을 돌려주고 'Docs에 반영 대기'로 둔다.
  */
 export async function applyReflections(ws: Workspace, items: ReflectItem[], opts: { userQuote?: string } = {}): Promise<ReflectResult> {
@@ -645,7 +832,7 @@ export async function applyReflections(ws: Workspace, items: ReflectItem[], opts
     const ctx = await makeCtx(ws);
     const file = await loadQuestions(ws);
     const outcomes: ReflectOutcome[] = [];
-    const byDoc = new Map<string, { plan: ReflectPlan; q: Question }[]>();
+    const candidates = new Map<string, { plan: ReflectPlan; q: Question; hash: string | undefined }[]>();
     let dirty = false;
 
     for (const item of items) {
@@ -656,6 +843,7 @@ export async function applyReflections(ws: Workspace, items: ReflectItem[], opts
           continue;
         }
         q.reflection = '기록만';
+        delete q.reflectionPending;
         dirty = true;
         outcomes.push({ questionId: q.id, status: 'record-only', message: '기록만 남겼어요(문서 미반영).' });
         continue;
@@ -675,19 +863,31 @@ export async function applyReflections(ws: Workspace, items: ReflectItem[], opts
           dirty = true;
           outcomes.push({ questionId: q.id, status: 'recheck', message: plan.message });
           continue;
+        case 'pending':
+          outcomes.push({
+            questionId: q.id,
+            status: 'pending',
+            message: plan.message,
+            ...(plan.doc ? { doc: plan.doc } : {}),
+            ...(plan.line ? { line: plan.line } : {}),
+            ...(plan.gdocs ? { gdocs: plan.gdocs } : {}),
+          });
+          continue;
+        case 'stale':
+          outcomes.push({ questionId: q.id, status: 'stale', message: plan.message });
+          continue;
         case 'needs-target':
         case 'not-answered':
-        case 'pending':
-          outcomes.push({ questionId: q.id, status: plan.state === 'pending' ? 'pending' : 'error', message: plan.message });
+          outcomes.push({ questionId: q.id, status: 'error', message: plan.message });
           continue;
         default:
           break;
       }
-      if (!item.previewHash || item.previewHash !== plan.previewHash) {
-        outcomes.push({ questionId: q.id, status: 'error', message: '미리보기 뒤에 문서나 답이 바뀌었어요. 미리보기를 다시 보여 드릴게요.' });
-        continue;
-      }
       if (plan.state === 'gdocs-plan') {
+        if (!item.previewHash || item.previewHash !== plan.previewHash) {
+          outcomes.push({ questionId: q.id, status: 'error', message: '미리보기 뒤에 문서나 답이 바뀌었어요. 미리보기를 다시 보여 드릴게요.' });
+          continue;
+        }
         q.reflection = 'Docs에 반영 대기';
         q.reflectionPending = {
           doc: plan.doc!,
@@ -698,15 +898,47 @@ export async function applyReflections(ws: Workspace, items: ReflectItem[], opts
         };
         q.reflectedTo = [{ doc: plan.doc!, quote: plan.line!, anchor: plan.gdocs!.namedRange }];
         dirty = true;
-        outcomes.push({ questionId: q.id, status: 'pending', message: 'Google 문서에 아래 계획대로 넣은 뒤 nh_reflect_ack로 알려 주세요.', doc: plan.doc!, line: plan.line!, gdocs: plan.gdocs! });
+        outcomes.push({ questionId: q.id, status: 'pending', message: 'Google 문서에 아래 계획대로 넣은 뒤 알려 주세요.', doc: plan.doc!, line: plan.line!, gdocs: plan.gdocs! });
         continue;
       }
-      if (!isReflectableDoc(plan.doc!)) {
+      if (!isLocalWrite(plan) || !isReflectableDoc(plan.doc!)) {
         outcomes.push({ questionId: q.id, status: 'error', message: '원고에는 적지 않아요.' });
         continue;
       }
-      if (!byDoc.has(plan.doc!)) byDoc.set(plan.doc!, []);
-      byDoc.get(plan.doc!)!.push({ plan, q });
+      if (!candidates.has(plan.doc!)) candidates.set(plan.doc!, []);
+      candidates.get(plan.doc!)!.push({ plan, q, hash: item.previewHash });
+    }
+
+    // 문서별로 한 번에 계산한다: 미리보기와 같은 순서(질문 id)·같은 해시여야 그 결과를 쓴다.
+    const byDoc = new Map<string, { list: { plan: ReflectPlan; q: Question }[]; lines: string[]; base: string | null; creating: boolean }>();
+    for (const [doc, list] of candidates) {
+      list.sort((a, b) => byQuestionId(a.plan, b.plan));
+      const members = list.map((x) => x.plan);
+      const reject = (message: string) => {
+        for (const { q } of list) outcomes.push({ questionId: q.id, status: 'error', message });
+      };
+      let abs: string;
+      try {
+        abs = await assertReflectablePath(ws.root, doc);
+      } catch (err) {
+        if (err instanceof NhError) {
+          reject(err.message);
+          continue;
+        }
+        throw err;
+      }
+      const creating = members.some((m) => m.state === 'create-doc');
+      const res = composeDoc(await readBaseLines(abs, !creating), members);
+      if ('needs' in res) {
+        reject(res.needs);
+        continue;
+      }
+      const expected = members.length > 1 ? batchHash(doc, members, res.lines) : members[0]!.previewHash;
+      if (list.some((x) => !x.hash || x.hash !== expected)) {
+        reject('미리보기 뒤에 문서나 답이 바뀌었어요. 미리보기를 다시 보여 드릴게요.');
+        continue;
+      }
+      byDoc.set(doc, { list: list.map(({ plan, q }) => ({ plan, q })), lines: res.lines, base: members[0]!.base ?? null, creating });
     }
 
     const written = [...byDoc.keys()];
@@ -714,7 +946,8 @@ export async function applyReflections(ws: Workspace, items: ReflectItem[], opts
       if (dirty) await saveQuestions(ws, file);
       return { outcomes, written };
     }
-    const labels = [...byDoc.values()].flat().map(({ q }) => shortText(q.answer?.text ?? q.question, 20));
+    const all = [...byDoc.values()].flatMap((g) => g.list);
+    const labels = all.map(({ q }) => shortText(q.answer?.text ?? q.question, 20));
     const title = `작가 답변 반영: ${labels.slice(0, 2).join(', ')}${labels.length > 2 ? ` 외 ${labels.length - 2}건` : ''}`;
     const previousVersions: Record<string, string> = {};
     const history = await applyWithHistory(ws, { title, nhOp: 'reflect', paths: [...written, NH_PATHS.questions, NH_PATHS.decisions] }, async () => {
@@ -723,35 +956,26 @@ export async function applyReflections(ws: Workspace, items: ReflectItem[], opts
         const v = await currentVersion(ws, doc, reg);
         if (v !== null) previousVersions[doc] = v;
       }
-      for (const [doc, list] of byDoc) {
-        const abs = fromPosixRel(ws.root, doc);
-        let lines: string[] = [];
+      for (const [doc, group] of byDoc) {
+        // 쓰기 직전에 경로를 다시 확인한다(미리보기 뒤에 링크로 바뀌었을 수 있다).
+        const abs = await assertReflectablePath(ws.root, doc);
         let format: TextFormat = { bom: false, eol: '\n', unicode: 'NFC' };
-        const creating = list.some(({ plan }) => plan.state === 'create-doc');
-        if (!creating) {
+        if (!group.creating) {
           const f = await readAuthorFile(abs);
-          if (sha256(f.bytes) !== list[0]!.plan.base) throw new NhError('basis-stale', `${doc}이(가) 방금 바뀌었어요. 미리보기를 다시 보여 드릴게요.`);
+          if (sha256(f.bytes) !== group.base) throw new NhError('basis-stale', `${baseName(doc)} 문서가 방금 바뀌었어요. 미리보기를 다시 보여 드릴게요.`);
           format = f.format;
-          lines = normalizeText(f.decoded).split('\n');
         } else if (await exists(abs)) {
-          throw new NhError('basis-stale', `${doc}이(가) 방금 생겼어요. 미리보기를 다시 보여 드릴게요.`);
+          throw new NhError('basis-stale', `${baseName(doc)} 문서가 방금 생겼어요. 미리보기를 다시 보여 드릴게요.`);
         } else {
           await fs.mkdir(path.dirname(abs), { recursive: true });
+          await assertReflectablePath(ws.root, doc);
         }
-        if (creating) {
-          // 새 문서에 여러 답: 첫 답으로 문서를 만들고 나머지는 끝에 덧붙인다.
-          lines = [...list[0]!.plan.edit!.insert];
-          for (const { plan } of list.slice(1)) lines.splice(afterContent(lines, -1, lines.length), 0, plan.fullLine!);
-        } else {
-          const edits = list.map(({ plan }) => plan.edit!).sort((a, b) => b.at - a.at);
-          for (const e of edits) lines.splice(e.at, e.deleteCount, ...e.insert);
-        }
-        await writeAuthorFile(abs, lines.join('\n'), format);
-        for (const { plan, q } of list) {
+        await writeAuthorFile(abs, group.lines.join('\n'), format);
+        for (const { plan, q } of group.list) {
           q.reflection = '반영됨';
           q.reflectedTo = [{ doc, quote: plan.line!, anchor: plan.anchor! }];
           delete q.reflectionPending;
-          outcomes.push({ questionId: q.id, status: 'reflected', message: `${doc}에 적었어요.`, doc, line: plan.line! });
+          outcomes.push({ questionId: q.id, status: 'reflected', message: `${baseName(doc)} 문서에 적었어요.`, doc, line: plan.line! });
         }
       }
       await saveQuestions(ws, file);
@@ -761,16 +985,16 @@ export async function applyReflections(ws: Workspace, items: ReflectItem[], opts
         const v = await currentVersion(ws, doc, reg);
         if (v !== null) docVersions[doc] = v;
       }
-      const reflected = [...byDoc.values()].flat().map(({ q }) => q.id);
+      const reflected = all.map(({ q }) => q.id);
       // 반영 승인 발화는 답을 기록한 뒤의 턴이어야 한다.
-      const since = [...byDoc.values()].flat().map(({ q }) => q.answeredAt).filter((x): x is string => !!x).sort().at(-1);
+      const since = all.map(({ q }) => q.answeredAt).filter((x): x is string => !!x).sort().at(-1);
       const userEvidence = opts.userQuote ? await turnEvidence(ws, [opts.userQuote], since) : [];
       await appendReflectDecisionUnlocked(ws, {
         targets: reflected,
         previousVersions,
         docVersions,
         approval: toolApproval('nh_reflect', userEvidence, {
-          previewHashes: items.filter((i) => reflected.includes(i.questionId)).map((i) => i.previewHash ?? null),
+          previewHashes: all.map(({ plan }) => plan.previewHash ?? null),
           ...(opts.userQuote ? { userQuote: opts.userQuote } : {}),
         }),
       });
@@ -779,21 +1003,39 @@ export async function applyReflections(ws: Workspace, items: ReflectItem[], opts
   });
 }
 
-/** gdocs 편집이 끝났다는 알림. revisionId의 본문이 등록돼 있으면 반영 문장이 들어갔는지 대조한다. */
+export type AckResult =
+  | 'verified'
+  /** 알려 준 판본의 본문이 아직 등록되지 않아 확인할 수 없음(대기 유지). */
+  | 'cache-unavailable'
+  /** 등록된 본문에 반영 문장이 없음(대기 유지). */
+  | 'not-found'
+  | 'failed';
+
+export interface AckOutcome {
+  question: Question;
+  verified: boolean;
+  result: AckResult;
+  message: string;
+}
+
+/**
+ * gdocs 편집이 끝났다는 알림(새 승인 증거가 아니라 nh_reflect 때 받은 승인의 마무리 확인).
+ * 알려 준 revisionId의 본문이 등록돼 있고 반영 문장이 그 안에 있을 때만 '반영됨'으로 바꾼다. 아니면 대기로 두고 이유를 알린다.
+ */
 export async function ackReflection(
   ws: Workspace,
   input: { questionId: string; revisionId: string; failed?: boolean },
-): Promise<{ question: Question; verified: boolean; message: string }> {
+): Promise<AckOutcome> {
   const reg = await loadRegistry(ws);
-  let text: string | null = null;
-  return mutateQuestions(ws, async (file) => {
+  return mutateQuestions<AckOutcome>(ws, async (file) => {
     const q = pickQuestions(file, [input.questionId])[0]!;
     if (q.reflection !== 'Docs에 반영 대기' || !q.reflectionPending) throw new NhError('not-pending', 'Docs에 반영 대기 중인 답이 아니에요.');
     if (input.failed) {
-      return { save: false, result: { question: q, verified: false, message: 'Docs에 반영 대기로 둘게요. 다음 세션에 다시 반영할지 여쭤볼게요.' } };
+      return { save: false, result: { question: q, verified: false, result: 'failed', message: 'Docs에 반영 대기로 둘게요. 다음에 다시 반영할지 여쭤볼게요.' } };
     }
     const pending = q.reflectionPending;
     const meta = reg.docs.find((d) => d.id === pending.doc);
+    let text: string | null = null;
     if (meta?.gdocs?.revisionId === input.revisionId) {
       try {
         text = (await readSource(ws, pending.doc, reg)).text;
@@ -801,41 +1043,65 @@ export async function ackReflection(
         text = null;
       }
     }
-    const line = stripAnchor(pending.insertText.trim());
-    const verified = text !== null && text.includes(line);
+    if (text === null) {
+      return {
+        save: false,
+        result: {
+          question: q,
+          verified: false,
+          result: 'cache-unavailable',
+          message: '고친 판본의 본문을 아직 받지 못해 확인할 수 없어요. 문서를 다시 읽어 넘겨 주시면 문장이 들어갔는지 확인할게요. 그때까지 Docs에 반영 대기로 둘게요.',
+        },
+      };
+    }
+    const line = q.reflectedTo[0]?.quote ?? stripAnchor(pending.insertText.trim().split('\n').at(-1) ?? '');
+    if (!line || !text.split('\n').some((l) => stripAnchor(l).includes(line))) {
+      return {
+        save: false,
+        result: {
+          question: q,
+          verified: false,
+          result: 'not-found',
+          message: `고친 판본에서 반영 문장(“${shortText(line, 40)}”)을 찾지 못했어요. Docs에 반영 대기로 둘게요. 편집 계획을 다시 확인해 주세요.`,
+        },
+      };
+    }
     q.reflection = '반영됨';
     q.reflectedTo = [{ doc: pending.doc, quote: line, ...(pending.namedRange ? { anchor: pending.namedRange } : {}) }];
     delete q.reflectionPending;
-    return {
-      save: true,
-      result: {
-        question: q,
-        verified,
-        message: verified ? 'Google 문서에 반영된 것을 확인했어요.' : '반영됨으로 표시했어요. 문서를 다시 읽어(nh_source_put) 넘겨 주시면 문장이 들어갔는지 확인할게요.',
-      },
-    };
+    return { save: true, result: { question: q, verified: true, result: 'verified', message: 'Google 문서에 반영된 것을 확인했어요.' } };
   });
+}
+
+async function unreflectIn(ws: Workspace, file: { questions: Question[] }, docs: string[]): Promise<string[]> {
+  const restored = new Set(docs);
+  const ctx = await makeCtx(ws);
+  const reset: string[] = [];
+  for (const q of file.questions) {
+    const ref = q.reflectedTo[0];
+    if (q.status !== 'answered' || q.reflection !== '반영됨' || !ref || !restored.has(ref.doc)) continue;
+    if ((await locateReflection(ctx, ref)).found) continue;
+    q.reflection = '미반영';
+    q.reflectedTo = [];
+    reset.push(q.id);
+  }
+  return reset;
 }
 
 /**
  * 되돌리기로 문서가 반영 전으로 돌아간 뒤 질문함을 맞춘다. 되돌린 문서에서 반영 문장이 사라진 답은 '미반영'으로 돌린다
- * (답 기록은 그대로라 다시 반영할 수 있다).
+ * (답 기록은 그대로라 다시 반영할 수 있다). 호출자가 작품 락을 잡고 있을 때 쓴다(되돌리기와 한 락 안에서).
  */
+export async function unreflectRestoredUnlocked(ws: Workspace, docs: string[]): Promise<string[]> {
+  const file = await loadQuestions(ws);
+  const reset = await unreflectIn(ws, file, docs);
+  if (reset.length > 0) await saveQuestions(ws, file);
+  return reset;
+}
+
+/** unreflectRestoredUnlocked를 작품 락 안에서 부른다. */
 export async function unreflectRestored(ws: Workspace, docs: string[]): Promise<string[]> {
-  const restored = new Set(docs);
-  const ctx = await makeCtx(ws);
-  return mutateQuestions(ws, async (file) => {
-    const reset: string[] = [];
-    for (const q of file.questions) {
-      const ref = q.reflectedTo[0];
-      if (q.status !== 'answered' || q.reflection !== '반영됨' || !ref || !restored.has(ref.doc)) continue;
-      if ((await locateReflection(ctx, ref)).found) continue;
-      q.reflection = '미반영';
-      q.reflectedTo = [];
-      reset.push(q.id);
-    }
-    return { save: reset.length > 0, result: reset };
-  });
+  return withLock(ws.abs(NH_PATHS.lock), () => unreflectRestoredUnlocked(ws, docs));
 }
 
 /**

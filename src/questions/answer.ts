@@ -5,12 +5,14 @@
  * 그게 없으면 도구가 요청한 승인 창(approval_mode=prompt)뿐이라 'mcp-approval'(requested-not-observed)로 남긴다.
  * 문서 반영은 reflect.ts가 따로 미리보기 → 승인으로 한다.
  */
+import path from 'node:path';
 import { z } from 'zod';
 import { NhError } from '../core/errors.js';
 import { sha256, stableHash } from '../core/hash.js';
-import { recordDecision, toolApproval, type Approval } from '../core/ledger.js';
+import { harnessVersionChain, readDecisions, recordDecision, toolApproval, type Approval } from '../core/ledger.js';
+import { verifyQuote } from '../core/locator.js';
 import { loadQuestions } from '../core/questions-file.js';
-import { currentVersion, loadRegistry } from '../core/sources.js';
+import { currentVersion, loadRegistry, readSource } from '../core/sources.js';
 import { WORK_SETTING_UNITS, WorkSettingKeySchema, type Question, type SoftTarget, type TimingRow, type WorkSettingKey } from '../core/types.js';
 import type { Workspace } from '../core/workspace.js';
 import { turnEvidence } from '../hooks/turns.js';
@@ -64,7 +66,7 @@ export interface AnswerInput {
 export interface AnswerOutcome {
   questionId: string;
   displayNo?: number;
-  status: 'recorded' | 'deferred' | 'dismissed' | 'clarify' | 'error';
+  status: 'recorded' | 'deferred' | 'dismissed' | 'clarify' | 'stale' | 'error';
   message: string;
   decisionId?: string;
 }
@@ -103,6 +105,19 @@ export function resolveTimingRows(q: Question, it: Interpretation): { picks: Tim
   return { picks };
 }
 
+function questionLabel(q: Question): string {
+  return q.displayNo !== undefined ? `질문 ${q.displayNo}번` : '이 질문';
+}
+
+function docName(doc: string): string {
+  return `'${path.posix.basename(doc).replace(/\.(md|markdown|txt)$/i, '')}'`;
+}
+
+/** 질문을 보여 준 뒤 근거가 바뀌었을 때의 안내(문서 이름만, 경로 없이). */
+function staleMessage(label: string, docs: string[]): string {
+  return `${label}을 보여 드린 뒤 근거 문서(${[...new Set(docs)].sort().map(docName).join(', ')})가 바뀌었거나 사라졌어요. 기록하지 않았어요. 바뀐 내용으로 질문을 다시 보여 드릴게요.`;
+}
+
 /** 해석이 질문과 맞는지 확인. 되물어야 하면 한국어 문장, 괜찮으면 null. */
 function clarifyNeeded(q: Question, it: Interpretation): string | null {
   const no = q.displayNo !== undefined ? `질문 ${q.displayNo}번` : '이 질문';
@@ -110,6 +125,10 @@ function clarifyNeeded(q: Question, it: Interpretation): string | null {
     return q.options.length === 0
       ? `${no}은 선택지가 없는 질문이에요. 말로 다시 여쭤볼게요.`
       : `${no}은 선택지가 ${q.options.length}개예요(${q.options.join(' / ')}). 이 질문만 다시 여쭤볼게요.`;
+  }
+  // 회상 여부는 선택지 번호가 순서 판정을 정한다(1 회상, 2 꿈, 3 현재). 말만 있는 답은 추측하지 않고 되묻는다.
+  if (q.kind === 'flashback' && q.options.length > 0 && it.choice === undefined) {
+    return `${no}은 ${q.options.join(' / ')} 중에서 골라 주셔야 해요. 다시 여쭤볼게요.`;
   }
   if (q.kind === 'timing') {
     const r = resolveTimingRows(q, it);
@@ -133,7 +152,8 @@ export async function answerQuestions(ws: Workspace, input: AnswerInput): Promis
     throw new NhError('answer-unconfirmed', '해석 확인 문장(confirmText)이 없어요. "이렇게 기록할게요: … 맞나요?"를 먼저 보여 주고 확인을 받아 주세요.');
   }
   if (input.entries.length === 0) throw new NhError('no-targets', '기록할 답이 없어요.');
-  const [file, reg, settings] = await Promise.all([loadQuestions(ws), loadRegistry(ws), loadWorkSettings(ws)]);
+  const [file, reg, settings, decisions] = await Promise.all([loadQuestions(ws), loadRegistry(ws), loadWorkSettings(ws), readDecisions(ws)]);
+  const chain = harnessVersionChain(decisions);
   const current = currentChapterOf(reg);
   const outcomes: AnswerOutcome[] = [];
   const seen = new Set<string>();
@@ -175,6 +195,19 @@ export async function answerQuestions(ws: Workspace, input: AnswerInput): Promis
         const capped = cap !== undefined && (q.deferCount ?? 0) + 1 >= cap;
         outcomes.push({ ...base, status: 'deferred', message: deferMessage(at, capped) });
       } else {
+        // "묻지 마"도 작가 말을 증거로 원장에 남긴다.
+        const userEvidence = await turnEvidence(ws, [input.userQuote, ...(input.confirmQuote ? [input.confirmQuote] : [])], q.createdAt);
+        try {
+          await recordDismissal(ws, q, 'dismiss', toolApproval(input.tool ?? 'nh_answer', userEvidence, {
+            client: input.client ?? null,
+            userQuote: input.userQuote,
+            confirmText: input.confirmText,
+            ...(input.confirmQuote ? { confirmQuote: input.confirmQuote } : {}),
+          }));
+        } catch (err) {
+          outcomes.push({ ...base, status: 'error', message: err instanceof Error ? err.message : String(err) });
+          continue;
+        }
         updates.push((qs) => {
           const t = qs.find((x) => x.id === q.id)!;
           t.status = 'dismissed';
@@ -196,17 +229,17 @@ export async function answerQuestions(ws: Workspace, input: AnswerInput): Promis
       continue;
     }
 
-    // 결정 근거 문서: 질문 근거 문서(또는 추천 근거)의 지금 판본. 사라졌으면 기록하지 않는다.
-    const docs = new Set<string>([...q.evidence.map((l) => l.doc), ...('locator' in q.target ? [q.target.locator.doc] : [])]);
+    // 결정 근거: 작가에게 보여 준 질문 근거(위치의 판본). 그 뒤로 문서가 바뀌었거나 사라졌으면 기록하지 않고 질문을 다시 보여 달라고 한다.
+    const shown = [...q.evidence, ...('locator' in q.target ? [q.target.locator] : [])];
     const docVersions: Record<string, string> = {};
-    const missing: string[] = [];
-    for (const d of docs) {
-      const v = await currentVersion(ws, d, reg);
-      if (v === null) missing.push(d);
-      else docVersions[d] = v;
+    const changed = new Set<string>();
+    for (const loc of shown) {
+      const v = await currentVersion(ws, loc.doc, reg);
+      if (v === null || (v !== loc.version && v !== chain(loc.doc, loc.version))) changed.add(loc.doc);
+      else docVersions[loc.doc] = v;
     }
-    if (missing.length > 0) {
-      outcomes.push({ ...base, status: 'error', message: `근거 문서를 읽을 수 없어 기록하지 않았어요: ${missing.join(', ')}` });
+    if (changed.size > 0) {
+      outcomes.push({ ...base, status: 'stale', message: staleMessage(questionLabel(q), [...changed]) });
       continue;
     }
 
@@ -231,20 +264,25 @@ export async function answerQuestions(ws: Workspace, input: AnswerInput): Promis
           outcomes.push({ ...base, status: 'clarify', message: r.clarify });
           continue;
         }
-        // 기준값마다 근거 문서의 지금 판본. 하나라도 읽을 수 없으면 아무것도 기록하지 않는다.
+        // 기준값마다 표에 보여 준 추천 근거 인용이 지금 문서에 그대로 있어야 한다. 하나라도 바뀌었거나 사라졌으면 아무것도 기록하지 않는다.
         const versions: Record<string, string>[] = [];
         const gone: string[] = [];
         for (const p of r.picks) {
           const v: Record<string, string> = {};
-          for (const d of new Set(p.row.recommendation.basis.map((b) => b.doc))) {
-            const cur = await currentVersion(ws, d, reg);
-            if (cur === null) gone.push(d);
-            else v[d] = cur;
+          for (const b of p.row.recommendation.basis) {
+            let src: { text: string; version: string } | null = null;
+            try {
+              src = await readSource(ws, b.doc, reg);
+            } catch {
+              src = null;
+            }
+            if (!src || !verifyQuote(src.text, b.quote).ok) gone.push(b.doc);
+            else v[b.doc] = src.version;
           }
           versions.push(v);
         }
         if (gone.length > 0) {
-          outcomes.push({ ...base, status: 'error', message: `근거 문서를 읽을 수 없어 기록하지 않았어요: ${[...new Set(gone)].join(', ')}` });
+          outcomes.push({ ...base, status: 'stale', message: staleMessage(questionLabel(q), gone) });
           continue;
         }
         const decided: { key: WorkSettingKey; value: number; decisionId: string }[] = [];
@@ -377,22 +415,63 @@ export async function deferQuestion(ws: Workspace, input: DeferInput): Promise<{
   });
 }
 
-/** 질문을 닫는다("묻지 마"). undo면 작가가 닫은 질문을 다시 연다("질문 7번 다시 물어봐"). */
-export async function dismissQuestion(ws: Workspace, input: { questionId: string | number; undo?: boolean }): Promise<{ question: Question; message: string }> {
+/** 닫기·다시 열기를 작가 말 증거와 함께 원장에 남긴다(op=answer, 질문 상태만 바꾸는 답이라 근거 문서 판본은 없다). */
+async function recordDismissal(ws: Workspace, q: Question, action: 'dismiss' | 'reopen', approval: Approval): Promise<string> {
+  const res = await recordDecision(ws, {
+    op: 'answer',
+    targets: [q.id],
+    payload: { questionId: q.id, kind: q.kind, action },
+    docVersions: {},
+    approval,
+    title: `${action === 'dismiss' ? '질문 닫기' : '질문 다시 열기'}: ${shortText(q.question, 30)}`,
+  });
+  return res.decision.id;
+}
+
+export interface DismissInput {
+  questionId: string | number;
+  undo?: boolean;
+  /** 작가가 "묻지 마"·"다시 물어봐"라고 한 말 원문 그대로. */
+  userQuote: string;
+  client?: { name: string; version: string } | null;
+  tool?: string;
+}
+
+/**
+ * 질문을 닫는다("묻지 마"). undo면 작가가 닫은 질문을 다시 연다("질문 7번 다시 물어봐").
+ * 작가 말 원문(userQuote)을 턴 기록과 대조해 nh_answer와 같은 방식으로 승인 증거를 원장에 남긴 뒤 상태를 바꾼다.
+ */
+export async function dismissQuestion(ws: Workspace, input: DismissInput): Promise<{ question: Question; message: string; decisionId: string }> {
+  if (!input.userQuote.trim()) throw new NhError('answer-evidence-missing', '작가의 말 원문(userQuote)이 없어 질문을 닫거나 다시 열 수 없어요.');
+  const before = findQuestion(await loadQuestions(ws), input.questionId);
+  if (!before) throw new NhError('question-not-found', `질문을 찾지 못했어요: ${input.questionId}`);
+  assertDismissable(before, !!input.undo);
+  const userEvidence = await turnEvidence(ws, [input.userQuote], before.createdAt);
+  const decisionId = await recordDismissal(ws, before, input.undo ? 'reopen' : 'dismiss', toolApproval(input.tool ?? 'nh_question_dismiss', userEvidence, {
+    client: input.client ?? null,
+    userQuote: input.userQuote,
+    userQuoteSha256: sha256(input.userQuote.normalize('NFC')),
+  }));
   return mutateQuestions(ws, (file) => {
-    const q = findQuestion(file, input.questionId);
-    if (!q) throw new NhError('question-not-found', `질문을 찾지 못했어요: ${input.questionId}`);
+    const q = findQuestion(file, before.id)!;
+    assertDismissable(q, !!input.undo);
     if (input.undo) {
-      if (q.status !== 'dismissed' || q.closedBy !== 'user') throw new NhError('question-not-dismissed', '작가가 닫은 질문만 다시 열 수 있어요.');
       q.status = 'open';
       delete q.closedBy;
       delete q.closedAt;
-      return { save: true, result: { question: q, message: `질문 ${q.displayNo ?? ''}번을 다시 열었어요.` } };
+      return { save: true, result: { question: q, decisionId, message: `질문 ${q.displayNo ?? ''}번을 다시 열었어요.` } };
     }
-    if (q.status !== 'open' && q.status !== 'deferred') throw new NhError('question-closed', '이미 답했거나 닫힌 질문이에요.');
     q.status = 'dismissed';
     q.closedBy = 'user';
     q.closedAt = new Date().toISOString();
-    return { save: true, result: { question: q, message: '다시 묻지 않을게요. 근거가 새로 생기면 그때 한 번 여쭤볼게요.' } };
+    return { save: true, result: { question: q, decisionId, message: '다시 묻지 않을게요. 근거가 새로 생기면 그때 한 번 여쭤볼게요.' } };
   });
+}
+
+function assertDismissable(q: Question, undo: boolean): void {
+  if (undo) {
+    if (q.status !== 'dismissed' || q.closedBy !== 'user') throw new NhError('question-not-dismissed', '작가가 닫은 질문만 다시 열 수 있어요.');
+  } else if (q.status !== 'open' && q.status !== 'deferred') {
+    throw new NhError('question-closed', '이미 답했거나 닫힌 질문이에요.');
+  }
 }
