@@ -5,7 +5,7 @@ import type { CheckContext } from './context.js';
 import { norm } from './context.js';
 import { judgmentCheck } from './judgments.js';
 import type { CellOutcome, CheckSpec, FindingDraft, QuestionDraft } from './types.js';
-import { checked, dedupeLocators, mentionLocators, na, obsDeps, pairId, severityFor } from './util.js';
+import { checked, dedupeLocators, identityQuestions, mentionLocators, na, obsDeps, pairId, severityFor, skipped } from './util.js';
 
 /** 표기 사전: 사실 subject=바른 표기, predicate=‘틀린 표기’(또는 ‘틀리기 쉬운 표기’), value=틀린 표기. */
 const VARIANT_PRED_RE = /^(?:틀린\s*표기|틀리기\s*쉬운\s*표기|잘못된\s*표기|오표기)$/;
@@ -27,6 +27,7 @@ const spellingVariant: CheckSpec = {
       if (ch.unreadable) return { unit: u, status: 'skipped', reason: 'unreadable' };
       const paraNos = new Set(s.paragraphs.map((p) => p.no));
       const findings: FindingDraft[] = [];
+      let recheck = false;
       for (const d of dict) {
         if (!s.text.includes(d.wrong)) continue;
         const hits = mentionLocators(ctx, ch.docId, d.wrong).filter((m) => paraNos.has(m.paragraph)).filter((m) => {
@@ -35,7 +36,11 @@ const spellingVariant: CheckSpec = {
           return !(d.correct.includes(d.wrong) && m.paragraphText.slice(Math.max(0, at - d.correct.length), at + d.correct.length + d.wrong.length).includes(d.correct));
         });
         if (hits.length === 0) continue;
-        const sev = severityFor([d.fact], '참고') ?? { severity: '의심' as const, baseSeverity: '참고' as const };
+        const sev = severityFor([d.fact], '참고');
+        if (!sev) {
+          recheck = true;
+          continue;
+        }
         findings.push({
           ...sev,
           title: `‘${d.wrong}’${josa(d.wrong, '은/는')} ‘${d.correct}’의 틀린 표기예요`,
@@ -46,7 +51,9 @@ const spellingVariant: CheckSpec = {
           fixOptions: [`‘${d.correct}’${josa(d.correct, '으로/로')} 고치기`, '새 표기가 의도라면 표기 사전을 고치기'],
         });
       }
-      return checked(u, { text: s.text, dict: obsDeps(ctx, dict.map((d) => d.fact)) }, findings);
+      const deps = { text: s.text, dict: obsDeps(ctx, dict.map((d) => d.fact)) };
+      if (recheck && findings.length === 0) return skipped(u, 'recheck-pending', deps);
+      return checked(u, deps, findings);
     });
   },
 };
@@ -83,6 +90,14 @@ interface HonorificPair {
   b: string;
   dirs: Direction[];
   all: HonorificObs[];
+  /** 여럿을 가리키는 이름이 끼어 누가 누구를 부르는지 아직 모르는 쌍. */
+  ambiguous: boolean;
+}
+
+/** 갈림 이름이 끼어 비교할 수 없는 호칭 쌍: 누구인지 묻고 답을 기다린다. */
+function honorificIdentityPending(ctx: CheckContext, checkId: string, p: HonorificPair): CellOutcome {
+  const questions = identityQuestions(ctx, checkId, p.all.map((h) => ({ names: [h.from, h.to], evidence: h.evidence })));
+  return skipped({ type: 'pair', id: p.id }, 'answer-pending', obsDeps(ctx, p.all), questions);
 }
 
 function honorificPairs(ctx: CheckContext): HonorificPair[] {
@@ -94,10 +109,11 @@ function honorificPairs(ctx: CheckContext): HonorificPair[] {
       const id = pairId(from, to);
       if (!pairs.has(id)) {
         const [a, b] = [from, to].sort() as [string, string];
-        pairs.set(id, { id, a, b, dirs: [], all: [] });
+        pairs.set(id, { id, a, b, dirs: [], all: [], ambiguous: false });
       }
       const p = pairs.get(id)!;
       p.all.push(h);
+      p.ambiguous ||= ctx.ambiguousIds(h.from).length > 0 || ctx.ambiguousIds(h.to).length > 0;
       let d = p.dirs.find((x) => x.from === from && x.to === to);
       if (!d) {
         d = { from, to, allowed: [], used: [] };
@@ -139,6 +155,7 @@ const honorificAllowed: CheckSpec = {
       const u: CoverageUnit = { type: 'pair', id: p.id };
       const dirs = p.dirs.filter((d) => d.allowed.length > 0 && d.used.length > 0);
       if (dirs.length === 0) return na(u, 'no-allowed-list', obsDeps(ctx, p.all));
+      if (p.ambiguous) return honorificIdentityPending(ctx, 'term.honorific-allowed', p);
       const findings: FindingDraft[] = [];
       for (const d of dirs) {
         // 첫 사용부터 목록 밖이면 허용 문제(중간에 바뀐 것은 term.honorific-change가 본다)
@@ -167,6 +184,7 @@ const honorificChange: CheckSpec = {
       const u: CoverageUnit = { type: 'pair', id: p.id };
       const dirs = p.dirs.filter((d) => d.used.length >= 2 || (d.used.length >= 1 && d.allowed.length > 0));
       if (dirs.length === 0) return na(u, 'single-honorific-use', obsDeps(ctx, p.all));
+      if (p.ambiguous) return honorificIdentityPending(ctx, 'term.honorific-change', p);
       const questions: QuestionDraft[] = [];
       const relUsed: RelationObs[] = [];
       for (const d of dirs) {
@@ -217,16 +235,27 @@ const speechLevel: CheckSpec = {
       const expected = facts.filter((f) => !f.evidence.some((l) => ctx.isManuscript(l.doc)));
       const observed = facts.filter((f) => f.evidence.some((l) => ctx.isManuscript(l.doc)));
       const findings: FindingDraft[] = [];
+      const questions: QuestionDraft[] = [];
       const relUsed: RelationObs[] = [];
+      let recheck = false;
+      const listenerName = (f: FactObs) => f.predicate.trim().match(SPEECH_PRED_RE)![1]!;
       for (const o of observed) {
         const want = expected.find((x) => listener(x) === listener(o));
         if (!want || norm(want.value) === norm(o.value)) continue;
+        // 듣는 사람 이름이 여럿을 가리키면 같은 상대인지 몰라 비교하지 않고 누구인지 묻는다
+        if (ctx.ambiguousIds(listenerName(o)).length > 0 || ctx.ambiguousIds(listenerName(want)).length > 0) {
+          questions.push(...identityQuestions(ctx, 'term.speech-level', [{ names: [listenerName(o)], evidence: o.evidence }, { names: [listenerName(want)], evidence: want.evidence }]));
+          continue;
+        }
         const ch = o.evidence.find((l) => ctx.isManuscript(l.doc))!.chapter ?? 0;
         const rel = relationChangeBetween(ctx, e.id, listener(o), 1, ch);
         relUsed.push(...rel);
         if (rel.length > 0) continue;
         const sev = severityFor([want, o], '주의');
-        if (!sev) continue;
+        if (!sev) {
+          recheck = true;
+          continue;
+        }
         findings.push({
           ...sev,
           title: `${e.name}${josa(e.name, '이/가')} ${ctx.label(listener(o))}에게 ${o.value}${josa(o.value, '을/를')} 써요`,
@@ -236,7 +265,10 @@ const speechLevel: CheckSpec = {
           fixOptions: ['말투를 설정대로 고치기', '관계 변화를 설정에 적기'],
         });
       }
-      return checked(u, obsDeps(ctx, [e, ...facts, ...relUsed]), findings);
+      const deps = obsDeps(ctx, [e, ...facts, ...relUsed]);
+      if (findings.length === 0 && questions.length > 0) return skipped(u, 'answer-pending', deps, questions);
+      if (recheck && findings.length === 0) return skipped(u, 'recheck-pending', deps);
+      return checked(u, deps, findings, questions);
     });
   },
 };

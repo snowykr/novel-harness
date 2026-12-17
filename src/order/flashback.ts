@@ -64,15 +64,42 @@ function narratedBefore(x: EventObs, y: EventObs): boolean {
   return px[0] - py[0] < 0 || (px[0] === py[0] && (px[1] - py[1] < 0 || (px[1] === py[1] && px[2] < py[2])));
 }
 
-/** 작가가 회상(또는 꿈)으로 정한 사건인지. 원문 표지만으로는 배치를 바꾸지 않는다. */
-export function explicitFlashback(e: EventObs, input: Pick<FlashbackPlanInput, 'facts' | 'answer'>, eventRef: (ref: string) => string | undefined): boolean {
-  for (const f of input.facts) {
-    if (f.status !== 'rejected' && f.predicate.trim() === '회상' && eventRef(f.subject) === e.id) return true;
+/** 회상 질문 선택지: 1 회상, 2 꿈·환영, 3 현재. */
+const FLASHBACK_CHOICES = new Set([1, 2]);
+const PRESENT_CHOICE = 3;
+/** ‘회상’ 사실 값이 회상이 아니라고 말하는지(“아님”, “현재” 등). */
+const NOT_FLASHBACK_RE = /아니|아님|현재|없음/;
+
+/**
+ * 회상 질문 답의 뜻. 선택지 번호로 고른 답만 인정한다(글로만 적힌 답은 되물을 대상이라 'unclear').
+ * 아직 답하지 않은 질문(열림·보류·기각)은 'pending', 질문이 없으면 undefined.
+ */
+export function flashbackAnswerState(a: FlashbackAnswer | undefined): 'flashback' | 'present' | 'pending' | 'unclear' | undefined {
+  if (!a) return undefined;
+  if (a.status !== 'answered') return 'pending';
+  if (a.choice !== undefined && FLASHBACK_CHOICES.has(a.choice)) return 'flashback';
+  if (a.choice === PRESENT_CHOICE) return 'present';
+  return 'unclear';
+}
+
+/** 확정된 ‘회상’ 사실의 뜻. 후보 사실은 작가가 정한 것이 아니라 보지 않는다. */
+export function flashbackFactState(e: EventObs, facts: FactObs[], eventRef: (ref: string) => string | undefined): 'flashback' | 'present' | undefined {
+  let out: 'flashback' | 'present' | undefined;
+  for (const f of facts) {
+    if (f.status !== 'confirmed' || f.predicate.trim() !== '회상' || eventRef(f.subject) !== e.id) continue;
+    if (NOT_FLASHBACK_RE.test(f.value)) out ??= 'present';
+    else return 'flashback';
   }
+  return out;
+}
+
+/** 작가가 회상(또는 꿈)으로 정한 사건인지(확정 사실 또는 선택지 1·2 답). 원문 표지만으로는 배치를 바꾸지 않는다. */
+export function explicitFlashback(e: EventObs, input: Pick<FlashbackPlanInput, 'facts' | 'answer'>, eventRef: (ref: string) => string | undefined): boolean {
+  const fact = flashbackFactState(e, input.facts, eventRef);
+  if (fact) return fact === 'flashback';
   const loc = manuscriptLoc(e);
   if (!loc) return false;
-  const a = input.answer(loc);
-  return !!a && a.status === 'answered' && a.choice !== 3;
+  return flashbackAnswerState(input.answer(loc)) === 'flashback';
 }
 
 export function planFlashbacks(input: FlashbackPlanInput): FlashbackPlan {

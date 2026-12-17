@@ -15,7 +15,7 @@ import type {
   QuestionStatus,
 } from '../core/types.js';
 import { findOrderCycles, type OrderCycle } from './cycle.js';
-import { planFlashbacks, type FlashbackPlan } from './flashback.js';
+import { flashbackAnswerState, flashbackFactState, planFlashbacks, type FlashbackPlan } from './flashback.js';
 import { formatMinutes, gapToRange, MINUTES, normalizeExpression, parseAge, type Range } from './gap.js';
 import { Network, OrderQuery, type BfResult, type NetConstraint } from './stn.js';
 
@@ -323,13 +323,15 @@ export class OrderGate {
 
   /**
    * 두 사건 사이에 최소 간격 lo가 필요할 때(이동·주기·동시 위치). 순서를 모르면 두 방향을 모두 보고,
-   * 둘 다 모순일 때만 보고한다(§4(c)).
+   * 둘 다 모순일 때만 보고한다(§4(c)). 두 사건은 서로 다른 때여야 하므로 항상 엄격하게 떼어 놓는다
+   * (간격 0이어도 같은 시각은 허용하지 않음). 두 사건의 등장·장소 기록도 판정 근거라 그 상태를 함께 본다.
    */
   twoWay(x: string, y: string, lo: number, meta: (from: string, to: string) => ConstraintMeta): PairResult | null {
     if (!this.query) return null;
+    const pairEvents = [this.events.get(x), this.events.get(y)].filter((e): e is EventObs => !!e);
     const mk = (from: string, to: string) => {
-      const m = meta(from, to);
-      return { c: { key: m.key, a: from, b: to, relation: 'before' as const, lo, hi: Infinity, approx: false }, meta: m };
+      const m = withEvents(meta(from, to), pairEvents);
+      return { c: { key: m.key, a: from, b: to, relation: 'before' as const, lo, hi: Infinity, approx: false, strict: true }, meta: m };
     };
     const narrativeLater = this.narrativeOrder(x, y) <= 0 ? y : x;
     if (this.query.forcedBefore(x, y) || this.query.forcedBefore(y, x)) {
@@ -635,7 +637,7 @@ export class OrderGate {
         if (n === null) continue;
         for (const e of this.events.values()) {
           if (e.id === birth.id || !this.participants(e).includes(entityId)) continue;
-          const meta = this.settingMeta(`life:${f.id}:${e.id}`, [f], `수명 “${f.evidence[0]?.quote ?? f.value}” (${e.label})`);
+          const meta = withEvents(this.settingMeta(`life:${f.id}:${e.id}`, [f], `수명 “${f.evidence[0]?.quote ?? f.value}” (${e.label})`), [e]);
           extra.push({ c: { key: meta.key, a: birth.id, b: e.id, relation: 'before', lo: 0, hi: (n + 1) * MINUTES.년 * 1.1, approx: false }, meta });
         }
       }
@@ -674,18 +676,19 @@ export class OrderGate {
     return out;
   }
 
-  /** 사건 하나가 회상 표지를 가졌는지(원문 표지, ‘회상’ 사실, 답한 질문). */
-  flashbackState(e: EventObs): 'marked' | 'present' | 'pending' | 'unmarked' {
+  /**
+   * 사건 하나가 회상 표지를 가졌는지(원문 표지, 확정된 ‘회상’ 사실, 선택지로 답한 질문).
+   * 'unclear'는 답이 선택지가 아니라 글로만 적혀 뜻을 정할 수 없는 경우(되물어야 함).
+   */
+  flashbackState(e: EventObs): 'marked' | 'present' | 'pending' | 'unclear' | 'unmarked' {
     if (hasFlashbackMarker(this.input.eventText(e))) return 'marked';
-    for (const f of this.input.facts) {
-      if (f.status !== 'rejected' && f.predicate.trim() === '회상' && this.eventRef(f.subject) === e.id) return 'marked';
-    }
+    const fact = flashbackFactState(e, this.input.facts, (r) => this.eventRef(r));
+    if (fact) return fact === 'flashback' ? 'marked' : 'present';
     const loc = manuscriptLoc(e);
     if (!loc) return 'unmarked';
-    const a = this.input.answer('flashback', loc);
+    const a = flashbackAnswerState(this.input.answer('flashback', loc));
     if (!a) return 'unmarked';
-    if (a.status === 'answered') return a.choice === 3 ? 'present' : 'marked';
-    return 'pending';
+    return a === 'flashback' ? 'marked' : a;
   }
 
   /**
@@ -697,7 +700,7 @@ export class OrderGate {
     for (const d of this.deaths()) {
       for (const e of this.events.values()) {
         if (e.id === d.event || !this.participants(e).includes(d.entity)) continue;
-        const meta = this.settingMeta(`death:${d.fact.id}:${e.id}`, [d.fact], `설정: “${d.fact.evidence[0]?.quote ?? d.fact.value}” (이 뒤로는 행동할 수 없어요)`);
+        const meta = withEvents(this.settingMeta(`death:${d.fact.id}:${e.id}`, [d.fact], `설정: “${d.fact.evidence[0]?.quote ?? d.fact.value}” (이 뒤로는 행동할 수 없어요)`), [e]);
         const v = this.forcedAfter(e.id, d.event, meta);
         if (!v) continue;
         out.push({ entity: d.entity, death: d.fact, act: e, verdict: v, flashback: this.flashbackState(e) });
@@ -738,8 +741,8 @@ export class OrderGate {
         const kMeta: ConstraintMeta = {
           key: `know:${k.id}:${use}`,
           kind: 'setting',
-          obsIds: [k.id, f.id],
-          statuses: [k.status, f.status],
+          obsIds: [k.id, f.id, ev.id],
+          statuses: [k.status, f.status, ev.status],
           approx: false,
           evidence: dedupeLocs([k.learnedIn, ...f.evidence]),
           label: `“${k.learnedIn.quote}”(${k.learnedIn.chapter ?? '?'}화)에서 처음 알게 된 것을 “${f.evidence[0]?.quote ?? ''}”에서 써요`,
@@ -824,6 +827,12 @@ export function eventPos(e: EventObs): PosInfo | undefined {
   if (l) return { chapter: l.chapter!, scene: e.scene ?? l.scene ?? 1, paragraph: l.paragraph ?? 0 };
   if (e.chapter !== undefined) return { chapter: e.chapter, scene: e.scene ?? 1, paragraph: 0 };
   return undefined;
+}
+
+/** 판정 근거에 사건 관찰(등장·장소 기록)을 더한다. 후보 사건이 끼면 오류가 아니라 의심이 된다. */
+export function withEvents(meta: ConstraintMeta, events: EventObs[]): ConstraintMeta {
+  const add = events.filter((e) => !meta.obsIds.includes(e.id));
+  return { ...meta, obsIds: [...meta.obsIds, ...add.map((e) => e.id)], statuses: [...meta.statuses, ...add.map((e) => e.status)] };
 }
 
 export function dedupeLocs(locs: Locator[]): Locator[] {

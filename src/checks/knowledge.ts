@@ -7,6 +7,7 @@ import type { CheckContext } from './context.js';
 import { norm } from './context.js';
 import { judgmentCheck } from './judgments.js';
 import type { CellOutcome, CheckSpec, FindingDraft, QuestionDraft } from './types.js';
+import { empty, mapVerdict, merge, outcome } from './timeline.js';
 import { checked, na, obsDeps, severityFor, skipped } from './util.js';
 
 const readerEarlyReveal: CheckSpec = {
@@ -25,11 +26,15 @@ const readerEarlyReveal: CheckSpec = {
       }
       if (mine.length === 0) return na(u, 'no-reader-reveal');
       const findings: FindingDraft[] = [];
+      let recheck = false;
       for (const { k, reveal } of mine) {
         const at = k.learnedIn.chapter!;
         if (at >= reveal.revealedAt!.chapter) continue;
         const sev = severityFor([k, reveal], '오류');
-        if (!sev) continue;
+        if (!sev) {
+          recheck = true;
+          continue;
+        }
         findings.push({
           ...sev,
           title: `${reveal.revealedAt!.chapter}화에 밝힐 정보가 ${at}화에 먼저 나와요`,
@@ -40,7 +45,9 @@ const readerEarlyReveal: CheckSpec = {
           fixOptions: ['이 문장을 흐리게 고치기', '공개 화를 앞당기기'],
         });
       }
-      return checked(u, obsDeps(ctx, mine.flatMap((m) => [m.k, m.reveal])), findings);
+      const deps = obsDeps(ctx, mine.flatMap((m) => [m.k, m.reveal]));
+      if (recheck && findings.length === 0) return skipped(u, 'recheck-pending', deps);
+      return checked(u, deps, findings);
     });
   },
 };
@@ -130,18 +137,19 @@ const relearn: CheckSpec = {
       const deps = obsDeps(ctx, [...learnedHere, ...ctx.facts.filter((f) => f.predicate.trim() === '앎')]);
       if (!gate.query) return skipped(u, 'upstream-failed', deps);
       const mine = results.filter((r) => learnedHere.includes(r.knowledge));
-      if (mine.some((r) => r.verdict.type === 'recheck')) return skipped(u, 'recheck-pending', deps);
-      const findings: FindingDraft[] = mine.map((r) => {
-        const sev = severityFor([r.knowledge, r.fact], '주의') ?? { severity: '의심' as const };
-        return {
-          ...sev,
+      const m = empty();
+      for (const r of mine) {
+        merge(m, mapVerdict('knowledge.relearn', r.verdict, {
           title: `이미 아는 것을 처음 알게 된 듯 반응해요: ${ctx.label(r.knowledge.who)}`,
-          why: `“${r.fact.evidence[0]?.quote ?? r.fact.value}”에서 이미 알았는데 “${r.knowledge.learnedIn.quote}”에서 처음 아는 것처럼 나와요.`,
+          lead: `“${r.fact.evidence[0]?.quote ?? r.fact.value}”에서 이미 알았는데 “${r.knowledge.learnedIn.quote}”에서 처음 아는 것처럼 나와요.`,
+          at: r.knowledge.learnedIn,
           evidence: [...r.fact.evidence, r.knowledge.learnedIn],
           refs: [r.knowledge.id, r.fact.id],
-        };
-      });
-      return checked(u, deps, findings);
+          involved: [r.knowledge, r.fact],
+          base: '주의',
+        }));
+      }
+      return outcome(u, deps, m);
     });
   },
 };

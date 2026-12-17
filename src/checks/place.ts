@@ -1,10 +1,11 @@
 /** place.* 검사(경로 시간 상충, 방위·포함 모순, 파괴된 장소 재등장). */
 import { josa } from '../core/josa.js';
 import type { CoverageUnit, FactObs } from '../core/types.js';
-import { expressionRange } from '../order/gate.js';
+import { expressionRange, manuscriptLoc, withEvents } from '../order/gate.js';
 import type { CheckContext } from './context.js';
 import { norm } from './context.js';
 import type { CellOutcome, CheckSpec, FindingDraft, QuestionDraft } from './types.js';
+import { empty, mapVerdict, merge, outcome } from './timeline.js';
 import { checked, obsDeps, pairId, severityFor, skipped } from './util.js';
 
 interface Route {
@@ -96,6 +97,7 @@ const direction: CheckSpec = {
       const u: CoverageUnit = { type: 'entity', id: p.id };
       const mine = dirFacts.filter((f) => ctx.resolve(f.subject) === p.id);
       const findings: FindingDraft[] = [];
+      let recheck = false;
       for (const f of mine) {
         const other = ctx.key(f.predicate.replace(/^방위\s*[:：]\s*/, ''));
         const want = OPPOSITE[f.value.replace(/쪽|방향/g, '').trim()];
@@ -105,7 +107,8 @@ const direction: CheckSpec = {
           const got = g.value.replace(/쪽|방향/g, '').trim();
           if (got === want || !OPPOSITE[got]) continue;
           const sev = severityFor([f, g], '오류');
-          if (sev) findings.push({ ...sev, title: `${p.name}${josa(p.name, '과/와')} ${ctx.label(other)}의 방위가 맞지 않아요`, why: `${p.name}${josa(p.name, '은/는')} ${ctx.label(other)}의 ${f.value}인데, 반대 기록은 ${got}이에요(${want}이어야 해요).`, evidence: [...f.evidence, ...g.evidence], refs: [f.id, g.id] });
+          if (!sev) recheck = true;
+          else findings.push({ ...sev, title: `${p.name}${josa(p.name, '과/와')} ${ctx.label(other)}의 방위가 맞지 않아요`, why: `${p.name}${josa(p.name, '은/는')} ${ctx.label(other)}의 ${f.value}인데, 반대 기록은 ${got}이에요(${want}이어야 해요).`, evidence: [...f.evidence, ...g.evidence], refs: [f.id, g.id] });
         }
       }
       // 포함 관계 순환
@@ -120,13 +123,16 @@ const direction: CheckSpec = {
         cur = ctx.key(f.value);
         if (cur === p.id) {
           const sev = severityFor(chain, '오류');
-          if (sev && chain.map((x) => ctx.key(x.subject)).sort()[0] === p.id) findings.push({ ...sev, title: `${p.name}의 포함 관계가 돌고 돌아요`, why: chain.map((x) => `${ctx.label(x.subject)} ⊂ ${ctx.label(x.value)}`).join(', '), evidence: chain.flatMap((x) => x.evidence), refs: chain.map((x) => x.id) });
+          if (!sev) recheck = true;
+          else if (chain.map((x) => ctx.key(x.subject)).sort()[0] === p.id) findings.push({ ...sev, title: `${p.name}의 포함 관계가 돌고 돌아요`, why: chain.map((x) => `${ctx.label(x.subject)} ⊂ ${ctx.label(x.value)}`).join(', '), evidence: chain.flatMap((x) => x.evidence), refs: chain.map((x) => x.id) });
           break;
         }
         if (seen.has(cur)) break;
         seen.add(cur);
       }
-      return checked(u, obsDeps(ctx, [p, ...mine, ...chain]), findings);
+      const deps = obsDeps(ctx, [p, ...mine, ...chain]);
+      if (recheck && findings.length === 0) return skipped(u, 'recheck-pending', deps);
+      return checked(u, deps, findings);
     });
   },
 };
@@ -146,20 +152,34 @@ const state: CheckSpec = {
       if (destroyed.length === 0) return checked(u, deps);
       if (states.some((f) => REBUILT_RE.test(f.value))) return checked(u, deps, [], [], '재건 기록 있음');
       if (!gate.query) return skipped(u, 'upstream-failed', deps);
-      const findings: FindingDraft[] = [];
+      const m = empty();
+      let waiting = false;
       for (const d of destroyed) {
         const at = gate.eventRef(d.validFrom!);
         if (!at) continue;
         for (const e of gate.events.values()) {
           if (e.id === at || gate.place(e) !== p.id) continue;
-          const v = gate.forcedAfter(e.id, at, { key: `pstate:${d.id}:${e.id}`, kind: 'setting', obsIds: [d.id], statuses: [d.status], approx: false, evidence: d.evidence, label: `“${d.evidence[0]?.quote ?? d.value}”` });
-          if (!v || gate.flashbackState(e) === 'marked') continue;
-          const sev = severityFor([d, e], '오류');
-          if (!sev) continue;
-          findings.push({ ...sev, title: `${norm(d.value) ? `‘${d.value}’된` : '파괴된'} ${p.name}${josa(p.name, '이/가')} 다시 나와요`, why: `“${d.evidence[0]?.quote ?? d.value}” 뒤인 ${e.label} 장면에서 그대로 쓰여요. 재건을 생략했다면 설정집에 적어 주세요.`, evidence: [...d.evidence, ...e.evidence], refs: [d.id, e.id], fixOptions: ['재건·복구 장면이나 설정을 넣기', '장면 장소를 바꾸기'] });
+          const v = gate.forcedAfter(e.id, at, withEvents({ key: `pstate:${d.id}:${e.id}`, kind: 'setting', obsIds: [d.id], statuses: [d.status], approx: false, evidence: d.evidence, label: `“${d.evidence[0]?.quote ?? d.value}”` }, [e]));
+          if (!v) continue;
+          const fs = gate.flashbackState(e);
+          if (fs === 'marked') continue;
+          // 회상 질문에 답을 기다리거나 답의 뜻이 분명하지 않으면 판정하지 않는다
+          if (fs === 'pending' || fs === 'unclear') {
+            waiting = true;
+            continue;
+          }
+          merge(m, mapVerdict('place.state', v, {
+            title: `${norm(d.value) ? `‘${d.value}’된` : '파괴된'} ${p.name}${josa(p.name, '이/가')} 다시 나와요`,
+            lead: `“${d.evidence[0]?.quote ?? d.value}” 뒤인 ${e.label} 장면에서 그대로 쓰여요. 재건을 생략했다면 설정집에 적어 주세요.`,
+            at: manuscriptLoc(e),
+            evidence: [...d.evidence, ...e.evidence],
+            refs: [d.id, e.id],
+            involved: [d, e],
+            fixOptions: ['재건·복구 장면이나 설정을 넣기', '장면 장소를 바꾸기'],
+          }));
         }
       }
-      return checked(u, deps, findings);
+      return outcome(u, deps, m, waiting ? 'answer-pending' : undefined);
     });
   },
 };

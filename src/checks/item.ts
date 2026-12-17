@@ -3,8 +3,10 @@ import { josa } from '../core/josa.js';
 import type { CoverageUnit, FactObs } from '../core/types.js';
 import type { CheckContext } from './context.js';
 import { norm } from './context.js';
+import { manuscriptLoc, withEvents } from '../order/gate.js';
 import { conditionViolations, factsOf } from './rule.js';
 import type { CellOutcome, CheckSpec, FindingDraft, QuestionDraft } from './types.js';
+import { empty, mapVerdict, merge, outcome } from './timeline.js';
 import { checked, obsDeps, severityFor, skipped } from './util.js';
 
 const OWNER_RE = /^(소유자|소유|주인|가진\s*사람)$/;
@@ -57,22 +59,19 @@ const duplicateLocation: CheckSpec = {
       if (evs.length < 2) return checked(u, deps);
       if (!gate.query) return skipped(u, 'upstream-failed', deps);
       const res = gate.coPresence(it.id);
-      if (res.results.some((r) => r.verdict.type === 'recheck')) return skipped(u, 'recheck-pending', deps);
-      const findings: FindingDraft[] = res.results.flatMap((r) => {
-        if (r.verdict.type !== 'finding') return [];
+      const m = empty();
+      for (const r of res.results) {
         const x = gate.events.get(r.x)!;
         const y = gate.events.get(r.y)!;
-        return [{
-          severity: r.verdict.severity,
-          ...(r.verdict.severity === '의심' ? { baseSeverity: '오류' as const } : {}),
+        merge(m, mapVerdict('item.duplicate-location', r.verdict, {
           title: `${it.name}${josa(it.name, '이/가')} 같은 때 두 곳에 있어요`,
-          why: `${x.label}(${x.place})과 ${y.label}(${y.place})이 같은 때로 묶여 있어요.\n${r.verdict.conflict.chain}`,
-          evidence: [...x.evidence, ...y.evidence, ...r.verdict.conflict.evidence],
-          refs: [it.id, x.id, y.id, ...r.verdict.conflict.obsIds],
-        }];
-      });
-      if (res.budgetHit && findings.length === 0) return skipped(u, 'budget', deps);
-      return checked(u, deps, findings);
+          lead: `${x.label}(${x.place})${josa(x.place ?? x.label, '과/와')} ${y.label}(${y.place})${josa(y.place ?? y.label, '이/가')} 같은 때로 묶여 있어요.`,
+          at: manuscriptLoc(gate.events.get(r.later)!),
+          evidence: [...x.evidence, ...y.evidence],
+          refs: [it.id, x.id, y.id],
+        }));
+      }
+      return outcome(u, deps, m, res.budgetHit ? 'budget' : undefined);
     });
   },
 };
@@ -89,20 +88,33 @@ const destroyedReuse: CheckSpec = {
       const deps = obsDeps(ctx, [it, ...destroyed]);
       if (destroyed.length === 0) return checked(u, deps);
       if (!gate.query) return skipped(u, 'upstream-failed', deps);
-      const findings: FindingDraft[] = [];
+      const m = empty();
+      let waiting = false;
       for (const d of destroyed) {
         const at = gate.eventRef(d.validFrom!);
         if (!at) continue;
         for (const e of gate.events.values()) {
           if (e.id === at || !gate.participants(e).includes(it.id)) continue;
-          const v = gate.forcedAfter(e.id, at, { key: `istate:${d.id}:${e.id}`, kind: 'setting', obsIds: [d.id], statuses: [d.status], approx: false, evidence: d.evidence, label: `“${d.evidence[0]?.quote ?? d.value}”` });
-          if (!v || gate.flashbackState(e) === 'marked') continue;
-          const sev = severityFor([d, e], '오류');
-          if (!sev) continue;
-          findings.push({ ...sev, title: `${norm(d.value) ? `‘${d.value}’` : '파괴된'} ${it.name}${josa(it.name, '을/를')} 다시 써요`, why: `“${d.evidence[0]?.quote ?? d.value}” 뒤인 ${e.label} 장면에 다시 나와요.`, evidence: [...d.evidence, ...e.evidence], refs: [d.id, e.id] });
+          const v = gate.forcedAfter(e.id, at, withEvents({ key: `istate:${d.id}:${e.id}`, kind: 'setting', obsIds: [d.id], statuses: [d.status], approx: false, evidence: d.evidence, label: `“${d.evidence[0]?.quote ?? d.value}”` }, [e]));
+          if (!v) continue;
+          const fs = gate.flashbackState(e);
+          if (fs === 'marked') continue;
+          // 회상 질문에 답을 기다리거나 답의 뜻이 분명하지 않으면 판정하지 않는다
+          if (fs === 'pending' || fs === 'unclear') {
+            waiting = true;
+            continue;
+          }
+          merge(m, mapVerdict('item.destroyed-reuse', v, {
+            title: `${norm(d.value) ? `‘${d.value}’` : '파괴된'} ${it.name}${josa(it.name, '을/를')} 다시 써요`,
+            lead: `“${d.evidence[0]?.quote ?? d.value}” 뒤인 ${e.label} 장면에 다시 나와요.`,
+            at: manuscriptLoc(e),
+            evidence: [...d.evidence, ...e.evidence],
+            refs: [d.id, e.id],
+            involved: [d, e],
+          }));
         }
       }
-      return checked(u, deps, findings);
+      return outcome(u, deps, m, waiting ? 'answer-pending' : undefined);
     });
   },
 };

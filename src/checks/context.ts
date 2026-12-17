@@ -175,9 +175,18 @@ export class CheckContext {
     return exact.length === 1 ? exact[0] : undefined;
   }
 
-  /** 해석되면 id, 아니면 정규화한 이름(쌍·비교용 키). */
+  /**
+   * 해석되면 id, 아니면 정규화한 이름(쌍·비교용 키).
+   * 여럿을 가리키는 이름(갈림)도 이름 키가 되므로, 사람을 가려야 하는 비교는 먼저 `ambiguousIds`를 본다.
+   */
   key(name: string): string {
     return this.resolve(name) ?? norm(name);
+  }
+
+  /** 이름이 둘 이상을 가리켜 하나로 정할 수 없으면 그 후보 id들. 해석되거나 모르는 이름이면 빈 배열. */
+  ambiguousIds(name: string): string[] {
+    const ids = this.lookup(name);
+    return ids.length >= 2 && this.resolve(name) === undefined ? ids : [];
   }
 
   entityType(id: string): string | undefined {

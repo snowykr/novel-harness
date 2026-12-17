@@ -127,6 +127,7 @@ const danglingRef: CheckSpec = {
       const u: CoverageUnit = { type: 'entity', id: e.id };
       const findings: FindingDraft[] = [];
       const used = [] as typeof ctx.obs;
+      let recheck = false;
       for (const r of ctx.relations) {
         const ra = ctx.resolve(r.a);
         const rb = ctx.resolve(r.b);
@@ -135,7 +136,10 @@ const danglingRef: CheckSpec = {
         used.push(r);
         if (ctx.lookup(other).length > 0) continue;
         const sev = severityFor([r], '주의');
-        if (!sev) continue;
+        if (!sev) {
+          recheck = true;
+          continue;
+        }
         findings.push({ ...sev, title: `없는 대상을 가리키는 관계: ${e.name}–${other}`, why: `‘${other}’${josa(other, '은/는')} 설정집·색인에 없는 대상이에요.`, evidence: r.evidence, refs: [r.id], fixOptions: [`‘${other}’ 설정을 만들기`, '이름 표기를 고치기'] });
       }
       for (const f of ctx.facts) {
@@ -143,10 +147,15 @@ const danglingRef: CheckSpec = {
         used.push(f);
         if (ctx.lookup(f.value).length > 0) continue;
         const sev = severityFor([f], '주의');
-        if (!sev) continue;
+        if (!sev) {
+          recheck = true;
+          continue;
+        }
         findings.push({ ...sev, title: `없는 대상을 가리키는 설정: ${e.name}의 ${f.predicate}`, why: `‘${f.value}’${josa(f.value, '은/는')} 설정집·색인에 없는 대상이에요.`, evidence: f.evidence, refs: [f.id] });
       }
-      return checked(u, obsDeps(ctx, [e, ...used]), findings);
+      const deps = obsDeps(ctx, [e, ...used]);
+      if (recheck && findings.length === 0) return skipped(u, 'recheck-pending', deps);
+      return checked(u, deps, findings);
     });
   },
 };

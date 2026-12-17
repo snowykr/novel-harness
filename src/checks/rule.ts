@@ -124,6 +124,7 @@ const costMissing: CheckSpec = {
       const findings: FindingDraft[] = [];
       const questions: QuestionDraft[] = [];
       const used: Observation[] = [];
+      let recheck = false;
       for (const m of mine) {
         const ent = ctx.entity(m.target)!;
         const costs = factsOf(ctx, m.target).filter((f) => f.predicate.trim() === '대가');
@@ -144,7 +145,10 @@ const costMissing: CheckSpec = {
         }
         if (costs.every((c) => NONE_RE.test(c.value.trim())) || paid.length > 0) continue;
         const sev = severityFor([m.event, ...costs], '주의');
-        if (!sev) continue;
+        if (!sev) {
+          recheck = true;
+          continue;
+        }
         findings.push({
           ...sev,
           title: `${ent.name}${josa(ent.name, '을/를')} 대가 없이 썼어요`,
@@ -154,7 +158,9 @@ const costMissing: CheckSpec = {
           fixOptions: ['대가를 치르는 묘사를 넣기', '대가가 나중에 온다면 다음 장면에 적기'],
         });
       }
-      return checked(u, obsDeps(ctx, used), findings, questions);
+      const deps = obsDeps(ctx, used);
+      if (recheck && findings.length === 0 && questions.length === 0) return skipped(u, 'recheck-pending', deps);
+      return checked(u, deps, findings, questions);
     });
   },
 };
@@ -235,15 +241,21 @@ const selfContradiction: CheckSpec = {
       const u: CoverageUnit = { type: 'entity', id: r.id };
       const facts = factsOf(ctx, r.id).filter((f) => SINGLE_VALUED_RE.test(f.predicate.trim()) && f.kind === '사실' && !f.validFrom && !f.validTo);
       const findings: FindingDraft[] = [];
+      let recheck = false;
       for (let i = 0; i < facts.length; i++) for (let j = i + 1; j < facts.length; j++) {
         const a = facts[i]!;
         const b = facts[j]!;
         if (norm(a.predicate) !== norm(b.predicate) || norm(a.value) === norm(b.value)) continue;
         const sev = severityFor([a, b], '오류');
-        if (!sev) continue;
+        if (!sev) {
+          recheck = true;
+          continue;
+        }
         findings.push({ ...sev, title: `${r.name}의 ${a.predicate}${josa(a.predicate, '이/가')} 서로 달라요`, why: `“${a.value}”${josa(a.value, '과/와')} “${b.value}”${josa(b.value, '이/가')} 함께 적혀 있어요.`, evidence: [...a.evidence, ...b.evidence], refs: [a.id, b.id] });
       }
-      return checked(u, obsDeps(ctx, [r, ...facts]), findings);
+      const deps = obsDeps(ctx, [r, ...facts]);
+      if (recheck && findings.length === 0) return skipped(u, 'recheck-pending', deps);
+      return checked(u, deps, findings);
     });
   },
 };

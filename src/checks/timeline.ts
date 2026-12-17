@@ -6,46 +6,53 @@ import { josa } from '../core/josa.js';
 import type { CoverageUnit, EventObs, Locator, Observation } from '../core/types.js';
 import { manuscriptLoc, type ConflictInfo, type OrderGate, type Verdict } from '../order/gate.js';
 import type { CheckContext } from './context.js';
-import { flashbackCandidates, flashbackQuestion, flashStateKey } from './flashback.js';
+import { flashbackCandidates, flashbackQuestion, flashStateKey, flashUndecided } from './flashback.js';
 import type { CellOutcome, CheckSpec, FindingDraft, QuestionDraft } from './types.js';
 import { checked, dedupeLocators, na, obsDeps, pairId, skipped } from './util.js';
 
-interface Mapped {
+export interface Mapped {
   findings: FindingDraft[];
   questions: QuestionDraft[];
   recheck: boolean;
 }
 
-const empty = (): Mapped => ({ findings: [], questions: [], recheck: false });
+export const empty = (): Mapped => ({ findings: [], questions: [], recheck: false });
 
-function merge(into: Mapped, m: Mapped): void {
+export function merge(into: Mapped, m: Mapped): void {
   into.findings.push(...m.findings);
   into.questions.push(...m.questions);
   into.recheck ||= m.recheck;
 }
 
-/** 판정 하나 → 지적/질문. `at`은 질문을 붙일 원고 위치(뒤 사건). */
-function mapVerdict(
+/**
+ * 순서 판정 하나 → 지적/질문. `at`은 질문을 붙일 원고 위치(뒤 사건).
+ * `involved`는 순서 증명 밖에서 판정에 쓴 관찰(파괴 사실·사건 등). 둘의 상태를 합쳤 recheck면 미판정, 미확정이 끼면 의심.
+ * `lead`는 흐름 설명 앞에 붙일 문장.
+ */
+export function mapVerdict(
   checkId: string,
   v: Verdict | null | undefined,
-  o: { title: string; at?: Locator | undefined; evidence?: Locator[]; refs?: string[]; fixOptions?: string[]; chapter?: number | undefined },
+  o: { title: string; at?: Locator | undefined; evidence?: Locator[]; refs?: string[]; fixOptions?: string[]; chapter?: number | undefined; involved?: Observation[]; lead?: string; base?: '오류' | '주의' },
 ): Mapped {
   const m = empty();
   if (!v || v.type === 'ok') return m;
   const c: ConflictInfo = v.conflict;
   const evidence = dedupeLocators([...(o.evidence ?? []), ...c.evidence]);
-  if (v.type === 'recheck') {
+  const involved = o.involved ?? [];
+  if (v.type === 'recheck' || involved.some((x) => x.status === 'recheck')) {
     m.recheck = true;
     return m;
   }
   if (v.type === 'finding') {
+    const base = o.base ?? '오류';
+    const severity = v.severity === '오류' && involved.every((x) => x.status === 'confirmed') ? base : '의심';
     m.findings.push({
-      severity: v.severity,
-      ...(v.severity === '의심' ? { baseSeverity: '오류' as const } : {}),
+      severity,
+      ...(severity === '의심' ? { baseSeverity: base } : {}),
       title: o.title,
-      why: c.chain,
+      why: o.lead ? `${o.lead}\n${c.chain}` : c.chain,
       evidence,
-      refs: [...new Set([...(o.refs ?? []), ...c.obsIds])],
+      refs: [...new Set([...(o.refs ?? []), ...involved.map((x) => x.id), ...c.obsIds])],
       ...(o.fixOptions ? { fixOptions: o.fixOptions } : {}),
       ...(o.chapter !== undefined ? { chapter: o.chapter } : {}),
     });
@@ -70,7 +77,7 @@ function mapVerdict(
   return m;
 }
 
-function outcome(u: CoverageUnit, deps: unknown, m: Mapped, extraSkip?: string): CellOutcome {
+export function outcome(u: CoverageUnit, deps: unknown, m: Mapped, extraSkip?: string): CellOutcome {
   if (m.recheck && m.findings.length === 0 && m.questions.length === 0) return skipped(u, 'recheck-pending', deps);
   if (extraSkip && m.findings.length === 0 && m.questions.length === 0) return skipped(u, extraSkip, deps);
   return checked(u, deps, m.findings, m.questions);
@@ -388,7 +395,7 @@ const deathThenAct: CheckSpec = {
       if (mine.some((c) => c.verdict?.type === 'recheck')) return skipped(u, 'recheck-pending', deps);
       const live = mine.filter((c) => c.state !== 'marked');
       // 회상 표지 질문(timeline.flashback-marker)의 답을 기다린다
-      if (live.some((c) => c.state === 'pending' || c.state === 'unmarked')) return skipped(u, 'answer-pending', deps);
+      if (live.some((c) => flashUndecided(c.state))) return skipped(u, 'answer-pending', deps);
       const m = empty();
       for (const c of live) {
         merge(m, mapVerdict('timeline.death-then-act', c.verdict, {
@@ -396,6 +403,7 @@ const deathThenAct: CheckSpec = {
           at: manuscriptLoc(c.event),
           evidence: c.evidence,
           refs: c.related.map((o) => o.id),
+          involved: c.related,
           fixOptions: ['장면을 회상으로 바꾸기', '사망 시점을 고치기'],
           chapter: c.event.chapter ?? manuscriptLoc(c.event)?.chapter,
         }));
@@ -445,6 +453,8 @@ const flashbackMarker: CheckSpec = {
       if (!gate.query) return skipped(u, 'upstream-failed', deps);
       if (mine.every((c) => c.verdict?.type === 'recheck')) return skipped(u, 'recheck-pending', deps);
       const questions: QuestionDraft[] = [];
+      // 선택지 없이 글로만 답해 뜻이 불분명한 답: 질문함에서 다시 물어야 해서 이 칸은 통과가 아니다
+      const unclear = mine.some((c) => c.state === 'unclear');
       const byEvent = new Map<string, typeof mine>();
       for (const c of mine) {
         if (c.state === 'marked' || c.state === 'present') continue;
@@ -455,6 +465,7 @@ const flashbackMarker: CheckSpec = {
         const q = flashbackQuestion(ctx, list[0]!.event, list);
         if (q) questions.push(q);
       }
+      if (unclear) return skipped(u, 'answer-pending', deps, questions);
       return checked(u, deps, [], questions);
     });
   },

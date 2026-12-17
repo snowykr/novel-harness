@@ -63,6 +63,7 @@ const stateContinuity: CheckSpec = {
       if (persistent.length === 0) return checked(u, deps);
       if (!gate.query) return skipped(u, 'upstream-failed', deps);
       const findings: FindingDraft[] = [];
+      let recheck = false;
       for (const p of persistent) {
         const from = gate.eventRef(p.validFrom!);
         if (!from) continue;
@@ -72,7 +73,10 @@ const stateContinuity: CheckSpec = {
           if (!at || !gate.query.forcedBefore(from, at)) continue;
           if (/사망|죽음/.test(s.value)) continue;
           const sev = severityFor([p, s], '주의');
-          if (!sev) continue;
+          if (!sev) {
+            recheck = true;
+            continue;
+          }
           findings.push({
             ...sev,
             title: `${e.name}의 ‘${p.value}’ 상태가 이유 없이 풀렸어요`,
@@ -83,6 +87,7 @@ const stateContinuity: CheckSpec = {
           });
         }
       }
+      if (recheck && findings.length === 0) return skipped(u, 'recheck-pending', deps);
       return checked(u, deps, findings);
     });
   },

@@ -1,4 +1,5 @@
 /** 검사 공통 도움 함수: 등급 규칙, 입력 지문, 인용 만들기, 셀 결과 만들기. */
+import { josa } from '../core/josa.js';
 import { makeLocator, verifyQuote } from '../core/locator.js';
 import { observationLocators } from '../core/ledger.js';
 import type { CoverageUnit, Locator, Observation, QuestionTarget, Severity } from '../core/types.js';
@@ -139,6 +140,38 @@ export function splitLocs(ctx: CheckContext, locs: Locator[]): { setting: Locato
 }
 
 export const normText = (s: string): string => s.normalize('NFC').trim().toLowerCase();
+
+/**
+ * 여럿을 가리키는 이름(예: 두 인물의 별칭 ‘단장’)이 끼어 누구끼리인지 정할 수 없는 관찰에 대해 ‘누구인가요’ 질문을 만든다.
+ * 관계·호칭 비교는 이 답을 기다린다(skipped answer-pending).
+ */
+export function identityQuestions(ctx: CheckContext, checkId: string, items: { names: string[]; evidence: Locator[] }[]): QuestionDraft[] {
+  const out: QuestionDraft[] = [];
+  const seen = new Set<string>();
+  for (const it of items) {
+    for (const name of it.names) {
+      const ids = ctx.ambiguousIds(name);
+      if (ids.length === 0) continue;
+      const loc = it.evidence[0];
+      const key = `${normText(name)}|${loc ? `${loc.doc}|${loc.charStart}` : ''}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const names = ids.map((id) => ctx.label(id));
+      const quote = loc ? `${loc.chapter !== undefined ? `${loc.chapter}화 ` : ''}“${loc.quote.slice(0, 60)}”의 ` : '';
+      out.push({
+        kind: 'identity',
+        target: targetOf(loc, ids[0]),
+        question: `${quote}‘${name}’${josa(name, '은/는')} ${names.join('·')} 중 누구인가요?`,
+        options: [...names, '직접 알려 주기'],
+        reason: `‘${name}’${josa(name, '이/가')} 여러 인물을 가리켜 누구의 관계·호칭인지 정해야 비교할 수 있어요.`,
+        raisedBy: checkId,
+        evidence: it.evidence.slice(0, 4),
+        answerForm: 'choice',
+      });
+    }
+  }
+  return out;
+}
 
 /** 사실 subject가 엔티티(id·이름·별칭)인지 비교. */
 export function sameEntity(ctx: CheckContext, a: string, b: string): boolean {

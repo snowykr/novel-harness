@@ -7,7 +7,7 @@
  */
 import { josa } from '../core/josa.js';
 import type { EventObs, FactObs, Locator, Observation, RelationObs } from '../core/types.js';
-import { manuscriptLoc, type OrderGate, type Verdict } from '../order/gate.js';
+import { manuscriptLoc, withEvents, type OrderGate, type Verdict } from '../order/gate.js';
 import type { CheckContext } from './context.js';
 import type { QuestionDraft } from './types.js';
 import { dedupeLocators } from './util.js';
@@ -28,8 +28,13 @@ export interface FlashCandidate {
 }
 
 /** 셀 key용 상태: 물어보기 전과 답 대기는 같은 입력으로 본다(질문을 올렸다고 셀이 바뀌지 않게). */
-export function flashStateKey(s: FlashState): 'marked' | 'present' | 'open' {
+export function flashStateKey(s: FlashState): 'marked' | 'present' | 'unclear' | 'open' {
   return s === 'pending' || s === 'unmarked' ? 'open' : s;
+}
+
+/** 회상 여부가 아직 정해지지 않아(질문 전·답 대기·뜻이 불분명한 답) 판정을 기다려야 하는지. */
+export function flashUndecided(s: FlashState): boolean {
+  return s === 'pending' || s === 'unmarked' || s === 'unclear';
 }
 
 export function flashbackCandidates(ctx: CheckContext): FlashCandidate[] {
@@ -51,7 +56,8 @@ export function flashbackCandidates(ctx: CheckContext): FlashCandidate[] {
       });
     }
     for (const r of ctx.relations) {
-      if (!r.validTo) continue;
+      // 갈림 이름(누구인지 모름)의 관계는 relation.ended-still-active가 누구인지 먼저 묻는다
+      if (!r.validTo || ctx.ambiguousIds(r.a).length > 0 || ctx.ambiguousIds(r.b).length > 0) continue;
       const end = gate.eventRef(r.validTo);
       if (!end) continue;
       const a = ctx.key(r.a);
@@ -60,7 +66,7 @@ export function flashbackCandidates(ctx: CheckContext): FlashCandidate[] {
         if (e.id === end) continue;
         const parts = gate.participants(e);
         if (!parts.includes(a) || !parts.includes(b)) continue;
-        const v = gate.forcedAfter(e.id, end, {
+        const v = gate.forcedAfter(e.id, end, withEvents({
           key: `ended:${r.id}:${e.id}`,
           kind: 'setting',
           obsIds: [r.id],
@@ -68,7 +74,7 @@ export function flashbackCandidates(ctx: CheckContext): FlashCandidate[] {
           approx: false,
           evidence: r.evidence,
           label: `관계 “${r.type}”${josa(r.type, '은/는')} ${gate.events.get(end)!.label}에서 끝났어요`,
-        });
+        }, [e]));
         if (!v) continue;
         out.push({ event: e, reason: 'ended-relation', state: gate.flashbackState(e), related: [e, r], verdict: v, relation: r, evidence: dedupeLocators([...e.evidence, ...r.evidence]) });
       }
