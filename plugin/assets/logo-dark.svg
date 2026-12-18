@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="nh-bg-d" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#5C7CFA"/>
+      <stop offset="55%" stop-color="#3B5BDB"/>
+      <stop offset="100%" stop-color="#22347A"/>
+    </linearGradient>
+    <linearGradient id="nh-gold-d" x1="26" y1="10" x2="38" y2="26" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFE08A"/>
+      <stop offset="100%" stop-color="#F0A830"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="15" fill="url(#nh-bg-d)"/>
+  <!-- Story constellation links -->
+  <path d="M18.5 23L32 14.5L45.5 23" stroke="#DBE4FF" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" opacity="0.95"/>
+  <circle cx="18.5" cy="23" r="3.2" fill="#FFFFFF"/>
+  <circle cx="45.5" cy="23" r="3.2" fill="#FFFFFF"/>
+  <circle cx="32" cy="14.5" r="4.2" fill="url(#nh-gold-d)"/>
+  <!-- Open manuscript pages -->
+  <path d="M12 31C12 29.343 13.343 28 15 28H23.5C27.2 28 30.2 29.7 32 32.2C33.8 29.7 36.8 28 40.5 28H49C50.657 28 52 29.343 52 31V46.5C52 48.157 50.657 49.5 49 49.5H40.2C36.8 49.5 34 50.7 32 52.8C30 50.7 27.2 49.5 23.8 49.5H15C13.343 49.5 12 48.157 12 46.5V31Z" fill="#FFFFFF"/>
+  <!-- Spine & subtle page lines -->
+  <path d="M32 32.2V52.4" stroke="#3B5BDB" stroke-width="2.2" stroke-linecap="round" opacity="0.38"/>
+  <path d="M17.5 35.5H26.5M17.5 41H25.5" stroke="#3B5BDB" stroke-width="2.2" stroke-linecap="round" opacity="0.48"/>
+  <path d="M37.5 35.5H46.5M38.5 41H46.5" stroke="#3B5BDB" stroke-width="2.2" stroke-linecap="round" opacity="0.48"/>
+  <!-- Golden bookmark ribbon -->
+  <path d="M41.5 28V37.2L44 35.2L46.5 37.2V28H41.5Z" fill="url(#nh-gold-d)"/>
+</svg>

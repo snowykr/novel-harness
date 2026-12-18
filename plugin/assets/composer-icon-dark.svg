@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48" fill="none">
+  <!-- Story graph arc above open manuscript -->
+  <path d="M13.5 16.5L24 10.5L34.5 16.5" stroke="#F4F5F7" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="13.5" cy="16.5" r="3" fill="#F4F5F7"/>
+  <circle cx="24" cy="10.5" r="3.4" fill="#F4F5F7"/>
+  <circle cx="34.5" cy="16.5" r="3" fill="#F4F5F7"/>
+  <!-- Open manuscript / book -->
+  <path d="M7.5 23.5C7.5 22.1 8.6 21 10 21H17.5C20.5 21 22.8 22.4 24 24.4C25.2 22.4 27.5 21 30.5 21H38C39.4 21 40.5 22.1 40.5 23.5V36C40.5 37.4 39.4 38.5 38 38.5H30.2C27.5 38.5 25.4 39.4 24 41C22.6 39.4 20.5 38.5 17.8 38.5H10C8.6 38.5 7.5 37.4 7.5 36V23.5Z" stroke="#F4F5F7" stroke-width="2.8" stroke-linejoin="round"/>
+  <path d="M24 24.4V40.6" stroke="#F4F5F7" stroke-width="2.6" stroke-linecap="round"/>
+  <path d="M12.5 27.5H18.5M12.5 32.5H18.5M29.5 27.5H35.5M29.5 32.5H35.5" stroke="#F4F5F7" stroke-width="2.4" stroke-linecap="round"/>
+</svg>
