@@ -14,6 +14,8 @@ import {
   runCodexJson, samePath,
 } from './lib/codex-cli.mjs';
 
+import { endManagement, withUpdateLock } from './update.mjs';
+
 const flags = parseFlags(process.argv.slice(2));
 const pluginDir = path.join(REPO_ROOT, 'plugin');
 
@@ -79,7 +81,12 @@ async function main() {
     return 0;
   }
 
+  return withUpdateLock((_, file) => install(codex, home, file));
+}
+
+async function install(codex, home, file) {
   const backup = await backupConfig(home);
+  await endManagement(file);
   log(backup ? `config.toml 백업: ${backup}` : 'config.toml이 아직 없어요(새로 만들어져요).');
 
   const before = await runCodexJson(codex, ['plugin', 'marketplace', 'list']);

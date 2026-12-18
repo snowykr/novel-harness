@@ -24,6 +24,12 @@ node scripts/uninstall-local.mjs          # 플러그인과 마켓플레이스 �
 - 여러 번 실행해도 결과가 같다(확인: 임시 CODEX_HOME에 기존 설정 `model`, `[features]`, `[mcp_servers.other]`를 두고 두 번 설치 → 기존 줄 유지, `[marketplaces.novel-harness]`·`[plugins."novel-harness@novel-harness"]`만 추가 → 제거 후 원래 내용으로 돌아옴).
 - 설치 뒤: Codex 앱을 완전히 종료했다가 다시 열고, 입력창의 **Review hooks**(또는 설정 > Hooks)에서 novel-harness 훅을 신뢰해야 훅이 돈다. 신뢰는 훅 정의뿐 아니라 플러그인 내용 해시(`trusted_content_hash`)에 묶여 있어서, `hooks.json`이 그대로여도 다시 설치(업데이트)하면 4개 모두 "need review"로 돌아가 조용히 꺼진다(2026-12-17 앱에서 확인). 그래서 MCP `nh_status`는 마지막 작가 입력 기록이 없거나 30분보다 오래됐으면 요약에 "설정 › Hooks에서 신뢰" 안내를 넣고, `nh_answer`·`nh_confirm`·`nh_reflect`도 같은 안내를 덧붙인다(CLI `nh status`는 훅이 없으니 말하지 않는다).
 
+### 정식 릴리스 관리
+
+- `node scripts/update.mjs check|apply|enable|disable|rollback`은 소스 설치 대신 공식 GitHub 릴리스 ZIP을 사용한다. `--home <절대경로>`로 격리할 수 있다. `enable`은 현재 Node 경로와 `$CODEX_HOME/novel-harness-updates/scripts/update.mjs auto`를 macOS LaunchAgent 또는 Windows 사용자 작업으로 예약한다. 관리자 권한과 Git은 필요 없다. 자동화 스크립트 자체는 예약 중 교체하지 않는다.
+- `novel-harness-updates/`에는 관리 상태, 릴리스별 원본, 예약 실행본을 보관한다. 자동화는 활성 설치와 상태의 버전·원본이 일치할 때만 진행한다. 정식 태그·해시·경로·매니페스트 및 CLI 버전을 확인한 뒤 설정을 백업하고 Codex CLI로 전환한다. 전환 오류 시 이전 마켓과 설치를 복구한다. 이전 원본은 복귀에 필요하므로 삭제하지 않는다.
+- 강제 종료로 `running/` 잠금이 남으면 다른 설치·업데이트 작업이 없음을 먼저 확인한 후 빈 잠금 디렉터리만 제거한다. 전환 도중 중단됐다면 `codex plugin marketplace list --json`과 `codex plugin list --json`으로 상태와 설정 백업을 대조한다. 훅 신뢰는 자동 변경하지 않는다.
+
 ## 2. 플러그인 구성(실제로 확인한 형식)
 
 | 파일 | 내용 |

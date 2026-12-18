@@ -108,6 +108,23 @@ node scripts/install-local.mjs --dry-run
 node scripts/uninstall-local.mjs
 ```
 
+### 정식 릴리스 자동 업데이트 (선택)
+
+macOS와 Windows에서 **소스 저장소**의 `scripts/update.mjs`를 사용합니다. 배포 ZIP에는 관리 스크립트가 없습니다. Node.js 22 이상과 Codex가 필요합니다. `enable`은 로컬 개발판 대신 최신 공개 릴리스를 설치하고 매일 현지 시각 오전 10시에 새 버전을 확인하도록 사용자 계정에 예약합니다. 같은 버전이라도 관리 설치로 처음 전환할 때는 정식 파일로 교체합니다. 이후에는 더 높은 정식 버전만 자동 설치합니다.
+
+```sh
+node scripts/update.mjs check     # 설치 버전과 최신 정식 버전 확인
+node scripts/update.mjs enable    # 정식 버전 설치 및 예약 켜기
+node scripts/update.mjs apply     # 예약을 새로 만들지 않고 지금 설치·갱신
+node scripts/update.mjs disable   # 설치를 유지하고 예약만 끄기
+node scripts/update.mjs rollback  # 직전 설치 원본으로 한 번 복귀하고 예약 끄기
+```
+
+- 꺼져 있거나 로그아웃한 컴퓨터에서는 예약 시각에 실행되지 않을 수 있습니다. `apply`로 바로 확인할 수 있습니다. 예약은 플러그인을 제거하거나 비활성화하면 다시 설치하지 않습니다.
+- 릴리스 ZIP과 SHA256SUMS는 같은 GitHub 저장소에서 받습니다. 체크섬은 전송 오류를 검출하며 별도 서명은 아닙니다. 기존 로컬 설치로 되돌리려면 해당 소스와 빌드를 유지하세요. 다른 Git 마켓플레이스 설치는 자동 전환하지 않습니다.
+- Node.js 실행 경로가 바뀌거나 관리 스크립트 자체를 갱신할 때는 새 소스에서 `enable`을 다시 실행합니다. `install-local.mjs`는 개발판으로 전환하며 예약을 해제합니다. `uninstall-local.mjs`는 예약과 설치를 제거합니다.
+- 자동 설치는 Codex를 강제로 재시작하지 않습니다. **업데이트 뒤에는 아래 절차로 훅을 다시 신뢰해야 합니다.**
+
 ### 2. 설치 후 필수: Codex 앱에서 훅 신뢰
 
 1. Codex(ChatGPT) 앱을 **완전히 종료했다가 다시 엽니다.**
@@ -310,6 +327,7 @@ NH_E2E_CODEX=1 npx vitest run test/e2e-codex.test.ts
 - 릴리스 준비 시 `package.json`, `package-lock.json`, `plugin/.codex-plugin/plugin.json`의 버전을 맞춥니다. 해결한 이슈가 있으면 `releases/X.Y.Z.json`에 `{"issues":[12,34]}`처럼 번호를 적습니다. `main` 반영 시 댓글이 달리고 공개 릴리스 이후 종료됩니다. PR과 `release-hold` 라벨이 붙은 이슈는 제외합니다. 자동 종료를 릴리스까지 미루려면 PR에는 `Fixes` 대신 `Refs`를 사용합니다.
 - `main` 푸시 CI가 통과한 뒤 [Release](https://github.com/snowykr/novel-harness/actions/workflows/release.yml)를 `main`에서 `version=X.Y.Z`, `dry_run=true`로 실행하면 발행 없이 ZIP과 SHA256SUMS를 확인할 수 있습니다. 태그가 없으면 해당 `main` 커밋을 사용합니다. ZIP에는 빌드된 로컬 마켓플레이스와 플러그인이 들어갑니다. 위 소스 설치용 ZIP과 다릅니다.
 - 검증한 커밋에 `vX.Y.Z` 태그를 붙여 푸시하면 GitHub Release를 발행합니다. 복구는 `main`에서 같은 버전과 `dry_run=false`로 실행합니다. 기존 공개 파일은 덮어쓰지 않습니다. `develop`이 있고 동기화가 필요할 때만 `backmerge/X.Y.Z` 브랜치를 준비합니다. PR은 직접 열어 검토합니다.
+- 릴리스 공개 및 파일 검증 후 최신 정식 버전의 마켓플레이스만 `stable` 브랜치로 동기화합니다. Git 마켓플레이스용이고 위 자동 업데이트는 Git 없이 같은 릴리스의 ZIP을 사용합니다.
 - [Release issues](https://github.com/snowykr/novel-harness/actions/workflows/release-issues.yml)는 `main`에서 같은 버전으로 미리보기 또는 재실행할 수 있습니다. 공개 후에는 태그에 포함된 이슈 목록을 사용합니다.
 
 ## 검증 현황 및 알려진 한계
