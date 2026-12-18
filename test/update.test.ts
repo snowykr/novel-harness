@@ -93,6 +93,18 @@ describe('정식 릴리스 업데이트', () => {
     expect(services.api.install).toHaveBeenCalledTimes(3);
   });
 
+  it.skipIf(process.platform === 'win32')('launchd PATH에 Node가 없어도 npm CLI 런처를 실행한다', async () => {
+    const cli = path.join(home, 'codex');
+    await writeFile(cli, '#!/usr/bin/env node\nconsole.log(JSON.stringify({ marketplaces: [], installed: [] }));', { mode: 0o755 });
+    const root = path.join(home, 'novel-harness-updates');
+    await mkdir(root);
+    await writeFile(path.join(root, 'state.json'), JSON.stringify({ auto: true, cli }));
+    const out = execFileSync(process.execPath, [path.join(REPO_ROOT, 'scripts/update.mjs'), 'auto', '--home', home], {
+      env: { ...process.env, PATH: home }, encoding: 'utf8',
+    });
+    expect(out).toContain('건너뛰');
+  });
+
   it('예약이 셸 PATH 없이도 설치에 사용한 CLI를 찾는다', async () => {
     const { services } = fakeServices();
     await update('enable', services);

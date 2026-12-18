@@ -171,6 +171,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(await realpath(process.
     process.exitCode = 1;
   } else {
     if (home) process.env.CODEX_HOME = home;
+    // npm Codex의 /usr/bin/env node 런처도 예약 작업의 Node를 찾을 수 있게 한다.
+    if (command === 'auto') process.env.PATH = [path.dirname(process.execPath), process.env.PATH].filter(Boolean).join(path.delimiter);
     try { console.log(await update(command)); }
     catch (error) { console.error(error.message); process.exitCode = 1; }
   }
