@@ -27,7 +27,17 @@ function build() {
 }
 
 async function checkPackage() {
-  const must = ['.codex-plugin/plugin.json', '.mcp.json', 'hooks/hooks.json', 'bin/nh', 'bin/nh.cmd', 'dist/nh.mjs'];
+  const manifest = JSON.parse(await readFile(path.join(pluginDir, '.codex-plugin/plugin.json'), 'utf8'));
+  const { logo, logoDark, composerIcon, composerIconDark, screenshots } = manifest.interface;
+  const must = [
+    '.codex-plugin/plugin.json',
+    '.mcp.json',
+    'hooks/hooks.json',
+    ...new Set([logo, logoDark, composerIcon, composerIconDark, ...screenshots]),
+    'bin/nh',
+    'bin/nh.cmd',
+    'dist/nh.mjs',
+  ];
   for (const rel of must) {
     try {
       await access(path.join(pluginDir, rel), constants.F_OK);
@@ -35,7 +45,6 @@ async function checkPackage() {
       throw new Error(`배포물에 ${rel}이(가) 없어요.`);
     }
   }
-  const manifest = JSON.parse(await readFile(path.join(pluginDir, '.codex-plugin/plugin.json'), 'utf8'));
   const market = JSON.parse(await readFile(path.join(REPO_ROOT, '.agents/plugins/marketplace.json'), 'utf8'));
   if (manifest.name !== 'novel-harness' || market.name !== MARKETPLACE) throw new Error('플러그인·마켓플레이스 이름이 예상과 달라요.');
   const launcher = path.join(pluginDir, 'bin', 'nh');
