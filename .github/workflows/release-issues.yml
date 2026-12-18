@@ -1,0 +1,58 @@
+name: Release issues
+run-name: Release issues ${{ inputs.version || github.sha }}${{ inputs.dry_run && ' (preview)' || '' }}
+
+on:
+  push:
+    branches: [main]
+    paths: ['releases/*.json']
+  workflow_call:
+    inputs:
+      version:
+        description: 'vX.Y.Z'
+        required: true
+        type: string
+      dry_run:
+        type: boolean
+        default: false
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'vX.Y.Z or X.Y.Z'
+        required: true
+        type: string
+      dry_run:
+        description: 'Preview the comments and closures without writing'
+        type: boolean
+        default: true
+
+permissions: {}
+
+jobs:
+  reconcile:
+    if: github.ref == 'refs/heads/main' || (github.event_name == 'push' && github.ref == format('refs/tags/{0}', inputs.version))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency:
+      group: release-issues
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.ref == 'refs/heads/main' && github.sha || 'refs/heads/main' }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Reconcile manifest issues
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+          VERSION: ${{ inputs.version }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: node scripts/release-issues.mjs

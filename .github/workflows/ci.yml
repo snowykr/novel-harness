@@ -1,0 +1,95 @@
+name: CI
+
+on:
+  push:
+    branches: [develop, main]
+  pull_request:
+    types: [opened, synchronize, reopened]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  CI_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+
+jobs:
+  check:
+    name: Check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.CI_SOURCE_SHA }}
+          persist-credentials: false
+      - name: Verify checked-out source head
+        run: |
+          head="$(git rev-parse HEAD)"
+          test "$head" = "$CI_SOURCE_SHA" || {
+            echo "Checked-out SHA $head does not match $CI_SOURCE_SHA"
+            exit 1
+          }
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Validate workflow syntax and shell scripts
+        env:
+          ACTIONLINT_VERSION: 1.7.12
+          ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+        run: |
+          archive="$RUNNER_TEMP/actionlint.tar.gz"
+          curl --fail --location --retry 3 \
+            "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz" \
+            --output "$archive"
+          printf '%s  %s\n' "$ACTIONLINT_SHA256" "$archive" | sha256sum --check
+          tar -xzf "$archive" -C "$RUNNER_TEMP" actionlint
+          shellcheck_path="$(command -v shellcheck)"
+          "$shellcheck_path" --version
+          "$RUNNER_TEMP/actionlint" -shellcheck "$shellcheck_path" .github/workflows/*.yml
+      - run: npm run typecheck
+      - run: npm run build
+
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Test
+            runner: ubuntu-24.04
+          - name: Test (arm64)
+            runner: ubuntu-24.04-arm
+          - name: Test (macOS)
+            runner: macos-15
+          - name: Test (Windows)
+            runner: windows-2025
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.CI_SOURCE_SHA }}
+          persist-credentials: false
+      - name: Verify checked-out source head
+        shell: bash
+        run: |
+          head="$(git rev-parse HEAD)"
+          test "$head" = "$CI_SOURCE_SHA" || {
+            echo "Checked-out SHA $head does not match $CI_SOURCE_SHA"
+            exit 1
+          }
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - name: CLI smoke test
+        run: node plugin/dist/nh.mjs --version

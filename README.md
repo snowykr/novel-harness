@@ -83,9 +83,11 @@ macOS와 Windows 11을 동등하게 지원합니다.
 
 ### 1. 플러그인 설치
 
-저장소를 내려받은 뒤 `package.json`이 있는 최상위 폴더에서 실행합니다.
+아래처럼 복제하거나 [소스 ZIP](https://github.com/snowykr/novel-harness/archive/refs/heads/main.zip)을 받아 압축을 풀고 `package.json`이 있는 폴더에서 `npm ci`부터 실행합니다.
 
 ```sh
+git clone https://github.com/snowykr/novel-harness.git
+cd novel-harness
 npm ci
 node scripts/install-local.mjs
 ```
@@ -301,6 +303,14 @@ NH_E2E_CODEX=1 npx vitest run test/e2e-codex.test.ts
 ```
 
 ---
+
+### GitHub Actions와 릴리스
+
+- [CI](https://github.com/snowykr/novel-harness/actions/workflows/ci.yml)는 PR의 최신 커밋과 `main`·`develop` 푸시를 검사합니다. Node.js 22에서 워크플로 문법, 타입, 빌드를 확인하고 Linux(x64·arm64), macOS, Windows에서 테스트와 CLI 실행을 검증합니다.
+- 릴리스 준비 시 `package.json`, `package-lock.json`, `plugin/.codex-plugin/plugin.json`의 버전을 맞춥니다. 해결한 이슈가 있으면 `releases/X.Y.Z.json`에 `{"issues":[12,34]}`처럼 번호를 적습니다. `main` 반영 시 댓글이 달리고 공개 릴리스 이후 종료됩니다. PR과 `release-hold` 라벨이 붙은 이슈는 제외합니다. 자동 종료를 릴리스까지 미루려면 PR에는 `Fixes` 대신 `Refs`를 사용합니다.
+- `main` 푸시 CI가 통과한 뒤 [Release](https://github.com/snowykr/novel-harness/actions/workflows/release.yml)를 `main`에서 `version=X.Y.Z`, `dry_run=true`로 실행하면 발행 없이 ZIP과 SHA256SUMS를 확인할 수 있습니다. 태그가 없으면 해당 `main` 커밋을 사용합니다. ZIP에는 빌드된 로컬 마켓플레이스와 플러그인이 들어갑니다. 위 소스 설치용 ZIP과 다릅니다.
+- 검증한 커밋에 `vX.Y.Z` 태그를 붙여 푸시하면 GitHub Release를 발행합니다. 복구는 `main`에서 같은 버전과 `dry_run=false`로 실행합니다. 기존 공개 파일은 덮어쓰지 않습니다. `develop`이 있고 동기화가 필요할 때만 `backmerge/X.Y.Z` 브랜치를 준비합니다. PR은 직접 열어 검토합니다.
+- [Release issues](https://github.com/snowykr/novel-harness/actions/workflows/release-issues.yml)는 `main`에서 같은 버전으로 미리보기 또는 재실행할 수 있습니다. 공개 후에는 태그에 포함된 이슈 목록을 사용합니다.
 
 ## 검증 현황 및 알려진 한계
 
