@@ -1,6 +1,6 @@
 {
   "name": "novel-harness",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "소설 검수·구조화·시각화 하네스 core (nh)",
   "type": "module",
