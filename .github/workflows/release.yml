@@ -98,6 +98,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           SHA: ${{ needs.verify.outputs.sha }}
+        shell: bash
         run: |
           sha256sum -c SHA256SUMS
           test "$(gh api "repos/$GH_REPO/commits/tags/$TAG" --jq .sha)" = "$SHA"
@@ -111,6 +112,36 @@ jobs:
           gh release download "$TAG" --dir published --pattern "novel-harness-$TAG.zip" --pattern SHA256SUMS
           cmp SHA256SUMS published/SHA256SUMS
           (cd published && sha256sum -c SHA256SUMS)
+      - name: Publish the verified latest marketplace to stable
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          releases="repos/$GITHUB_REPOSITORY/releases"
+          latest=$(gh api "$releases/latest" --jq .tag_name)
+          if [ "$latest" != "$TAG" ]; then exit 0; fi
+
+          # Start with only the verified archive, never the source checkout or stale files.
+          unzip -q "published/novel-harness-$TAG.zip" -d stable
+          cd stable
+          git init -q -b stable
+          gh auth setup-git
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          current=$(git ls-remote --heads origin refs/heads/stable)
+          if [ -n "$current" ]; then
+            git fetch --no-tags --depth=1 origin refs/heads/stable
+            git reset --mixed FETCH_HEAD
+            previous="v$(git show HEAD:plugin/.codex-plugin/plugin.json | jq -er .version)"
+            newest=$(printf '%s\n' "$previous" "$TAG" | sort -V | tail -1)
+            if [ "$newest" != "$TAG" ]; then exit 0; fi
+          fi
+          git add --all --force .
+          if git diff --cached --quiet; then exit 0; fi
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m "Publish marketplace $TAG"
+          # Fail on a changed latest release or a concurrent non-fast-forward update.
+          test "$(gh api "$releases/latest" --jq .tag_name)" = "$TAG"
+          git push origin HEAD:refs/heads/stable
 
   backmerge:
     needs: [verify, publish]

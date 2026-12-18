@@ -7,9 +7,11 @@ import {
   runCodexJson, samePath,
 } from './lib/codex-cli.mjs';
 
+import { endManagement, withUpdateLock } from './update.mjs';
+
 const flags = parseFlags(process.argv.slice(2));
 
-async function main() {
+async function main(_, file) {
   const codex = await findCodex(typeof flags.get('codex') === 'string' ? flags.get('codex') : undefined);
   const home = codexHome();
   const version = (await runCodex(codex, ['--version'])).stdout.trim();
@@ -19,6 +21,7 @@ async function main() {
   const backup = await backupConfig(home);
   if (backup) log(`config.toml 백업: ${backup}`);
 
+  const managed = await endManagement(file);
   const list = await runCodexJson(codex, ['plugin', 'list']);
   if ((list.installed ?? []).some((p) => p.pluginId === PLUGIN_ID)) {
     await runCodex(codex, ['plugin', 'remove', PLUGIN_ID]);
@@ -28,7 +31,7 @@ async function main() {
   if (!flags.has('keep-marketplace')) {
     const ms = await runCodexJson(codex, ['plugin', 'marketplace', 'list']);
     const m = (ms.marketplaces ?? []).find((x) => x.name === MARKETPLACE);
-    if (m && samePath(m.marketplaceSource?.source ?? m.root, REPO_ROOT)) {
+    if (m && [REPO_ROOT, managed].some(root => samePath(m.marketplaceSource?.source ?? m.root, root))) {
       await runCodex(codex, ['plugin', 'marketplace', 'remove', MARKETPLACE]);
       log('마켓플레이스를 제거했어요.');
     } else if (m) log(`'${MARKETPLACE}' 마켓플레이스가 다른 위치(${m.root})를 가리켜 그대로 뒀어요.`);
@@ -44,7 +47,7 @@ async function main() {
   return 0;
 }
 
-main().then(
+withUpdateLock(main).then(
   (code) => {
     process.exitCode = code;
   },
