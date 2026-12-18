@@ -113,7 +113,11 @@ async function install(codex, home, file) {
   if (!entry?.installed || !entry?.enabled) throw new Error('설치 뒤 플러그인이 installed·enabled 상태가 아니에요.');
   log(`상태: installed, enabled (v${entry.version})`);
 
-  const lost = await missingLines(backup, home);
+  const oldRoot = existing?.marketplaceSource?.source ?? existing?.root;
+  const lost = (await missingLines(backup, home)).filter(line => {
+    if (!oldRoot || sameRoot) return true;
+    return line !== `source = ${JSON.stringify(oldRoot)}` && line !== `source = '${oldRoot}'`;
+  });
   if (lost.length > 0) {
     log(`경고: 백업에 있던 설정 ${lost.length}줄이 지금 config.toml에 없어요. 백업(${backup})과 비교해 주세요:`);
     for (const l of lost.slice(0, 20)) log(`  - ${l}`);

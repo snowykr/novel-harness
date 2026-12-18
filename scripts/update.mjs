@@ -10,11 +10,13 @@ async function readState(file) {
   catch (error) { if (error.code !== 'ENOENT') throw error; return {}; }
 }
 
-async function client() {
-  const cli = await findCodex();
+async function client(preferred) {
+  const cli = await findCodex(preferred);
   const call = (...args) => runCodex(cli, ['plugin', ...args]);
   const json = (...args) => runCodexJson(cli, ['plugin', ...args]);
   return {
+    // Windows 앱 번들은 업데이트마다 경로가 바뀌므로 다시 탐색한다.
+    cli: /[\\/]WindowsApps[\\/]OpenAI\.Codex_/i.test(cli) ? undefined : path.resolve(cli),
     async current() {
       const market = (await json('marketplace', 'list')).marketplaces.find(m => m.name === MARKETPLACE);
       const installed = (await json('list')).installed.find(p => p.pluginId === PLUGIN_ID);
@@ -105,7 +107,7 @@ export async function update(command, services = {}) {
     };
     if (command === 'disable') { await disable(); return '자동 업데이트를 껐어요.'; }
     if (command === 'auto' && !state.auto) return '자동 업데이트가 꺼져 있어요.';
-    const api = services.api ?? await client();
+    const api = services.api ?? await client(command === 'auto' ? state.cli : undefined);
     const old = await api.current();
     const managed = old.version && old.version === state.current?.version && samePath(old.source, state.current.source);
     if (command === 'check') {
@@ -141,7 +143,12 @@ export async function update(command, services = {}) {
       const backup = await backupConfig(codexHome());
       if (backup) console.log(`config.toml 백업: ${backup}`);
       const previous = command !== 'rollback' && old.version ? { source: old.source, version: old.version } : undefined;
-      await switchPackage(api, old, next, () => save({ current: next, previous, auto: managed && state.auto === true }));
+      const auto = Boolean(managed && state.auto);
+      const current = command === 'rollback' && state.previousLocal ? undefined : next;
+      await switchPackage(api, old, next, () => save({
+        current, previous, previousLocal: previous && !managed ? true : undefined,
+        auto, cli: auto ? state.cli : undefined,
+      }));
       console.log(`v${next.version} 설치 완료. Codex를 다시 열고 설정 › Hooks에서 Novel Harness 훅을 다시 신뢰해 주세요.`);
     }
     if (command === 'enable') {
@@ -149,7 +156,7 @@ export async function update(command, services = {}) {
       const current = await readState(file);
       await save({ ...current, auto: false });
       await setSchedule(true, root);
-      await save({ ...current, auto: true });
+      await save({ ...current, auto: true, cli: api.cli });
       return '매일 오전 10시에 정식 릴리스를 확인해요.';
     }
     return next ? '설치를 전환했어요.' : '이미 최신 버전이에요.';

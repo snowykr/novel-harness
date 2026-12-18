@@ -14,6 +14,7 @@ function fakeServices() {
     enabled: false,
   };
   const api = {
+    cli: path.resolve('bin/codex'),
     current: vi.fn(async () => ({ ...installed })),
     removeMarket: vi.fn(async () => { installed.source = undefined; }),
     addMarket: vi.fn(async (source: string) => { installed.source = source; }),
@@ -90,6 +91,27 @@ describe('정식 릴리스 업데이트', () => {
     await update('auto', services);
     expect(services.latest).toHaveBeenCalledTimes(2);
     expect(services.api.install).toHaveBeenCalledTimes(3);
+  });
+
+  it('예약이 셸 PATH 없이도 설치에 사용한 CLI를 찾는다', async () => {
+    const { services } = fakeServices();
+    await update('enable', services);
+    expect((await state()).cli).toBe(services.api.cli);
+    services.latest.mockResolvedValue({ version: '1.0.0' });
+    await update('auto', services);
+    expect((await state()).cli).toBe(services.api.cli);
+  });
+
+  it('같은 버전 개발판으로 복귀한 뒤 다시 켜면 정식 파일을 설치한다', async () => {
+    const { installed, services } = fakeServices();
+    const source = path.join(home, 'dev');
+    await services.stage({ version: '0.9.0' }, source);
+    Object.assign(installed, { source, version: '0.9.0', enabled: true });
+    await update('enable', services);
+    await update('rollback', services);
+    expect(installed.source).toBe(source);
+    await update('enable', services);
+    expect(installed.source).not.toBe(source);
   });
 
   it('예약을 끄면 다음 예약 실행에서 설치 조회도 하지 않는다', async () => {
